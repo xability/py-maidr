@@ -23,6 +23,7 @@ drawn.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,11 @@ def _step(page, key: str) -> str:
     page.keyboard.press(key)
     page.wait_for_timeout(500)
     return page.evaluate(f"document.querySelector('{_TEXT}')?.innerText") or ""
+
+
+def _says(spoken: str, *numbers: int) -> bool:
+    """Whether each number is announced as a number of its own, not a digit of one."""
+    return all(re.search(rf"(?<![\d.]){n}(?![\d.])", spoken) for n in numbers)
 
 
 def _enter(page, chart: Path) -> None:
@@ -180,10 +186,10 @@ def test_a_sideways_band_is_walked_up_the_page(browser, tmp_path):
         _enter(page, chart)
         for index, (level, value) in enumerate(zip(levels[:3], width)):
             spoken = _step(page, "ArrowUp")
-            assert f"{level}" in spoken and f"{value}" in spoken, spoken
+            assert _says(spoken, level, value), spoken
             _marked_at(page, band[index])
         spoken = _step(page, "ArrowDown")
-        assert "2" in spoken and "7" in spoken, spoken
+        assert _says(spoken, 2, 7), spoken
         _marked_at(page, band[1])
         assert "No more data" in _step(page, "ArrowRight")
         assert not errors, errors
