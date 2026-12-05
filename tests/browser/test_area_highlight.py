@@ -159,3 +159,33 @@ def test_a_filled_curve_marks_the_value_announced(browser, tmp_path):
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_a_sideways_band_is_walked_up_the_page(browser, tmp_path):
+    # `fill_betweenx` draws its positions up the page, and the layer says so
+    # (`orientation: "horz"`), so maidr.js moves along the band with Up and
+    # Down. Left and Right move between bands, and there is one.
+    levels = [1, 2, 3, 4]
+    width = [5, 7, 6, 8]
+    chart, (band,) = _save(
+        tmp_path,
+        lambda ax: ax.fill_betweenx(levels, width),
+        [list(zip(width, levels))],
+    )
+
+    page = browser.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e).splitlines()[0]))
+    try:
+        _enter(page, chart)
+        for index, (level, value) in enumerate(zip(levels[:3], width)):
+            spoken = _step(page, "ArrowUp")
+            assert f"{level}" in spoken and f"{value}" in spoken, spoken
+            _marked_at(page, band[index])
+        spoken = _step(page, "ArrowDown")
+        assert "2" in spoken and "7" in spoken, spoken
+        _marked_at(page, band[1])
+        assert "No more data" in _step(page, "ArrowRight")
+        assert not errors, errors
+    finally:
+        page.close()
