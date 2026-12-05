@@ -195,6 +195,7 @@ EXPECTED_LAYERS: dict[str, dict[str, list[Figure]]] = {
         # Declared in each trace's `meta.maidr`, as maidr.js reads plotly.
         "Precision-Recall Curve [experimental]": [["pr_curve"]],
         "Percentile Band [experimental]": [["percentile_band"]],
+        "Gantt Chart [experimental]": [["gantt"]],
     },
     "examples-bokeh.qmd": {
         "Bar Plot": [["bar"]],

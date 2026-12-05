@@ -745,6 +745,35 @@ class PlotlyMaidr:
                     self._plots.append(plot)
                 merged.update(id(t) for t in area_traces)
 
+            # A timeline, as `px.timeline` draws one: horizontal bars on a
+            # date axis, each from the date in its `base` for a length of
+            # time. Read as bars they announced that length in milliseconds
+            # and neither end, so they are read as the intervals of one gantt
+            # layer, whichever `barmode` lays them out.
+            from maidr.plotly.timeline import PlotlyTimelinePlot, is_timeline_trace
+
+            # Paired with where each sits among the subplot's bar traces,
+            # which is the order plotly writes their groups in.
+            timelines = [
+                (position, t)
+                for position, t in enumerate(bar_traces)
+                if is_timeline_trace(t, layout, xaxis_name)
+            ]
+            timeline_traces = [t for _, t in timelines]
+            if timeline_traces:
+                plot = PlotlyTimelinePlot(
+                    timeline_traces,
+                    layout,
+                    [position for position, _ in timelines],
+                    **axis_kwargs,
+                )
+                if plot._extract_plot_data():
+                    plot.row_index = row
+                    plot.col_index = col
+                    self._plots.append(plot)
+                    merged.update(id(t) for t in timeline_traces)
+                    bar_traces = [t for t in bar_traces if id(t) not in merged]
+
             # Grouped / stacked bars
             if len(bar_traces) > 1 and barmode in _COMBINED_BARMODES:
                 from maidr.plotly.grouped_bar import PlotlyGroupedBarPlot
