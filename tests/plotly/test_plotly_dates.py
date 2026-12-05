@@ -155,3 +155,183 @@ class TestTheSpelling:
         assert unwrapped == 1.5
         assert isinstance(unwrapped, float)
         assert PlotlyPlot._to_native(np.int64(3)) == 3
+
+
+def x_format(fig) -> dict | None:
+    """The format of a single-subplot figure's first layer's x axis."""
+    axes = serialized(fig)["subplots"][0][0]["layers"][0]["axes"]
+    return axes["x"].get("format")
+
+
+HOURS = pd.date_range("2024-01-01 09:00", periods=6, freq="h")
+CLOCK = {
+    "year": "numeric",
+    "month": "numeric",
+    "day": "numeric",
+    "hour": "numeric",
+    "minute": "2-digit",
+}
+
+
+class TestADateAxisIsFormattedAsOne:
+    """A date axis's ``tickformat`` is a d3 *time* format.
+
+    Every directive of one starts with ``%``, so read as a number format
+    ``%b %d`` made the axis a percentage, and a line over hourly readings on
+    a date axis announced every point of a day with the same date.
+    """
+
+    @pytest.mark.parametrize(
+        "tickformat",
+        ["%b %d", "%Y-%m-%d", "%b %e", "%-I:%M %p", "%d %B (%a)<br>%Y", "%2f"],
+    )
+    def test_a_time_tickformat_is_not_a_number_format(self, tickformat):
+        # `%b %d` was a percentage; `%b %e` matched scientific notation too.
+        fig = px.line(frame(), x="d", y="v")
+        fig.update_xaxes(tickformat=tickformat)
+
+        assert x_format(fig) == {"type": "date"}
+
+    def test_a_declared_date_axis_is_a_date_whatever_its_ticks_say(self):
+        fig = px.line(frame(), x="d", y="v")
+        fig.update_xaxes(type="date", tickformat="%b %d", tickprefix="$")
+
+        assert x_format(fig) == {"type": "date"}
+
+    @pytest.mark.parametrize(
+        ("tickformat", "expected"),
+        [
+            (".0%", "percent"),
+            (",.1%", "percent"),
+            ("$,.2f", "currency"),
+            (".2e", "scientific"),
+            (",", "number"),
+            (".2f", "fixed"),
+        ],
+    )
+    def test_a_number_tickformat_is_still_read_as_one(self, tickformat, expected):
+        fig = go.Figure(go.Scatter(x=[1, 2, 3], y=[1, 3, 2], mode="lines"))
+        fig.update_xaxes(tickformat=tickformat)
+
+        assert x_format(fig)["type"] == expected
+
+    def test_an_axis_plotly_is_left_to_detect_carries_no_format(self):
+        # Unchanged: the dates are announced as they are spelled.
+        assert x_format(px.line(frame(), x="d", y="v")) is None
+
+    def test_hourly_readings_name_the_time_of_day(self):
+        fig = px.line(pd.DataFrame({"d": HOURS, "v": VALUES}), x="d", y="v")
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date", "dateOptions": CLOCK}
+
+    def test_readings_with_seconds_name_them(self):
+        seconds = pd.date_range("2024-01-01 09:00:00", periods=6, freq="30s")
+        fig = px.line(pd.DataFrame({"d": seconds, "v": VALUES}), x="d", y="v")
+        fig.update_xaxes(tickformat="%H:%M:%S")
+
+        assert x_format(fig) == {
+            "type": "date",
+            "dateOptions": {**CLOCK, "second": "2-digit"},
+        }
+
+    def test_daily_readings_stay_dates(self):
+        # Midnights, however they are spelled, are days.
+        fig = go.Figure(
+            go.Scatter(
+                x=["2024-01-01 00:00:00", "2024-01-02T00:00", "2024-01-03"],
+                y=[1, 3, 2],
+                mode="lines",
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date"}
+
+    def test_a_date_on_y_is_read_from_its_own_values(self):
+        fig = go.Figure(
+            go.Scatter(x=[1, 2, 3], y=list(HOURS[:3]), mode="lines"),
+        )
+        fig.update_yaxes(type="date")
+        axes = serialized(fig)["subplots"][0][0]["layers"][0]["axes"]
+
+        assert axes["y"]["format"] == {"type": "date", "dateOptions": CLOCK}
+        assert "format" not in axes["x"]
+
+    def test_readings_within_a_second_name_the_millisecond(self):
+        # Three readings in one second were announced as the same day.
+        fig = go.Figure(
+            go.Scatter(
+                x=[f"2024-01-01T00:00:00.{part}" for part in ("100", "500", "900")],
+                y=[1, 3, 2],
+                mode="lines",
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {
+            "type": "date",
+            "dateOptions": {**CLOCK, "second": "2-digit", "fractionalSecondDigits": 3},
+        }
+
+    def test_one_reading_off_midnight_names_the_time_for_the_axis(self):
+        # One format reads every point of an axis, so it has to tell the
+        # reading at half past nine from the midnight before it.
+        fig = go.Figure(
+            go.Scatter(
+                x=["2024-01-01", "2024-01-01 09:30", "2024-01-02"],
+                y=[1, 3, 2],
+                mode="lines",
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date", "dateOptions": CLOCK}
+
+    @pytest.mark.parametrize("trace", [go.Candlestick, go.Ohlc])
+    def test_hourly_candles_name_the_time_of_day(self, trace):
+        # A candle is named by its `value`, not by an `x`.
+        fig = go.Figure(
+            trace(
+                x=HOURS[:3],
+                open=[1, 2, 3],
+                high=[4, 5, 6],
+                low=[0.5, 1, 2],
+                close=[2, 3, 2.5],
+            )
+        )
+        fig.update_xaxes(type="date")
+        layer = serialized(fig)["subplots"][0][0]["layers"][0]
+
+        assert [candle["value"] for candle in layer["data"]] == [
+            "2024-01-01T09:00",
+            "2024-01-01T10:00",
+            "2024-01-01T11:00",
+        ]
+        assert layer["axes"]["x"]["format"] == {"type": "date", "dateOptions": CLOCK}
+
+    def test_daily_candles_stay_dates(self):
+        fig = go.Figure(
+            go.Candlestick(
+                x=DAYS[:3],
+                open=[1, 2, 3],
+                high=[4, 5, 6],
+                low=[0.5, 1, 2],
+                close=[2, 3, 2.5],
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date"}
+
+    def test_a_timeline_bar_is_a_length_of_time_not_a_date(self):
+        # `px.timeline` draws each task as a bar from its start (`base`) for
+        # its length in milliseconds, on an axis it declares a date axis.
+        tasks = pd.DataFrame(
+            {"start": HOURS[:2], "end": HOURS[2:4], "task": ["a", "b"]}
+        )
+        fig = px.timeline(tasks, x_start="start", x_end="end", y="task")
+        layer = serialized(fig)["subplots"][0][0]["layers"][0]
+
+        assert [bar["x"] for bar in layer["data"]] == [7_200_000, 7_200_000]
+        assert "format" not in layer["axes"]["x"]
