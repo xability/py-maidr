@@ -153,10 +153,19 @@ def test_stacked_timelines_are_still_one_schedule():
         go.Figure(
             go.Bar(x=[3, 4], y=["a", "b"], base="2024-01-01", orientation="h")
         ).update_xaxes(type="date"),
+        # Starts that name a time zone, which are not read as a schedule.
+        go.Figure(
+            go.Bar(
+                x=[3, 4],
+                y=["a", "b"],
+                base=["2024-01-01T09:00:00Z", "2024-01-02T09:00:00+02:00"],
+                orientation="h",
+            )
+        ).update_xaxes(type="date"),
         # An ordinary bar chart over dates.
         px.bar(PLAN, x="start", y=[1, 2, 3]),
     ],
-    ids=["numeric base", "one base", "bars over dates"],
+    ids=["numeric base", "one base", "zoned starts", "bars over dates"],
 )
 def test_other_bars_stay_bars(fig):
     assert [layer["type"] for layer in _layers(fig)] == [PlotType.BAR.value]

@@ -14,6 +14,7 @@ starts and the instant it ends.
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 import numpy as np
@@ -22,6 +23,10 @@ from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list, axis_title, paired_axes
 from maidr.util.schedule_axis import schedule_format, schedule_unit
+
+
+#: The end of a date string that names its zone: ``Z``, ``+02:00``, ``-0530``.
+_NAMES_A_ZONE = re.compile(r"(?:[zZ]|[+-]\d{2}:?\d{2})$")
 
 
 def _instants(dates: list) -> list[float] | None:
@@ -44,6 +49,10 @@ def _instants(dates: list) -> list[float] | None:
         One instant per date, or ``None`` when any entry is not a date.
     """
     if not dates:
+        return None
+    # A date that names a zone is left to the bar reader: numpy reads one
+    # with a deprecation warning or not at all, depending on its version.
+    if any(isinstance(value, str) and _NAMES_A_ZONE.search(value) for value in dates):
         return None
     try:
         parsed = np.array(dates, dtype="datetime64[ms]")
