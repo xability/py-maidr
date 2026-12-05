@@ -1068,3 +1068,45 @@ fig = go.Figure(
 
 maidr.show(fig)  #<<
 ```
+
+### Gantt Chart [experimental]
+
+`px.timeline` draws each task as a horizontal bar on a date axis, from its
+start for as long as it lasts. It is read as a Gantt chart: each category of
+the y axis is a lane, Left and Right move along a lane in the order its tasks
+start, Up and Down move between lanes as they are drawn, and every task is
+announced with its start, its end and its length. The length is in days when
+every task starts and ends on a whole day, and in hours otherwise. With
+`color=`, each task is also named by its trace. `GANTT` is **experimental**:
+see [Plot Type Stability](stability.qmd).
+
+```{python}
+#| warning: false
+#| fig-alt: Gantt chart of a four-task project plan across January 2024
+
+import pandas as pd
+import plotly.express as px
+
+import maidr  #<<
+
+plan = pd.DataFrame(
+    {
+        "Task": ["Research", "Design", "Build", "Test"],
+        "Start": pd.to_datetime(
+            ["2024-01-01", "2024-01-08", "2024-01-15", "2024-01-25"]
+        ),
+        "Finish": pd.to_datetime(
+            ["2024-01-08", "2024-01-15", "2024-01-27", "2024-01-31"]
+        ),
+    }
+)
+
+fig = px.timeline(
+    plan, x_start="Start", x_end="Finish", y="Task", title="Project plan"
+)
+# The first task at the top, as a schedule is usually read.
+fig.update_yaxes(autorange="reversed")
+
+maidr.show(fig)  #<<
+```
+

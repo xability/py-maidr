@@ -70,25 +70,12 @@ from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.histogram import HistPlot
 from maidr.util.named_pr_curve import named_pr_curve
+from maidr.util.schedule_axis import schedule_format, schedule_unit
 
 #: Bokeh's ``Step.mode`` in MAIDR's ``stepDirection`` vocabulary. ``after``
 #: holds each value until the next sample, as matplotlib's ``steps-post``
 #: does; ``before`` jumps first, as ``steps-pre`` does.
 _STEP_DIRECTIONS = {"after": "hv", "before": "vh", "center": "mid"}
-
-#: How a Gantt layer's x axis spells a position -- days or hours since the
-#: epoch, see ``PlotReader._gantt`` -- back as the date it stands for. A
-#: ``format.function`` body, which the core compiles with ``new Function``.
-#: ``_TIME_UNITS`` names what those positions count, for the format's
-#: ``unit``.
-_TIME_UNITS = {"days": "day", "hours": "hour"}
-_DATE_FORMATS = {
-    "days": "return new Date(value * 864e5).toISOString().slice(0, 10);",
-    "hours": (
-        "var t = new Date(value * 36e5).toISOString();"
-        " return t.slice(0, 10) + ' ' + t.slice(11, 16);"
-    ),
-}
 
 #: The most cells of an ``image`` read as a heatmap. Past it, a picture is
 #: one no reader can walk cell by cell, and the payload would outweigh it.
@@ -1611,9 +1598,7 @@ class PlotReader:
 
         order = _factors(self._plot.y_range, [span[0] for span in spans])
         row_of = {_factor_key(lane): row for row, lane in enumerate(order)}
-        day = 86_400_000.0
-        whole_days = all(end % day == 0 for span in spans for end in span[1:3])
-        unit, scale = ("days", day) if whole_days else ("hours", day / 24)
+        unit, scale = schedule_unit(end for span in spans for end in span[1:3])
 
         points: list[list[dict]] = [[] for _ in order]
         grid: list[list] = [[] for _ in order]
@@ -1640,10 +1625,7 @@ class PlotReader:
         }
         schema = self._schema(PlotType.GANTT, gantt)
         schema[MaidrKey.ORIENTATION] = "horz"
-        schema[MaidrKey.AXES][MaidrKey.X][MaidrKey.FORMAT] = {
-            "function": _DATE_FORMATS[unit],
-            "unit": _TIME_UNITS[unit],
-        }
+        schema[MaidrKey.AXES][MaidrKey.X][MaidrKey.FORMAT] = schedule_format(unit)
         return BokehLayer(schema, self._plot, {"kind": "select", "grid": grid})
 
     # ------------------------------------------------------------------ #
