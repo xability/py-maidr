@@ -324,14 +324,22 @@ class TestADateAxisIsFormattedAsOne:
 
         assert x_format(fig) == {"type": "date"}
 
-    def test_a_timeline_bar_is_a_length_of_time_not_a_date(self):
-        # `px.timeline` draws each task as a bar from its start (`base`) for
-        # its length in milliseconds, on an axis it declares a date axis.
-        tasks = pd.DataFrame(
-            {"start": HOURS[:2], "end": HOURS[2:4], "task": ["a", "b"]}
+    def test_a_bar_from_a_date_is_a_length_of_time_not_a_date(self):
+        # A bar with a `base` on a date axis runs from the base for its
+        # length in milliseconds. With a start for each bar that is a
+        # timeline, read as a gantt layer; with one start for all of them it
+        # stays a bar chart, and its lengths are not dates.
+        fig = go.Figure(
+            go.Bar(
+                x=[7_200_000, 3_600_000],
+                y=["a", "b"],
+                base="2024-01-01 09:00",
+                orientation="h",
+            )
         )
-        fig = px.timeline(tasks, x_start="start", x_end="end", y="task")
+        fig.update_xaxes(type="date")
         layer = serialized(fig)["subplots"][0][0]["layers"][0]
 
-        assert [bar["x"] for bar in layer["data"]] == [7_200_000, 7_200_000]
+        assert layer["type"] == "bar"
+        assert [bar["x"] for bar in layer["data"]] == [7_200_000, 3_600_000]
         assert "format" not in layer["axes"]["x"]
