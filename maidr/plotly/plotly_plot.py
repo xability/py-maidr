@@ -28,6 +28,16 @@ _logger = logging.getLogger(__name__)
 #: checked separately -- see :meth:`PlotlyPlot._looks_like_date`.
 _ISO_DATE = re.compile(r"^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?(?:[ T].*)?$")
 
+#: A d3-time-format directive, which is what a date axis's ``tickformat`` is
+#: written in: ``%b %d``, ``%Y-%m-%d``, ``%-I:%M %p``. A d3 *number* format
+#: ends in its type, so its ``%`` is never followed by a letter.
+_TIME_DIRECTIVE = re.compile(r"%[-_0^]?[A-Za-z]")
+
+#: The clock time a date-time is spelled with, after its day.
+_CLOCK_TIME = re.compile(
+    r"^\s*\d{4}-\d{1,2}-\d{1,2}[ T](\d{1,2}):(\d{2})(?::(\d{2}))?"
+)
+
 #: The types :meth:`PlotlyPlot._to_native` hands back unchanged, so a column
 #: holding nothing else needs no call per value.
 _NATIVE_TYPES = frozenset({float, int, str, bool, type(None)})
@@ -829,10 +839,18 @@ class PlotlyPlot(ABC):
         prefix = axis.get("tickprefix", "")
         suffix = axis.get("ticksuffix", "")
 
-        # Check for date axis type even without tickformat/prefix/suffix
+        # A date axis first. Its ``tickformat`` is a d3 *time* format, whose
+        # directives all start with ``%``: read as a number format, ``%b %d``
+        # was a percentage, and ``%b %e`` or ``$``-prefixed ticks could as
+        # well have been scientific notation or a currency. Plotly applies a
+        # time format to nothing but a date axis, so one names the axis even
+        # where its ``type`` was left for plotly to detect.
+        if axis.get("type") == "date" or (
+            isinstance(tickformat, str) and _TIME_DIRECTIVE.search(tickformat)
+        ):
+            return {"type": "date"}
+
         if not tickformat and not prefix and not suffix:
-            if axis.get("type") == "date":
-                return {"type": "date", "dateFormat": None}
             return None
 
         # Currency via prefix ($, €, £, ¥)
@@ -862,10 +880,6 @@ class PlotlyPlot(ABC):
         if match:
             return {"type": "fixed", "decimals": int(match.group(1))}
 
-        # Date format
-        if axis.get("type") == "date":
-            return {"type": "date", "dateFormat": tickformat or None}
-
         return None
 
     @abstractmethod
@@ -884,8 +898,113 @@ class PlotlyPlot(ABC):
         never appear as siblings of ``x``/``y``/``z``.
         """
         if not self._schema:
-            self._schema = self.render()
+            self._schema = read_times_of_day(self.render())
         return self._schema
+
+
+def read_times_of_day(schema: dict) -> dict:
+    """
+    Name the time of day on a date axis whose values are spelled with one.
+
+    A ``date`` format with no fields writes the day and nothing else, so a
+    line over hourly readings announced every point of a day with the same
+    ``x``. Where any value on the axis has a clock time other than midnight,
+    the format gains the hour and minute, and the second where any value has
+    one. A daily axis is left as it is, and so is a format that already names
+    its fields.
+
+    Parameters
+    ----------
+    schema : dict
+        One layer's schema, as its ``render()`` built it.
+
+    Returns
+    -------
+    dict
+        The same schema, its date axes' formats naming the time of day
+        where the values have one.
+    """
+    axes = schema.get(MaidrKey.AXES)
+    if not isinstance(axes, dict):
+        return schema
+    for key in (MaidrKey.X, MaidrKey.Y):
+        axis = axes.get(key)
+        fmt = axis.get(MaidrKey.FORMAT) if isinstance(axis, dict) else None
+        if not isinstance(fmt, dict) or fmt.get("type") != "date":
+            continue
+        if fmt.get("dateOptions"):
+            continue
+        fields = _clock_fields(_values_under(schema.get(MaidrKey.DATA), str(key.value)))
+        if fields:
+            fmt["dateOptions"] = fields
+    return schema
+
+
+def _values_under(data: Any, key: str) -> list:
+    """
+    Every value a layer's data holds under one axis's key, however nested.
+
+    Parameters
+    ----------
+    data : Any
+        The layer's data, or any part of it.
+    key : str
+        The axis key, ``"x"`` or ``"y"``.
+
+    Returns
+    -------
+    list
+        The values, in the order they are met.
+    """
+    if isinstance(data, list):
+        return [value for item in data for value in _values_under(item, key)]
+    if not isinstance(data, dict):
+        return []
+    found: list = []
+    for name, value in data.items():
+        if name == key:
+            found.extend(value if isinstance(value, list) else [value])
+        else:
+            found.extend(_values_under(value, key))
+    return found
+
+
+def _clock_fields(values: list) -> dict[str, str] | None:
+    """
+    The ``Intl.DateTimeFormat`` fields that write the values' clock times.
+
+    Parameters
+    ----------
+    values : list
+        One axis's values.
+
+    Returns
+    -------
+    dict[str, str] | None
+        The fields, or ``None`` when no value has a clock time other than
+        midnight.
+    """
+    timed = False
+    seconds = False
+    for value in values:
+        match = _CLOCK_TIME.match(value) if isinstance(value, str) else None
+        if match is None:
+            continue
+        hour, minute, second = match.groups()
+        seconds = seconds or bool(second and int(second))
+        timed = timed or bool(int(hour) or int(minute) or seconds)
+    if not timed:
+        return None
+    fields = {
+        "year": "numeric",
+        "month": "numeric",
+        "day": "numeric",
+        "hour": "numeric",
+        "minute": "2-digit",
+    }
+    if seconds:
+        fields["second"] = "2-digit"
+    return fields
 
 
 def domain_interval(box: Any, key: str) -> tuple[float, float]:

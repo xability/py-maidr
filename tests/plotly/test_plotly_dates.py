@@ -155,3 +155,105 @@ class TestTheSpelling:
         assert unwrapped == 1.5
         assert isinstance(unwrapped, float)
         assert PlotlyPlot._to_native(np.int64(3)) == 3
+
+
+def x_format(fig) -> dict | None:
+    """The format of a single-subplot figure's first layer's x axis."""
+    axes = serialized(fig)["subplots"][0][0]["layers"][0]["axes"]
+    return axes["x"].get("format")
+
+
+HOURS = pd.date_range("2024-01-01 09:00", periods=6, freq="h")
+CLOCK = {
+    "year": "numeric",
+    "month": "numeric",
+    "day": "numeric",
+    "hour": "numeric",
+    "minute": "2-digit",
+}
+
+
+class TestADateAxisIsFormattedAsOne:
+    """A date axis's ``tickformat`` is a d3 *time* format.
+
+    Every directive of one starts with ``%``, so read as a number format
+    ``%b %d`` made the axis a percentage, and a line over hourly readings on
+    a date axis announced every point of a day with the same date.
+    """
+
+    @pytest.mark.parametrize(
+        "tickformat",
+        ["%b %d", "%Y-%m-%d", "%b %e", "%-I:%M %p", "%d %B (%a)<br>%Y"],
+    )
+    def test_a_time_tickformat_is_not_a_number_format(self, tickformat):
+        # `%b %d` was a percentage; `%b %e` matched scientific notation too.
+        fig = px.line(frame(), x="d", y="v")
+        fig.update_xaxes(tickformat=tickformat)
+
+        assert x_format(fig) == {"type": "date"}
+
+    def test_a_declared_date_axis_is_a_date_whatever_its_ticks_say(self):
+        fig = px.line(frame(), x="d", y="v")
+        fig.update_xaxes(type="date", tickformat="%b %d", tickprefix="$")
+
+        assert x_format(fig) == {"type": "date"}
+
+    @pytest.mark.parametrize(
+        ("tickformat", "expected"),
+        [
+            (".0%", "percent"),
+            (",.1%", "percent"),
+            ("$,.2f", "currency"),
+            (".2e", "scientific"),
+            (",", "number"),
+            (".2f", "fixed"),
+        ],
+    )
+    def test_a_number_tickformat_is_still_read_as_one(self, tickformat, expected):
+        fig = go.Figure(go.Scatter(x=[1, 2, 3], y=[1, 3, 2], mode="lines"))
+        fig.update_xaxes(tickformat=tickformat)
+
+        assert x_format(fig)["type"] == expected
+
+    def test_an_axis_plotly_is_left_to_detect_carries_no_format(self):
+        # Unchanged: the dates are announced as they are spelled.
+        assert x_format(px.line(frame(), x="d", y="v")) is None
+
+    def test_hourly_readings_name_the_time_of_day(self):
+        fig = px.line(pd.DataFrame({"d": HOURS, "v": VALUES}), x="d", y="v")
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date", "dateOptions": CLOCK}
+
+    def test_readings_with_seconds_name_them(self):
+        seconds = pd.date_range("2024-01-01 09:00:00", periods=6, freq="30s")
+        fig = px.line(pd.DataFrame({"d": seconds, "v": VALUES}), x="d", y="v")
+        fig.update_xaxes(tickformat="%H:%M:%S")
+
+        assert x_format(fig) == {
+            "type": "date",
+            "dateOptions": {**CLOCK, "second": "2-digit"},
+        }
+
+    def test_daily_readings_stay_dates(self):
+        # Midnights, however they are spelled, are days.
+        fig = go.Figure(
+            go.Scatter(
+                x=["2024-01-01 00:00:00", "2024-01-02T00:00", "2024-01-03"],
+                y=[1, 3, 2],
+                mode="lines",
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date"}
+
+    def test_a_date_on_y_is_read_from_its_own_values(self):
+        fig = go.Figure(
+            go.Scatter(x=[1, 2, 3], y=list(HOURS[:3]), mode="lines"),
+        )
+        fig.update_yaxes(type="date")
+        axes = serialized(fig)["subplots"][0][0]["layers"][0]["axes"]
+
+        assert axes["y"]["format"] == {"type": "date", "dateOptions": CLOCK}
+        assert "format" not in axes["x"]
