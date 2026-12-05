@@ -184,8 +184,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Pinned: the lint action below bundles its own commitlint, and a config
+      # newer than it can name a rule it does not implement. 21.3.0 added
+      # `header-breaking-change`, and every pull request then failed here with
+      # "Found rules without implementation" before a message was read.
       - name: Install commitlint dependencies
-        run: npm install @commitlint/config-conventional
+        run: npm install @commitlint/config-conventional@21.2.4
 
       - name: Lint commit messages
         uses: wagoid/commitlint-github-action@v6
