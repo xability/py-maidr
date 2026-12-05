@@ -323,3 +323,15 @@ class TestADateAxisIsFormattedAsOne:
         fig.update_xaxes(type="date")
 
         assert x_format(fig) == {"type": "date"}
+
+    def test_a_timeline_bar_is_a_length_of_time_not_a_date(self):
+        # `px.timeline` draws each task as a bar from its start (`base`) for
+        # its length in milliseconds, on an axis it declares a date axis.
+        tasks = pd.DataFrame(
+            {"start": HOURS[:2], "end": HOURS[2:4], "task": ["a", "b"]}
+        )
+        fig = px.timeline(tasks, x_start="start", x_end="end", y="task")
+        layer = serialized(fig)["subplots"][0][0]["layers"][0]
+
+        assert [bar["x"] for bar in layer["data"]] == [7_200_000, 7_200_000]
+        assert "format" not in layer["axes"]["x"]
