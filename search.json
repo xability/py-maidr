@@ -1540,7 +1540,7 @@
     "href": "index.html#license",
     "title": "py-maidr: Accessible Data Visualization for Python",
     "section": "License",
-    "text": "License\nmaidr is licensed under the GPL3 license.\n© (x)Ability Design Lab, University of Illinois Urbana-Champaign."
+    "text": "License\nmaidr is licensed under the MIT License.\n© (x)Ability Design Lab, University of Illinois Urbana-Champaign."
   },
   {
     "objectID": "index.html#governance",

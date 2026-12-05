@@ -190,7 +190,7 @@ cookieconsent.run({
       "downloadUrl": "https://pypi.org/project/maidr/",
       "installUrl": "https://pypi.org/project/maidr/",
       "applicationCategory": "DeveloperApplication",
-      "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+      "license": "https://opensource.org/license/mit",
       "isAccessibleForFree": true,
       "offers": {
         "@type": "Offer",
@@ -248,7 +248,7 @@ cookieconsent.run({
 <meta name="DC.type" content="Text">
 <meta name="DC.format" content="text/html">
 <meta name="DC.language" content="en">
-<meta name="DC.rights" content="GPL-3.0-or-later">
+<meta name="DC.rights" content="MIT">
 <meta name="DC.date" content="2026-11-11">
 </head>
 
@@ -687,7 +687,7 @@ Note
 </div>
 <section id="bar-plot" class="level3">
 <h3 class="anchored" data-anchor-id="bar-plot">Bar Plot</h3>
-<div id="7f7ca4d7" class="cell" data-execution_count="1">
+<div id="4b73dd47" class="cell" data-execution_count="1">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb1" data-source-line-numbers="nil" data-code-line-numbers="4,21"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -713,7 +713,7 @@ Note
 <span id="cb1-21"><a href="#cb1-21" aria-hidden="true" tabindex="-1"></a>maidr.show(bar_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_9c2958c0-bd5b-4b40-afd4-924d8a400fb2" title="Altair bar chart showing the number of tips by day of week" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_877dafdd-0b45-42dd-9b7d-675540b70f9b" title="Altair bar chart showing the number of tips by day of week" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -818,11 +818,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-f085594a-a8d9-4045-8be6-0ec78b9e1172&quot;></div>
+  <div id=&quot;maidr-altair-430385ea-65f1-46e8-8024-66aa97087f2a&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-f085594a-a8d9-4045-8be6-0ec78b9e1172&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-430385ea-65f1-46e8-8024-66aa97087f2a&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -847,9 +847,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-f085594a-a8d9-4045-8be6-0ec78b9e1172&quot;,
+                            '#' + &quot;maidr-altair-430385ea-65f1-46e8-8024-66aa97087f2a&quot;,
                             spec,
-                            { id: &quot;f085594a-a8d9-4045-8be6-0ec78b9e1172&quot; }
+                            { id: &quot;430385ea-65f1-46e8-8024-66aa97087f2a&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -1000,7 +1000,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_9c2958c0-bd5b-4b40-afd4-924d8a400fb2');
+            var iframe = document.getElementById('iframe_877dafdd-0b45-42dd-9b7d-675540b70f9b');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -1095,7 +1095,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_9c2958c0-bd5b-4b40-afd4-924d8a400fb2');
+        var iframe = document.getElementById('iframe_877dafdd-0b45-42dd-9b7d-675540b70f9b');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -1153,7 +1153,7 @@ width: 100%;
 </section>
 <section id="dodged-grouped-bar-plot" class="level3">
 <h3 class="anchored" data-anchor-id="dodged-grouped-bar-plot">Dodged (Grouped) Bar Plot</h3>
-<div id="e2225bd4" class="cell" data-execution_count="2">
+<div id="a4c5fefa" class="cell" data-execution_count="2">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb2" data-source-line-numbers="nil" data-code-line-numbers="4,33"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -1191,7 +1191,7 @@ width: 100%;
 <span id="cb2-33"><a href="#cb2-33" aria-hidden="true" tabindex="-1"></a>maidr.show(dodged_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_ff03e92b-4c1d-4149-b1ba-1c3e79fff657" title="Altair dodged bar chart of penguin weight counts above and below average, grouped by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_5a1e521f-a22f-46d6-bf3a-61ff9bb8f3aa" title="Altair dodged bar chart of penguin weight counts above and below average, grouped by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -1296,11 +1296,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-613f1c79-24a7-4378-9d35-2d1be81409c0&quot;></div>
+  <div id=&quot;maidr-altair-1ec60346-740f-48ca-8fb5-a6e309b2955b&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-613f1c79-24a7-4378-9d35-2d1be81409c0&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-1ec60346-740f-48ca-8fb5-a6e309b2955b&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -1325,9 +1325,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-613f1c79-24a7-4378-9d35-2d1be81409c0&quot;,
+                            '#' + &quot;maidr-altair-1ec60346-740f-48ca-8fb5-a6e309b2955b&quot;,
                             spec,
-                            { id: &quot;613f1c79-24a7-4378-9d35-2d1be81409c0&quot; }
+                            { id: &quot;1ec60346-740f-48ca-8fb5-a6e309b2955b&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -1478,7 +1478,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_ff03e92b-4c1d-4149-b1ba-1c3e79fff657');
+            var iframe = document.getElementById('iframe_5a1e521f-a22f-46d6-bf3a-61ff9bb8f3aa');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -1573,7 +1573,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_ff03e92b-4c1d-4149-b1ba-1c3e79fff657');
+        var iframe = document.getElementById('iframe_5a1e521f-a22f-46d6-bf3a-61ff9bb8f3aa');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -1631,7 +1631,7 @@ width: 100%;
 </section>
 <section id="stacked-bar-plot" class="level3">
 <h3 class="anchored" data-anchor-id="stacked-bar-plot">Stacked Bar Plot</h3>
-<div id="9988ffd9" class="cell" data-execution_count="3">
+<div id="78e8ea90" class="cell" data-execution_count="3">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb3" data-source-line-numbers="nil" data-code-line-numbers="4,34"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -1670,7 +1670,7 @@ width: 100%;
 <span id="cb3-34"><a href="#cb3-34" aria-hidden="true" tabindex="-1"></a>maidr.show(stacked_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_96c1a475-ebe3-4c55-9d71-1702f00fcd62" title="Altair stacked bar chart of Titanic passenger counts by class and survival status" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_bce4cba5-1f7e-4b25-8cb9-5cc1cac8ab30" title="Altair stacked bar chart of Titanic passenger counts by class and survival status" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -1775,11 +1775,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-3ddb5390-b463-4ade-aa7d-3975a529410d&quot;></div>
+  <div id=&quot;maidr-altair-bd72a6c2-d2ba-438f-ac8e-5f3a5687eb40&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-3ddb5390-b463-4ade-aa7d-3975a529410d&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-bd72a6c2-d2ba-438f-ac8e-5f3a5687eb40&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -1804,9 +1804,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-3ddb5390-b463-4ade-aa7d-3975a529410d&quot;,
+                            '#' + &quot;maidr-altair-bd72a6c2-d2ba-438f-ac8e-5f3a5687eb40&quot;,
                             spec,
-                            { id: &quot;3ddb5390-b463-4ade-aa7d-3975a529410d&quot; }
+                            { id: &quot;bd72a6c2-d2ba-438f-ac8e-5f3a5687eb40&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -1957,7 +1957,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_96c1a475-ebe3-4c55-9d71-1702f00fcd62');
+            var iframe = document.getElementById('iframe_bce4cba5-1f7e-4b25-8cb9-5cc1cac8ab30');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -2052,7 +2052,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_96c1a475-ebe3-4c55-9d71-1702f00fcd62');
+        var iframe = document.getElementById('iframe_bce4cba5-1f7e-4b25-8cb9-5cc1cac8ab30');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -2110,7 +2110,7 @@ width: 100%;
 </section>
 <section id="count-plot" class="level3">
 <h3 class="anchored" data-anchor-id="count-plot">Count Plot</h3>
-<div id="82e2da17" class="cell" data-execution_count="4">
+<div id="912b43df" class="cell" data-execution_count="4">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb4" data-source-line-numbers="nil" data-code-line-numbers="4,22"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -2137,7 +2137,7 @@ width: 100%;
 <span id="cb4-22"><a href="#cb4-22" aria-hidden="true" tabindex="-1"></a>maidr.show(count_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_4d844c56-db10-48d3-bf2b-b9a87b1eea33" title="Altair count plot of Titanic passenger class distribution" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_79d2139a-7794-4175-ad34-c4c6ad261f7f" title="Altair count plot of Titanic passenger class distribution" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -2242,11 +2242,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-3324b00b-40da-4ffd-8fb9-fd68274fcc83&quot;></div>
+  <div id=&quot;maidr-altair-76a47ac0-8570-411e-b8db-6f5adac3c948&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-3324b00b-40da-4ffd-8fb9-fd68274fcc83&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-76a47ac0-8570-411e-b8db-6f5adac3c948&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -2271,9 +2271,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-3324b00b-40da-4ffd-8fb9-fd68274fcc83&quot;,
+                            '#' + &quot;maidr-altair-76a47ac0-8570-411e-b8db-6f5adac3c948&quot;,
                             spec,
-                            { id: &quot;3324b00b-40da-4ffd-8fb9-fd68274fcc83&quot; }
+                            { id: &quot;76a47ac0-8570-411e-b8db-6f5adac3c948&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -2424,7 +2424,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_4d844c56-db10-48d3-bf2b-b9a87b1eea33');
+            var iframe = document.getElementById('iframe_79d2139a-7794-4175-ad34-c4c6ad261f7f');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -2519,7 +2519,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_4d844c56-db10-48d3-bf2b-b9a87b1eea33');
+        var iframe = document.getElementById('iframe_79d2139a-7794-4175-ad34-c4c6ad261f7f');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -2577,7 +2577,7 @@ width: 100%;
 </section>
 <section id="histogram" class="level3">
 <h3 class="anchored" data-anchor-id="histogram">Histogram</h3>
-<div id="d40d8fa1" class="cell" data-execution_count="5">
+<div id="acfa8da7" class="cell" data-execution_count="5">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb5" data-source-line-numbers="nil" data-code-line-numbers="4,26"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -2608,7 +2608,7 @@ width: 100%;
 <span id="cb5-26"><a href="#cb5-26" aria-hidden="true" tabindex="-1"></a>maidr.show(hist_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_03dccab5-8922-4183-874b-7094a3b71067" title="Altair histogram of iris petal lengths" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_eb3b8411-99de-47a0-b7ec-5c9ed37a904f" title="Altair histogram of iris petal lengths" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -2713,11 +2713,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-6d7698cc-f0cf-4f38-83e1-a539663790cd&quot;></div>
+  <div id=&quot;maidr-altair-3d7c0303-f806-45aa-bc09-5874b4dbfe79&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-6d7698cc-f0cf-4f38-83e1-a539663790cd&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-3d7c0303-f806-45aa-bc09-5874b4dbfe79&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -2742,9 +2742,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-6d7698cc-f0cf-4f38-83e1-a539663790cd&quot;,
+                            '#' + &quot;maidr-altair-3d7c0303-f806-45aa-bc09-5874b4dbfe79&quot;,
                             spec,
-                            { id: &quot;6d7698cc-f0cf-4f38-83e1-a539663790cd&quot; }
+                            { id: &quot;3d7c0303-f806-45aa-bc09-5874b4dbfe79&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -2895,7 +2895,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_03dccab5-8922-4183-874b-7094a3b71067');
+            var iframe = document.getElementById('iframe_eb3b8411-99de-47a0-b7ec-5c9ed37a904f');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -2990,7 +2990,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_03dccab5-8922-4183-874b-7094a3b71067');
+        var iframe = document.getElementById('iframe_eb3b8411-99de-47a0-b7ec-5c9ed37a904f');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -3048,7 +3048,7 @@ width: 100%;
 </section>
 <section id="single-kde-plot" class="level3">
 <h3 class="anchored" data-anchor-id="single-kde-plot">Single KDE Plot</h3>
-<div id="eae121bd" class="cell" data-execution_count="6">
+<div id="041b0368" class="cell" data-execution_count="6">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb6" data-source-line-numbers="nil" data-code-line-numbers="5,24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -3077,7 +3077,7 @@ width: 100%;
 <span id="cb6-24"><a href="#cb6-24" aria-hidden="true" tabindex="-1"></a>maidr.show(kde_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_af7e5007-3f84-4327-9dfa-0f9756a5d1f0" title="Single Altair KDE plot of a normal distribution using the density transform" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_cfe4e991-fff4-4113-9b47-b98ac00e3155" title="Single Altair KDE plot of a normal distribution using the density transform" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -3182,11 +3182,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-dc6a6917-d0a8-40d1-be0e-4e6c59644f94&quot;></div>
+  <div id=&quot;maidr-altair-94255379-d17c-4c8f-8c89-23f648890cf8&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-dc6a6917-d0a8-40d1-be0e-4e6c59644f94&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-94255379-d17c-4c8f-8c89-23f648890cf8&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -3211,9 +3211,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-dc6a6917-d0a8-40d1-be0e-4e6c59644f94&quot;,
+                            '#' + &quot;maidr-altair-94255379-d17c-4c8f-8c89-23f648890cf8&quot;,
                             spec,
-                            { id: &quot;dc6a6917-d0a8-40d1-be0e-4e6c59644f94&quot; }
+                            { id: &quot;94255379-d17c-4c8f-8c89-23f648890cf8&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -3364,7 +3364,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_af7e5007-3f84-4327-9dfa-0f9756a5d1f0');
+            var iframe = document.getElementById('iframe_cfe4e991-fff4-4113-9b47-b98ac00e3155');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -3459,7 +3459,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_af7e5007-3f84-4327-9dfa-0f9756a5d1f0');
+        var iframe = document.getElementById('iframe_cfe4e991-fff4-4113-9b47-b98ac00e3155');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -3517,7 +3517,7 @@ width: 100%;
 </section>
 <section id="multiple-kde-overlays" class="level3">
 <h3 class="anchored" data-anchor-id="multiple-kde-overlays">Multiple KDE Overlays</h3>
-<div id="0fd8349f" class="cell" data-execution_count="7">
+<div id="5bc54916" class="cell" data-execution_count="7">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb7" data-source-line-numbers="nil" data-code-line-numbers="5,36"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -3558,7 +3558,7 @@ width: 100%;
 <span id="cb7-36"><a href="#cb7-36" aria-hidden="true" tabindex="-1"></a>maidr.show(multi_kde)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_92aeeabb-8bbc-4182-b833-034f94aade3c" title="Altair KDE plot showing density curves for three groups via the density transform with groupby" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_a52d50cd-3dfe-4dcc-b8f6-362895b5ecc9" title="Altair KDE plot showing density curves for three groups via the density transform with groupby" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -3663,11 +3663,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-45079524-8c15-4727-b885-6bfbe5ffc768&quot;></div>
+  <div id=&quot;maidr-altair-ccfadd8e-265c-4824-bcc4-b7cbc4171f0e&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-45079524-8c15-4727-b885-6bfbe5ffc768&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-ccfadd8e-265c-4824-bcc4-b7cbc4171f0e&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -3692,9 +3692,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-45079524-8c15-4727-b885-6bfbe5ffc768&quot;,
+                            '#' + &quot;maidr-altair-ccfadd8e-265c-4824-bcc4-b7cbc4171f0e&quot;,
                             spec,
-                            { id: &quot;45079524-8c15-4727-b885-6bfbe5ffc768&quot; }
+                            { id: &quot;ccfadd8e-265c-4824-bcc4-b7cbc4171f0e&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -3845,7 +3845,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_92aeeabb-8bbc-4182-b833-034f94aade3c');
+            var iframe = document.getElementById('iframe_a52d50cd-3dfe-4dcc-b8f6-362895b5ecc9');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -3940,7 +3940,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_92aeeabb-8bbc-4182-b833-034f94aade3c');
+        var iframe = document.getElementById('iframe_a52d50cd-3dfe-4dcc-b8f6-362895b5ecc9');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -3998,7 +3998,7 @@ width: 100%;
 </section>
 <section id="box-plot-vertical-and-horizontal" class="level3">
 <h3 class="anchored" data-anchor-id="box-plot-vertical-and-horizontal">Box Plot (Vertical and Horizontal)</h3>
-<div id="709882ff" class="cell" data-execution_count="8">
+<div id="9d089c14" class="cell" data-execution_count="8">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb8" data-source-line-numbers="nil" data-code-line-numbers="4,37,38"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -4041,7 +4041,7 @@ width: 100%;
 <span id="cb8-38"><a href="#cb8-38" aria-hidden="true" tabindex="-1"></a>maidr.show(boxplot(<span class="st">"h"</span>))  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_04f8d21c-6da2-4d0a-b3ca-1c92275323bc" title="Altair vertical and horizontal box plots of iris petal length by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_e350b1a6-b9d1-47fb-80fb-60160a25364f" title="Altair vertical and horizontal box plots of iris petal length by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -4146,11 +4146,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-fe3d9dcf-94b8-4592-9565-734ec6f2fdce&quot;></div>
+  <div id=&quot;maidr-altair-17f4cb6c-847d-4453-9378-99641d8c3978&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-fe3d9dcf-94b8-4592-9565-734ec6f2fdce&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-17f4cb6c-847d-4453-9378-99641d8c3978&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -4175,9 +4175,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-fe3d9dcf-94b8-4592-9565-734ec6f2fdce&quot;,
+                            '#' + &quot;maidr-altair-17f4cb6c-847d-4453-9378-99641d8c3978&quot;,
                             spec,
-                            { id: &quot;fe3d9dcf-94b8-4592-9565-734ec6f2fdce&quot; }
+                            { id: &quot;17f4cb6c-847d-4453-9378-99641d8c3978&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -4328,7 +4328,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_04f8d21c-6da2-4d0a-b3ca-1c92275323bc');
+            var iframe = document.getElementById('iframe_e350b1a6-b9d1-47fb-80fb-60160a25364f');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -4423,7 +4423,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_04f8d21c-6da2-4d0a-b3ca-1c92275323bc');
+        var iframe = document.getElementById('iframe_e350b1a6-b9d1-47fb-80fb-60160a25364f');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -4478,7 +4478,7 @@ width: 100%;
     "></iframe>
 </div>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_0324b63b-c340-45c1-9a74-d615a236ace1" title="Altair vertical and horizontal box plots of iris petal length by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_0fd21616-e79a-49a9-9d03-56457bbb57ba" title="Altair vertical and horizontal box plots of iris petal length by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -4583,11 +4583,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-9724dcb1-d133-431c-bcd7-282c6158ea51&quot;></div>
+  <div id=&quot;maidr-altair-c43b5145-ea71-411a-9731-e21d30b23961&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-9724dcb1-d133-431c-bcd7-282c6158ea51&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-c43b5145-ea71-411a-9731-e21d30b23961&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -4612,9 +4612,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-9724dcb1-d133-431c-bcd7-282c6158ea51&quot;,
+                            '#' + &quot;maidr-altair-c43b5145-ea71-411a-9731-e21d30b23961&quot;,
                             spec,
-                            { id: &quot;9724dcb1-d133-431c-bcd7-282c6158ea51&quot; }
+                            { id: &quot;c43b5145-ea71-411a-9731-e21d30b23961&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -4765,7 +4765,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_0324b63b-c340-45c1-9a74-d615a236ace1');
+            var iframe = document.getElementById('iframe_0fd21616-e79a-49a9-9d03-56457bbb57ba');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -4860,7 +4860,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_0324b63b-c340-45c1-9a74-d615a236ace1');
+        var iframe = document.getElementById('iframe_0fd21616-e79a-49a9-9d03-56457bbb57ba');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -4918,7 +4918,7 @@ width: 100%;
 </section>
 <section id="heatmap" class="level3">
 <h3 class="anchored" data-anchor-id="heatmap">Heatmap</h3>
-<div id="a348c3a4" class="cell" data-execution_count="9">
+<div id="803b4d10" class="cell" data-execution_count="9">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb9" data-source-line-numbers="nil" data-code-line-numbers="5,59,60"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -4983,7 +4983,7 @@ width: 100%;
 <span id="cb9-60"><a href="#cb9-60" aria-hidden="true" tabindex="-1"></a>maidr.show(chart)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_9fed5fba-83cf-42a7-a840-f8ea9152c68f" title="Altair heatmap of fictional farmer harvest yields by vegetable, with cell value labels overlaid" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_eaf7e2d7-d2a6-4f1f-b9de-0d75cbbcd9e1" title="Altair heatmap of fictional farmer harvest yields by vegetable, with cell value labels overlaid" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -5088,11 +5088,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-38e872da-eba0-49e8-b122-efcfd7d53ce3&quot;></div>
+  <div id=&quot;maidr-altair-49d93c29-c191-4400-a16f-7ddb25838102&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-38e872da-eba0-49e8-b122-efcfd7d53ce3&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-49d93c29-c191-4400-a16f-7ddb25838102&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -5117,9 +5117,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-38e872da-eba0-49e8-b122-efcfd7d53ce3&quot;,
+                            '#' + &quot;maidr-altair-49d93c29-c191-4400-a16f-7ddb25838102&quot;,
                             spec,
-                            { id: &quot;38e872da-eba0-49e8-b122-efcfd7d53ce3&quot; }
+                            { id: &quot;49d93c29-c191-4400-a16f-7ddb25838102&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -5270,7 +5270,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_9fed5fba-83cf-42a7-a840-f8ea9152c68f');
+            var iframe = document.getElementById('iframe_eaf7e2d7-d2a6-4f1f-b9de-0d75cbbcd9e1');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -5365,7 +5365,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_9fed5fba-83cf-42a7-a840-f8ea9152c68f');
+        var iframe = document.getElementById('iframe_eaf7e2d7-d2a6-4f1f-b9de-0d75cbbcd9e1');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -5423,7 +5423,7 @@ width: 100%;
 </section>
 <section id="line-plot" class="level3">
 <h3 class="anchored" data-anchor-id="line-plot">Line Plot</h3>
-<div id="40a7ed26" class="cell" data-execution_count="10">
+<div id="aff03d89" class="cell" data-execution_count="10">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb10" data-source-line-numbers="nil" data-code-line-numbers="4,24"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -5452,7 +5452,7 @@ width: 100%;
 <span id="cb10-24"><a href="#cb10-24" aria-hidden="true" tabindex="-1"></a>maidr.show(line_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_4299bc02-c980-4eb0-8ced-f02ef1053eb0" title="Altair line plot of total airline passengers per year from the seaborn flights dataset" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_6c6985e9-75d8-4ff9-b513-ac08df72074a" title="Altair line plot of total airline passengers per year from the seaborn flights dataset" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -5557,11 +5557,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-adc9d1ba-ec43-4719-8038-c1c7f40b605b&quot;></div>
+  <div id=&quot;maidr-altair-6b2fb3a6-4037-4c5a-96bc-d10ab1d982e0&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-adc9d1ba-ec43-4719-8038-c1c7f40b605b&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-6b2fb3a6-4037-4c5a-96bc-d10ab1d982e0&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -5586,9 +5586,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-adc9d1ba-ec43-4719-8038-c1c7f40b605b&quot;,
+                            '#' + &quot;maidr-altair-6b2fb3a6-4037-4c5a-96bc-d10ab1d982e0&quot;,
                             spec,
-                            { id: &quot;adc9d1ba-ec43-4719-8038-c1c7f40b605b&quot; }
+                            { id: &quot;6b2fb3a6-4037-4c5a-96bc-d10ab1d982e0&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -5739,7 +5739,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_4299bc02-c980-4eb0-8ced-f02ef1053eb0');
+            var iframe = document.getElementById('iframe_6c6985e9-75d8-4ff9-b513-ac08df72074a');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -5834,7 +5834,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_4299bc02-c980-4eb0-8ced-f02ef1053eb0');
+        var iframe = document.getElementById('iframe_6c6985e9-75d8-4ff9-b513-ac08df72074a');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -5892,7 +5892,7 @@ width: 100%;
 </section>
 <section id="multi-line-plot" class="level3">
 <h3 class="anchored" data-anchor-id="multi-line-plot">Multi-Line Plot</h3>
-<div id="e805e087" class="cell" data-execution_count="11">
+<div id="1a732ef7" class="cell" data-execution_count="11">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb11" data-source-line-numbers="nil" data-code-line-numbers="5,30"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -5927,7 +5927,7 @@ width: 100%;
 <span id="cb11-30"><a href="#cb11-30" aria-hidden="true" tabindex="-1"></a>maidr.show(multiline_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_b5986710-bac5-4504-800d-d8b0cbd81c8d" title="Altair multi-line plot of three numeric series rendered with a color encoding on the same axes" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_6bcb8afd-4f9d-40fa-839a-82145471302e" title="Altair multi-line plot of three numeric series rendered with a color encoding on the same axes" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -6032,11 +6032,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-2fbfd1b9-e2ba-4e4b-84c9-9b6816b7b8ea&quot;></div>
+  <div id=&quot;maidr-altair-681a4c98-0221-4645-9b48-0a5d10cc6d6f&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-2fbfd1b9-e2ba-4e4b-84c9-9b6816b7b8ea&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-681a4c98-0221-4645-9b48-0a5d10cc6d6f&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -6061,9 +6061,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-2fbfd1b9-e2ba-4e4b-84c9-9b6816b7b8ea&quot;,
+                            '#' + &quot;maidr-altair-681a4c98-0221-4645-9b48-0a5d10cc6d6f&quot;,
                             spec,
-                            { id: &quot;2fbfd1b9-e2ba-4e4b-84c9-9b6816b7b8ea&quot; }
+                            { id: &quot;681a4c98-0221-4645-9b48-0a5d10cc6d6f&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -6214,7 +6214,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_b5986710-bac5-4504-800d-d8b0cbd81c8d');
+            var iframe = document.getElementById('iframe_6bcb8afd-4f9d-40fa-839a-82145471302e');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -6309,7 +6309,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_b5986710-bac5-4504-800d-d8b0cbd81c8d');
+        var iframe = document.getElementById('iframe_6bcb8afd-4f9d-40fa-839a-82145471302e');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -6369,7 +6369,7 @@ width: 100%;
 <h3 class="anchored" data-anchor-id="step-plot">Step Plot</h3>
 <p>Altair expresses a staircase through the mark’s <code>interpolate</code> property, which Vega-Lite hands to the matching d3 curve. maidr renders Altair charts through the upstream Vega-Lite adapter, so a stepping <code>interpolate</code> is recognized there and the chart is bound as a step layer rather than a line.</p>
 <p>A <strong>hypnogram</strong> is the canonical case: the sleep stage is held for a stretch of the night and then jumps.</p>
-<div id="42243ef0" class="cell" data-execution_count="12">
+<div id="51f55be0" class="cell" data-execution_count="12">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb12" data-source-line-numbers="nil" data-code-line-numbers="4,16"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -6408,7 +6408,7 @@ width: 100%;
 <span id="cb12-34"><a href="#cb12-34" aria-hidden="true" tabindex="-1"></a>maidr.show(chart)</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_8644aeb4-34d3-44d2-9646-288eb1ed5528" title="Hypnogram showing sleep stage as a step chart across one night" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_91030427-c380-4253-80c8-75980287c1e8" title="Hypnogram showing sleep stage as a step chart across one night" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -6513,11 +6513,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-d6d4e795-98c0-40d3-9c3e-e18c2898438c&quot;></div>
+  <div id=&quot;maidr-altair-0db50c31-4844-46b2-bad0-2de9872aea95&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-d6d4e795-98c0-40d3-9c3e-e18c2898438c&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-0db50c31-4844-46b2-bad0-2de9872aea95&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -6542,9 +6542,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-d6d4e795-98c0-40d3-9c3e-e18c2898438c&quot;,
+                            '#' + &quot;maidr-altair-0db50c31-4844-46b2-bad0-2de9872aea95&quot;,
                             spec,
-                            { id: &quot;d6d4e795-98c0-40d3-9c3e-e18c2898438c&quot; }
+                            { id: &quot;0db50c31-4844-46b2-bad0-2de9872aea95&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -6695,7 +6695,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_8644aeb4-34d3-44d2-9646-288eb1ed5528');
+            var iframe = document.getElementById('iframe_91030427-c380-4253-80c8-75980287c1e8');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -6790,7 +6790,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_8644aeb4-34d3-44d2-9646-288eb1ed5528');
+        var iframe = document.getElementById('iframe_91030427-c380-4253-80c8-75980287c1e8');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -6893,7 +6893,7 @@ Note
 </section>
 <section id="scatter-plot" class="level3">
 <h3 class="anchored" data-anchor-id="scatter-plot">Scatter Plot</h3>
-<div id="c19fc1eb" class="cell" data-execution_count="13">
+<div id="14468a66" class="cell" data-execution_count="13">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb13" data-source-line-numbers="nil" data-code-line-numbers="4,23"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -6921,7 +6921,7 @@ Note
 <span id="cb13-23"><a href="#cb13-23" aria-hidden="true" tabindex="-1"></a>maidr.show(scatter_plot)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_5737374c-0b5a-4931-b6b6-e9730266d727" title="Altair scatter plot of iris sepal length vs sepal width, color-encoded by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_d388ab90-d259-4e1a-9421-627275afb236" title="Altair scatter plot of iris sepal length vs sepal width, color-encoded by species" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -7026,11 +7026,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-f81ab8e8-86c6-4466-8571-693b6b54f88b&quot;></div>
+  <div id=&quot;maidr-altair-e8d9452a-ce90-4208-adf8-9896afdc0b80&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-f81ab8e8-86c6-4466-8571-693b6b54f88b&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-e8d9452a-ce90-4208-adf8-9896afdc0b80&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -7055,9 +7055,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-f81ab8e8-86c6-4466-8571-693b6b54f88b&quot;,
+                            '#' + &quot;maidr-altair-e8d9452a-ce90-4208-adf8-9896afdc0b80&quot;,
                             spec,
-                            { id: &quot;f81ab8e8-86c6-4466-8571-693b6b54f88b&quot; }
+                            { id: &quot;e8d9452a-ce90-4208-adf8-9896afdc0b80&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -7208,7 +7208,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_5737374c-0b5a-4931-b6b6-e9730266d727');
+            var iframe = document.getElementById('iframe_d388ab90-d259-4e1a-9421-627275afb236');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -7303,7 +7303,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_5737374c-0b5a-4931-b6b6-e9730266d727');
+        var iframe = document.getElementById('iframe_d388ab90-d259-4e1a-9421-627275afb236');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -7361,7 +7361,7 @@ width: 100%;
 </section>
 <section id="multi-layered-plot" class="level3">
 <h3 class="anchored" data-anchor-id="multi-layered-plot">Multi-Layered Plot</h3>
-<div id="9d4a7703" class="cell" data-execution_count="14">
+<div id="e396930c" class="cell" data-execution_count="14">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb14" data-source-line-numbers="nil" data-code-line-numbers="5,37"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -7403,7 +7403,7 @@ width: 100%;
 <span id="cb14-37"><a href="#cb14-37" aria-hidden="true" tabindex="-1"></a>maidr.show(chart)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_d172d149-e199-45be-8454-0a832f823415" title="Altair layered chart combining a bar plot and a line plot with independent y-axes" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_7cfe337c-7928-4353-b43e-5a9a05d0ed51" title="Altair layered chart combining a bar plot and a line plot with independent y-axes" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -7508,11 +7508,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-899f3baa-fdb7-405f-90a2-01b4d4c351de&quot;></div>
+  <div id=&quot;maidr-altair-99e6ffd7-ff7a-4d16-a7a9-61188a6da10c&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-899f3baa-fdb7-405f-90a2-01b4d4c351de&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-99e6ffd7-ff7a-4d16-a7a9-61188a6da10c&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -7537,9 +7537,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-899f3baa-fdb7-405f-90a2-01b4d4c351de&quot;,
+                            '#' + &quot;maidr-altair-99e6ffd7-ff7a-4d16-a7a9-61188a6da10c&quot;,
                             spec,
-                            { id: &quot;899f3baa-fdb7-405f-90a2-01b4d4c351de&quot; }
+                            { id: &quot;99e6ffd7-ff7a-4d16-a7a9-61188a6da10c&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -7690,7 +7690,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_d172d149-e199-45be-8454-0a832f823415');
+            var iframe = document.getElementById('iframe_7cfe337c-7928-4353-b43e-5a9a05d0ed51');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -7785,7 +7785,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_d172d149-e199-45be-8454-0a832f823415');
+        var iframe = document.getElementById('iframe_7cfe337c-7928-4353-b43e-5a9a05d0ed51');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -7843,7 +7843,7 @@ width: 100%;
 </section>
 <section id="regression-scatter-loess-smooth" class="level3">
 <h3 class="anchored" data-anchor-id="regression-scatter-loess-smooth">Regression (Scatter + LOESS Smooth)</h3>
-<div id="52c19040" class="cell" data-execution_count="15">
+<div id="c7ba3fd5" class="cell" data-execution_count="15">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb15" data-source-line-numbers="nil" data-code-line-numbers="5,38"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb15-1"><a href="#cb15-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -7886,7 +7886,7 @@ width: 100%;
 <span id="cb15-38"><a href="#cb15-38" aria-hidden="true" tabindex="-1"></a>maidr.show(chart)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_d923fe0b-b2ef-4d65-bee8-a7b560fec67d" title="Altair scatter plot of synthetic noisy sine-wave data overlaid with a LOESS smoothing line" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_6e3b5a12-7d4b-45f6-b909-369b4d337654" title="Altair scatter plot of synthetic noisy sine-wave data overlaid with a LOESS smoothing line" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -7991,11 +7991,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-9818f10d-3aa0-4860-a7f9-cc8f596b957d&quot;></div>
+  <div id=&quot;maidr-altair-ae08213b-c784-4a49-bc7a-4654bdff2a05&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-9818f10d-3aa0-4860-a7f9-cc8f596b957d&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-ae08213b-c784-4a49-bc7a-4654bdff2a05&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -8020,9 +8020,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-9818f10d-3aa0-4860-a7f9-cc8f596b957d&quot;,
+                            '#' + &quot;maidr-altair-ae08213b-c784-4a49-bc7a-4654bdff2a05&quot;,
                             spec,
-                            { id: &quot;9818f10d-3aa0-4860-a7f9-cc8f596b957d&quot; }
+                            { id: &quot;ae08213b-c784-4a49-bc7a-4654bdff2a05&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -8173,7 +8173,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_d923fe0b-b2ef-4d65-bee8-a7b560fec67d');
+            var iframe = document.getElementById('iframe_6e3b5a12-7d4b-45f6-b909-369b4d337654');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -8268,7 +8268,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_d923fe0b-b2ef-4d65-bee8-a7b560fec67d');
+        var iframe = document.getElementById('iframe_6e3b5a12-7d4b-45f6-b909-369b4d337654');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -8327,7 +8327,7 @@ width: 100%;
 <section id="pr-curve" class="level3">
 <h3 class="anchored" data-anchor-id="pr-curve">Precision-Recall Curve [experimental]</h3>
 <p>A line whose x axis is titled <code>Recall</code> and whose y axis is titled <code>Precision</code>, with every value a fraction of one, is read as a precision-recall curve: each point is announced with its recall and precision, and the description gives the average precision and the point with the best F1 score. A chart can also say so outright, with <code>.properties(usermeta={"maidr": {"type": "pr_curve"}})</code>, which can name the column holding each point’s <code>threshold</code> and give the share of positives (<code>prevalence</code>) as a fraction of one. The reading is the upstream Vega-Lite adapter’s, so it needs the maidr.js release after 4.14.0, which the Altair adapter loads from the CDN once it is published. <code>PR_CURVE</code> is <strong>experimental</strong>: see <a href="./stability.html">Plot Type Stability</a>.</p>
-<div id="83fa0bfa" class="cell" data-execution_count="16">
+<div id="ebe6985b" class="cell" data-execution_count="16">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb16" data-source-line-numbers="nil" data-code-line-numbers="4,18,19,23,27"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -8359,7 +8359,7 @@ width: 100%;
 <span id="cb16-27"><a href="#cb16-27" aria-hidden="true" tabindex="-1"></a>maidr.show(chart)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_6c666ee7-bbdc-482c-807f-1e3792de4861" title="Altair precision-recall curve of a classifier, one point per threshold" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_807d96e1-87e7-418e-942e-580721ea9c3a" title="Altair precision-recall curve of a classifier, one point per threshold" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -8464,11 +8464,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-65c002b8-ee67-479e-a0c5-5f983b6c8e9e&quot;></div>
+  <div id=&quot;maidr-altair-06c7408d-8332-4933-b7fc-ab8e92c3dcab&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-65c002b8-ee67-479e-a0c5-5f983b6c8e9e&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-06c7408d-8332-4933-b7fc-ab8e92c3dcab&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -8493,9 +8493,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-65c002b8-ee67-479e-a0c5-5f983b6c8e9e&quot;,
+                            '#' + &quot;maidr-altair-06c7408d-8332-4933-b7fc-ab8e92c3dcab&quot;,
                             spec,
-                            { id: &quot;65c002b8-ee67-479e-a0c5-5f983b6c8e9e&quot; }
+                            { id: &quot;06c7408d-8332-4933-b7fc-ab8e92c3dcab&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -8646,7 +8646,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_6c666ee7-bbdc-482c-807f-1e3792de4861');
+            var iframe = document.getElementById('iframe_807d96e1-87e7-418e-942e-580721ea9c3a');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -8741,7 +8741,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_6c666ee7-bbdc-482c-807f-1e3792de4861');
+        var iframe = document.getElementById('iframe_807d96e1-87e7-418e-942e-580721ea9c3a');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
@@ -8800,7 +8800,7 @@ width: 100%;
 <section id="percentile-band" class="level3">
 <h3 class="anchored" data-anchor-id="percentile-band">Percentile Band [experimental]</h3>
 <p>Vega-Lite’s own recipe for a band around a centre line is a layer of an <code>errorband</code> and a <code>line</code>. When the band is the interquartile range (<code>extent="iqr"</code>) and the line is the <code>median</code> of the same column over the same x, the pair is one percentile band – the 25th percentile, the median and the 75th at every x – and is read as one: Left and Right move along x, each x is entered on the median, and Up and Down move to the quartiles. Like the curve above, this needs the maidr.js release after 4.14.0. A band with levels of its own cannot be declared from Altair: Vega-Lite takes <code>usermeta</code> only on the top-level chart, and Altair refuses it on a layer. <code>PERCENTILE_BAND</code> is <strong>experimental</strong>: see <a href="./stability.html">Plot Type Stability</a>.</p>
-<div id="5e2858a3" class="cell" data-execution_count="17">
+<div id="f066bb28" class="cell" data-execution_count="17">
 <details class="code-fold">
 <summary>Show the code</summary>
 <div class="code-copy-outer-scaffold"><div class="sourceCode cell-code" id="cb17" data-source-line-numbers="nil" data-code-line-numbers="5,13,16,22"><pre class="sourceCode python code-with-copy"><code class="sourceCode python"><span id="cb17-1"><a href="#cb17-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> altair <span class="im">as</span> alt</span>
@@ -8827,7 +8827,7 @@ width: 100%;
 <span id="cb17-22"><a href="#cb17-22" aria-hidden="true" tabindex="-1"></a>maidr.show(chart)  </span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 </details>
 <div class="cell-output cell-output-display">
-<iframe id="iframe_9cfc0573-c517-4c2f-89a1-e232dd80066a" title="Altair median training loss per epoch with the band between its quartiles" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
+<iframe id="iframe_34e46d35-e514-4058-aaaa-223f1453a930" title="Altair median training loss per epoch with the band between its quartiles" data-maidr-chart="" allow="bluetooth; serial; hid" srcdoc="<style>html,
 body {
 margin: 0;
 padding: 0;
@@ -8932,11 +8932,11 @@ width: 100%;
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-lite@6&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/vega-embed@7&quot;></script>
   <script src=&quot;https://cdn.jsdelivr.net/npm/maidr@4.18.1/dist/vegalite.js&quot;></script>
-  <div id=&quot;maidr-altair-183d6a09-9750-435e-85ff-9da33c626ad4&quot;></div>
+  <div id=&quot;maidr-altair-73a55974-6d7e-4382-8316-9ef6d9107a2f&quot;></div>
   <script type=&quot;text/javascript&quot;>
             (function() {
                 function showError(msg) {
-                    var el = document.getElementById(&quot;maidr-altair-183d6a09-9750-435e-85ff-9da33c626ad4&quot;);
+                    var el = document.getElementById(&quot;maidr-altair-73a55974-6d7e-4382-8316-9ef6d9107a2f&quot;);
                     if (!el) return;
                     el.innerHTML = '';
                     var pre = document.createElement('pre');
@@ -8961,9 +8961,9 @@ width: 100%;
                     }
                     try {
                         window.maidrVegaLite.embed(
-                            '#' + &quot;maidr-altair-183d6a09-9750-435e-85ff-9da33c626ad4&quot;,
+                            '#' + &quot;maidr-altair-73a55974-6d7e-4382-8316-9ef6d9107a2f&quot;,
                             spec,
-                            { id: &quot;183d6a09-9750-435e-85ff-9da33c626ad4&quot; }
+                            { id: &quot;73a55974-6d7e-4382-8316-9ef6d9107a2f&quot; }
                         ).catch(function(err) {
                             showError(String(err &amp;&amp; err.message ? err.message : err));
                         });
@@ -9114,7 +9114,7 @@ width: 100%;
         function resizeIframe() {
             var fitsOutput = true;
             var keepsPadding = true;
-            var iframe = document.getElementById('iframe_9cfc0573-c517-4c2f-89a1-e232dd80066a');
+            var iframe = document.getElementById('iframe_34e46d35-e514-4058-aaaa-223f1453a930');
             if (!iframe || !iframe.contentWindow || !iframe.contentWindow.document) {
                 return;
             }
@@ -9209,7 +9209,7 @@ width: 100%;
             }
         }
 
-        var iframe = document.getElementById('iframe_9cfc0573-c517-4c2f-89a1-e232dd80066a');
+        var iframe = document.getElementById('iframe_34e46d35-e514-4058-aaaa-223f1453a930');
         resizeIframe();
 
         // Measure again when the frame's window changes width. Its height is
