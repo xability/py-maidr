@@ -51,7 +51,7 @@ class PlotlyBarPlot(PlotlyPlot):
         ]
 
     def render(self) -> dict:
-        """Add ``orientation`` to the base schema.
+        """Add ``orientation`` to the base schema, and keep a length of time one.
 
         `paired_axes` is symmetric, so a horizontal bar's measure already
         arrives in ``x`` -- which is the arrangement the core wants, but only
@@ -65,9 +65,16 @@ class PlotlyBarPlot(PlotlyPlot):
         its trace extends this one in the core.
         """
         schema = super().render()
-        schema[MaidrKey.ORIENTATION] = (
-            "horz" if self._trace.get("orientation") == "h" else "vert"
-        )
+        horizontal = self._trace.get("orientation") == "h"
+        schema[MaidrKey.ORIENTATION] = "horz" if horizontal else "vert"
+        if self._trace.get("base") is not None:
+            # A bar with a base on a date axis runs from the base for its
+            # value, which is then a length of time in milliseconds
+            # (`px.timeline` draws these). A length is not a date, and read
+            # as one six hours came out as a day in 1970.
+            measure = schema[MaidrKey.AXES][MaidrKey.X if horizontal else MaidrKey.Y]
+            if (measure.get(MaidrKey.FORMAT) or {}).get("type") == "date":
+                del measure[MaidrKey.FORMAT]
         return schema
 
     def _extract_plot_data(self) -> list[dict]:

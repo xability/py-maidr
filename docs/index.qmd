@@ -299,6 +299,8 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
 * Gauge [experimental] (`go.Indicator` drawing a dial) announced as a value against its range.
 
+* Gantt chart [experimental] (`px.timeline`: horizontal bars on a date axis, each from its start for a length of time), read task by task with each task's start, end and length.
+
 * Radar chart [experimental] (`go.Scatterpolar`) and polar area chart [experimental] (`go.Barpolar`).
 
 * Hierarchy charts — treemap [experimental], sunburst [experimental] and icicle [experimental] (`go.Treemap`, `go.Sunburst`, `go.Icicle`) — navigated a level at a time.

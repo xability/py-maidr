@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
@@ -23,6 +22,7 @@ from maidr.plotly.box import (
     order_box_rows,
     placed_at,
 )
+from maidr.plotly.histogram import as_numeric
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 
 _logger = logging.getLogger(__name__)
@@ -218,7 +218,7 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         if data is None:
             return []
         values = as_list(data)
-        arr = np.array(values, dtype=float)
+        arr = as_numeric(values)
         stats = _compute_stats(arr, label=name, quartilemethod=quartilemethod)
         if stats is None:
             return []
@@ -324,7 +324,7 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
 
         results = []
         for cat in categories:
-            arr = np.array(groups[cat], dtype=float)
+            arr = as_numeric(groups[cat])
             stats = _compute_stats(arr, label=str(cat), quartilemethod=quartilemethod)
             if stats is not None:
                 results.append((stats, cat, box_key(first.get(cat), 1)))
