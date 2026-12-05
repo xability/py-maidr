@@ -23,6 +23,7 @@ drawn.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,11 @@ def _step(page, key: str) -> str:
     page.keyboard.press(key)
     page.wait_for_timeout(500)
     return page.evaluate(f"document.querySelector('{_TEXT}')?.innerText") or ""
+
+
+def _says(spoken: str, *numbers: int) -> bool:
+    """Whether each number is announced as a number of its own, not a digit of one."""
+    return all(re.search(rf"(?<![\d.]){n}(?![\d.])", spoken) for n in numbers)
 
 
 def _enter(page, chart: Path) -> None:
@@ -156,6 +162,36 @@ def test_a_filled_curve_marks_the_value_announced(browser, tmp_path):
             spoken = _step(page, "ArrowRight")
             assert f"{month}" in spoken and f"{value}" in spoken, spoken
             _marked_at(page, curve[month - 1])
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_sideways_band_is_walked_up_the_page(browser, tmp_path):
+    # `fill_betweenx` draws its positions up the page, and the layer says so
+    # (`orientation: "horz"`), so maidr.js moves along the band with Up and
+    # Down. Left and Right move between bands, and there is one.
+    levels = [1, 2, 3, 4]
+    width = [5, 7, 6, 8]
+    chart, (band,) = _save(
+        tmp_path,
+        lambda ax: ax.fill_betweenx(levels, width),
+        [list(zip(width, levels))],
+    )
+
+    page = browser.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e).splitlines()[0]))
+    try:
+        _enter(page, chart)
+        for index, (level, value) in enumerate(zip(levels[:3], width)):
+            spoken = _step(page, "ArrowUp")
+            assert _says(spoken, level, value), spoken
+            _marked_at(page, band[index])
+        spoken = _step(page, "ArrowDown")
+        assert _says(spoken, 2, 7), spoken
+        _marked_at(page, band[1])
+        assert "No more data" in _step(page, "ArrowRight")
         assert not errors, errors
     finally:
         page.close()
