@@ -9,6 +9,7 @@ import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
+from maidr.plotly.histogram import as_numeric
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 from maidr.plotly.violin_stats import QUANTILE_METHOD
 
@@ -1053,7 +1054,7 @@ class PlotlyBoxPlot(PlotlyPlot):
         if data is not None:
             name = self._trace.get("name", "")
             values = as_list(data)
-            arr = np.array(values, dtype=float)
+            arr = as_numeric(values)
             stats = _compute_stats(
                 arr,
                 label=name,
@@ -1107,7 +1108,7 @@ class PlotlyBoxPlot(PlotlyPlot):
 
         results = []
         for cat in categories:
-            arr = np.array(groups[cat], dtype=float)
+            arr = as_numeric(groups[cat])
             stats = _compute_stats(
                 arr,
                 label=str(cat),
