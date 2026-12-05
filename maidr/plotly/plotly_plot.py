@@ -30,12 +30,13 @@ _ISO_DATE = re.compile(r"^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?(?:[ T].*)?$")
 
 #: A d3-time-format directive, which is what a date axis's ``tickformat`` is
 #: written in: ``%b %d``, ``%Y-%m-%d``, ``%-I:%M %p``. A d3 *number* format
-#: ends in its type, so its ``%`` is never followed by a letter.
-_TIME_DIRECTIVE = re.compile(r"%[-_0^]?[A-Za-z]")
+#: ends in its type, so its ``%`` is never followed by a letter. Plotly adds
+#: ``%{n}f``, the fraction of a second to ``n`` digits: ``%H:%M:%S.%2f``.
+_TIME_DIRECTIVE = re.compile(r"%(?:[-_0^]?[A-Za-z]|\d?f)")
 
 #: The clock time a date-time is spelled with, after its day.
 _CLOCK_TIME = re.compile(
-    r"^\s*\d{4}-\d{1,2}-\d{1,2}[ T](\d{1,2}):(\d{2})(?::(\d{2}))?"
+    r"^\s*\d{4}-\d{1,2}-\d{1,2}[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?"
 )
 
 #: The types :meth:`PlotlyPlot._to_native` hands back unchanged, so a column
@@ -909,9 +910,10 @@ def read_times_of_day(schema: dict) -> dict:
     A ``date`` format with no fields writes the day and nothing else, so a
     line over hourly readings announced every point of a day with the same
     ``x``. Where any value on the axis has a clock time other than midnight,
-    the format gains the hour and minute, and the second where any value has
-    one. A daily axis is left as it is, and so is a format that already names
-    its fields.
+    the format gains the hour and minute, the second where any value has
+    one, and the millisecond where any value has a fraction of a second. A
+    daily axis is left as it is, and so is a format that already names its
+    fields.
 
     Parameters
     ----------
@@ -934,22 +936,44 @@ def read_times_of_day(schema: dict) -> dict:
             continue
         if fmt.get("dateOptions"):
             continue
-        fields = _clock_fields(_values_under(schema.get(MaidrKey.DATA), str(key.value)))
+        name = _key_of(schema, str(key.value))
+        fields = _clock_fields(_values_under(schema.get(MaidrKey.DATA), name))
         if fields:
             fmt["dateOptions"] = fields
     return schema
 
 
+def _key_of(schema: dict, axis: str) -> str:
+    """
+    The key a layer's data holds one axis's values under.
+
+    Parameters
+    ----------
+    schema : dict
+        One layer's schema.
+    axis : str
+        The axis, ``"x"`` or ``"y"``.
+
+    Returns
+    -------
+    str
+        ``"value"`` for the x axis of a candlestick, whose candles are named
+        by it, and the axis's own name otherwise.
+    """
+    candles = schema.get(MaidrKey.TYPE) == PlotType.CANDLESTICK
+    return "value" if candles and axis == "x" else axis
+
+
 def _values_under(data: Any, key: str) -> list:
     """
-    Every value a layer's data holds under one axis's key, however nested.
+    Every value a layer's data holds under one key, however nested.
 
     Parameters
     ----------
     data : Any
         The layer's data, or any part of it.
     key : str
-        The axis key, ``"x"`` or ``"y"``.
+        The key, from :func:`_key_of`.
 
     Returns
     -------
@@ -969,7 +993,7 @@ def _values_under(data: Any, key: str) -> list:
     return found
 
 
-def _clock_fields(values: list) -> dict[str, str] | None:
+def _clock_fields(values: list) -> dict[str, Any] | None:
     """
     The ``Intl.DateTimeFormat`` fields that write the values' clock times.
 
@@ -980,22 +1004,26 @@ def _clock_fields(values: list) -> dict[str, str] | None:
 
     Returns
     -------
-    dict[str, str] | None
+    dict[str, Any] | None
         The fields, or ``None`` when no value has a clock time other than
         midnight.
     """
     timed = False
     seconds = False
+    fractions = False
     for value in values:
         match = _CLOCK_TIME.match(value) if isinstance(value, str) else None
         if match is None:
             continue
-        hour, minute, second = match.groups()
-        seconds = seconds or bool(second and int(second))
+        hour, minute, second, fraction = match.groups()
+        fractions = fractions or bool(fraction and int(fraction))
+        # A fraction is written after the second, so it names the second too.
+        seconds = seconds or fractions or bool(second and int(second))
+        # `seconds` is settled first: 00:00:30 is a time of day as well.
         timed = timed or bool(int(hour) or int(minute) or seconds)
     if not timed:
         return None
-    fields = {
+    fields: dict[str, Any] = {
         "year": "numeric",
         "month": "numeric",
         "day": "numeric",
@@ -1004,6 +1032,8 @@ def _clock_fields(values: list) -> dict[str, str] | None:
     }
     if seconds:
         fields["second"] = "2-digit"
+    if fractions:
+        fields["fractionalSecondDigits"] = 3
     return fields
 
 

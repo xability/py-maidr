@@ -183,7 +183,7 @@ class TestADateAxisIsFormattedAsOne:
 
     @pytest.mark.parametrize(
         "tickformat",
-        ["%b %d", "%Y-%m-%d", "%b %e", "%-I:%M %p", "%d %B (%a)<br>%Y"],
+        ["%b %d", "%Y-%m-%d", "%b %e", "%-I:%M %p", "%d %B (%a)<br>%Y", "%2f"],
     )
     def test_a_time_tickformat_is_not_a_number_format(self, tickformat):
         # `%b %d` was a percentage; `%b %e` matched scientific notation too.
@@ -257,3 +257,69 @@ class TestADateAxisIsFormattedAsOne:
 
         assert axes["y"]["format"] == {"type": "date", "dateOptions": CLOCK}
         assert "format" not in axes["x"]
+
+    def test_readings_within_a_second_name_the_millisecond(self):
+        # Three readings in one second were announced as the same day.
+        fig = go.Figure(
+            go.Scatter(
+                x=[f"2024-01-01T00:00:00.{part}" for part in ("100", "500", "900")],
+                y=[1, 3, 2],
+                mode="lines",
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {
+            "type": "date",
+            "dateOptions": {**CLOCK, "second": "2-digit", "fractionalSecondDigits": 3},
+        }
+
+    def test_one_reading_off_midnight_names_the_time_for_the_axis(self):
+        # One format reads every point of an axis, so it has to tell the
+        # reading at half past nine from the midnight before it.
+        fig = go.Figure(
+            go.Scatter(
+                x=["2024-01-01", "2024-01-01 09:30", "2024-01-02"],
+                y=[1, 3, 2],
+                mode="lines",
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date", "dateOptions": CLOCK}
+
+    @pytest.mark.parametrize("trace", [go.Candlestick, go.Ohlc])
+    def test_hourly_candles_name_the_time_of_day(self, trace):
+        # A candle is named by its `value`, not by an `x`.
+        fig = go.Figure(
+            trace(
+                x=HOURS[:3],
+                open=[1, 2, 3],
+                high=[4, 5, 6],
+                low=[0.5, 1, 2],
+                close=[2, 3, 2.5],
+            )
+        )
+        fig.update_xaxes(type="date")
+        layer = serialized(fig)["subplots"][0][0]["layers"][0]
+
+        assert [candle["value"] for candle in layer["data"]] == [
+            "2024-01-01T09:00",
+            "2024-01-01T10:00",
+            "2024-01-01T11:00",
+        ]
+        assert layer["axes"]["x"]["format"] == {"type": "date", "dateOptions": CLOCK}
+
+    def test_daily_candles_stay_dates(self):
+        fig = go.Figure(
+            go.Candlestick(
+                x=DAYS[:3],
+                open=[1, 2, 3],
+                high=[4, 5, 6],
+                low=[0.5, 1, 2],
+                close=[2, 3, 2.5],
+            )
+        )
+        fig.update_xaxes(type="date")
+
+        assert x_format(fig) == {"type": "date"}
