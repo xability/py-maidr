@@ -869,6 +869,87 @@ def _register_outlines(
     return True
 
 
+def _drew_density_lines(ax: Axes | None, before: list) -> list:
+    """
+    The ``kde=True`` curves this call drew over one panel's bars.
+
+    Meant for a panel that drew ``element="bars"`` and for no other. There
+    the plotter reaches ``Axes.plot`` only for the density -- the bars are
+    ``Rectangle`` patches -- so every ``Line2D`` the call added is a density
+    curve, one per hue level that has one. Measured on seaborn 0.13.2::
+
+        displot(x=, kde=True)                      1 container, 1 line
+        displot(x=, hue=, kde=True), three levels  3 containers, 3 lines
+        displot(x=, kde=False)                     1 container, 0 lines
+
+    An unfilled ``step`` or ``poly`` outline is a ``Line2D`` too, which is
+    why this is not asked of those panels; see :func:`_drew_outline_lines`.
+
+    Compared by identity against the snapshot, so a line the panel already
+    held is not claimed.
+
+    Parameters
+    ----------
+    ax : Axes or None
+        One panel.
+    before : list
+        The lines the panel held before the call, by reference.
+
+    Returns
+    -------
+    list
+        The ``Line2D`` artists this call added, in draw order.
+    """
+    return [
+        line
+        for line in _lines_of(ax)
+        if isinstance(line, Line2D) and not any(line is seen for seen in before)
+    ]
+
+
+def _register_density_overlay(ax: Axes, before: list, faceted: bool) -> None:
+    """
+    Register the ``kde=True`` curves over one panel's bars as SMOOTH layers.
+
+    ``histplot(kde=True)`` registers its overlay in ``sns_hist``. ``displot``
+    never calls ``histplot``, so the curve it drew was on the axes with no
+    layer for it -- measured on the same data::
+
+        histplot(x=, kde=True)   hist, smooth
+        displot(x=, kde=True)    hist
+
+    This makes the registration ``sns_hist`` makes: one SMOOTH layer per
+    curve, after the panel's HIST layers, the line handed over as
+    ``regression_line`` and tagged with a gid for its selector.
+
+    Each curve is named from the legend swatch of its color, as the bars
+    beneath it are (:func:`~maidr.patch.kdeplot._curve_names`). The names are
+    deferred to render, because a grid's legend is read then. The resolver
+    closes over this call's own ``ax`` and ``curves``, and the caller makes
+    one call per panel, so each panel is asked for its own names. Built
+    inside the caller's loop instead, it would close over the loop variables
+    and resolve every panel against the last one (#591).
+
+    Parameters
+    ----------
+    ax : Axes
+        One panel that drew bars.
+    before : list
+        The lines the panel held before the call, by reference.
+    faceted : bool
+        Whether this panel is one of several, which lets a panel holding a
+        single curve still be named (#608).
+    """
+    curves = _drew_density_lines(ax, before)
+    names = deferred_names(lambda: _curve_names(ax, curves, faceted), len(curves))
+    for line, name in zip(curves, names):
+        if line.get_gid() is None:
+            line.set_gid(f"maidr-{uuid.uuid4()}")
+        FigureManager.create_maidr(
+            ax, PlotType.SMOOTH, regression_line=line, **{GROUP_NAME: name}
+        )
+
+
 def sns_distribution_hist(wrapped, instance, args, kwargs) -> Any:
     """
     Register the panels ``seaborn.displot`` draws, which reach no other patch.
@@ -978,6 +1059,12 @@ def sns_distribution_hist(wrapped, instance, args, kwargs) -> Any:
             FigureManager.create_maidr(
                 ax, PlotType.HIST, **{DRAWN_BARS: container, GROUP_NAME: name}
             )
+        # The density overlay, after the bars it is drawn over, as
+        # `sns_hist` registers it. Only on this branch: over an outline
+        # `histplot` registers no curve either, and the two spellings are
+        # kept in step.
+        if kde:
+            _register_density_overlay(ax, lines.get(id(ax), []), faceted)
 
     return drawn
 
