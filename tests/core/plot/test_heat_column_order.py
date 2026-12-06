@@ -2,8 +2,8 @@
 
 The column counterpart of #985 (``test_heat_row_order.py``). maidr.js reads a
 heat layer's columns and ``data.x`` left to right as drawn; py-maidr emitted
-them in the artist's order, the order the x values increase. Measured on
-``9eabb2f``, ``data.x`` and where the first column is drawn:
+them in the artist's order, the order the x values increase. Measured before
+this fix, ``data.x`` and where the first column is drawn:
 
 ==========================================  ====================  ========
 call                                        ``data.x``            column 0

@@ -1,0 +1,247 @@
+"""An uneven ``pcolorfast`` names its cells at the centres drawn (#993).
+
+``pcolorfast(x, y, C)`` with unevenly spaced edges draws a ``PcolorImage``,
+and its cells were named by dividing the image's extent evenly. Measured
+before this fix, edges ``x = [0, 1, 3, 4, 7]`` and ``y = [0, 2, 3, 6]``:
+
+=========================  ==========================  ==================
+                           announced                   centre of the cell
+=========================  ==========================  ==================
+columns, left to right     0.875, 2.625, 4.375, 6.125  0.5, 2, 3.5, 5.5
+rows, top first            5, 3, 1                     4.5, 2.5, 1
+=========================  ==========================  ==================
+
+``PcolorImage`` keeps its edges (``_Ax``, ``_Ay``; no public getter in
+matplotlib 3.9.4 or 3.11.2), sorted increasing with the array turned round to
+match, while ``get_extent()`` keeps the caller's order. So decreasing edges
+were read the wrong way round too: the order rules of #985 and #989 read
+which end column 0 and row 0 are drawn at from the extent, and the array
+held is the other way round. Both now come from the held edges. The image is
+not outlined -- maidr.js divides an ``<image>`` evenly -- as before.
+"""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt  # noqa: E402
+import seaborn as sns  # noqa: E402
+
+import maidr  # noqa: E402, F401  (installs the patches)
+from maidr.core.figure_manager import FigureManager  # noqa: E402
+
+#: A 3 x 4 grid of distinct values, row 0 first.
+GRID = 100 + np.arange(12.0).reshape(3, 4)
+X = np.array([0.0, 1.0, 3.0, 4.0, 7.0])
+Y = np.array([0.0, 2.0, 3.0, 6.0])
+
+#: Centres of the cells, lowest first.
+X_NAMES = ["0.5", "2", "3.5", "5.5"]
+Y_NAMES = ["1", "2.5", "4.5"]
+
+
+@pytest.fixture(autouse=True)
+def _close_figures():
+    yield
+    plt.close("all")
+
+
+def _only(figure) -> dict:
+    schema = json.loads(json.dumps(FigureManager.get_maidr(figure)._flatten_maidr()))
+    (layer,) = [
+        layer
+        for row in schema["subplots"]
+        for cell in row
+        for layer in cell["layers"]
+        if layer["type"] == "heat"
+    ]
+    return layer
+
+
+@pytest.mark.parametrize(
+    "draw, points, x, y",
+    [
+        # (draw, the emitted grid given GRID, x names, y names)
+        (
+            lambda ax: ax.pcolorfast(X, Y, GRID),
+            GRID[::-1],
+            X_NAMES,
+            Y_NAMES[::-1],
+        ),
+        (
+            lambda ax: (ax.pcolorfast(X, Y, GRID), ax.invert_xaxis()),
+            GRID[::-1, ::-1],
+            X_NAMES[::-1],
+            Y_NAMES[::-1],
+        ),
+        (
+            lambda ax: (ax.pcolorfast(X, Y, GRID), ax.invert_yaxis()),
+            GRID,
+            X_NAMES,
+            Y_NAMES,
+        ),
+        (
+            lambda ax: (
+                ax.pcolorfast(X, Y, GRID),
+                ax.invert_xaxis(),
+                ax.invert_yaxis(),
+            ),
+            GRID[:, ::-1],
+            X_NAMES[::-1],
+            Y_NAMES,
+        ),
+        # Decreasing edges: matplotlib sets the limits in the caller's order,
+        # so column 0 (x 7..4) is drawn on the left and row 0 (y 6..3) at the
+        # bottom, and the image holds both turned round. Read from the
+        # extent, these came out the wrong way round.
+        (
+            lambda ax: ax.pcolorfast(X[::-1], Y, GRID),
+            GRID[::-1],
+            X_NAMES[::-1],
+            Y_NAMES[::-1],
+        ),
+        (
+            lambda ax: ax.pcolorfast(X, Y[::-1], GRID),
+            GRID[::-1],
+            X_NAMES,
+            Y_NAMES,
+        ),
+        (
+            lambda ax: ax.pcolorfast(X[::-1], Y[::-1], GRID),
+            GRID[::-1],
+            X_NAMES[::-1],
+            Y_NAMES,
+        ),
+    ],
+    ids=[
+        "upright",
+        "x inverted",
+        "y inverted",
+        "both inverted",
+        "decreasing x edges",
+        "decreasing y edges",
+        "decreasing x and y edges",
+    ],
+)
+def test_an_uneven_grid_is_named_at_the_centres_of_its_cells(draw, points, x, y):
+    figure, ax = plt.subplots()
+    draw(ax)
+
+    layer = _only(figure)
+
+    assert layer["data"] == {"points": points.tolist(), "x": x, "y": y}
+    # Not outlined: maidr.js divides an image evenly, which these cells are not.
+    assert "selectors" not in layer
+
+
+def test_the_names_match_a_mesh_drawn_from_the_same_edges():
+    """Same edges, same grid, same names and cells, however it is drawn."""
+    fast_figure, fast_ax = plt.subplots()
+    fast_ax.pcolorfast(X, Y, GRID)
+    mesh_figure, mesh_ax = plt.subplots()
+    mesh_ax.pcolormesh(X, Y, GRID)
+
+    assert _only(fast_figure)["data"] == _only(mesh_figure)["data"]
+
+
+@pytest.mark.parametrize(
+    "draw, x, y",
+    [
+        (
+            lambda ax: ax.pcolorfast(np.arange(5.0), np.arange(4.0), GRID),
+            ["0.5", "1.5", "2.5", "3.5"],
+            ["2.5", "1.5", "0.5"],
+        ),
+        (lambda ax: ax.pcolorfast(GRID), ["0.5", "1.5", "2.5", "3.5"], None),
+        (lambda ax: ax.imshow(GRID), ["0", "1", "2", "3"], ["0", "1", "2"]),
+        (
+            lambda ax: ax.pcolormesh(GRID),
+            ["0.5", "1.5", "2.5", "3.5"],
+            ["2.5", "1.5", "0.5"],
+        ),
+        (
+            lambda ax: sns.heatmap(GRID, ax=ax),
+            ["0", "1", "2", "3"],
+            ["0", "1", "2"],
+        ),
+    ],
+    ids=[
+        "even pcolorfast(x, y, C)",
+        "pcolorfast(C)",
+        "imshow",
+        "pcolormesh",
+        "heatmap",
+    ],
+)
+def test_even_grids_are_named_as_before(draw, x, y):
+    figure, ax = plt.subplots()
+    draw(ax)
+
+    data = _only(figure)["data"]
+
+    assert data["x"] == x
+    if y is not None:
+        assert data["y"] == y
+
+
+def test_an_image_whose_edges_cannot_be_read_is_not_named_by_even_centres(mocker):
+    """Without the held edges the cells cannot be located, so they are not
+    named at an even division of the extent, which would be wrong for them;
+    the axis decides, as for a mesh whose cells cannot be located."""
+    figure, ax = plt.subplots()
+    image = ax.pcolorfast(X, Y, GRID)
+    del image._Ax
+    del image._Ay
+
+    data = _only(figure)["data"]
+
+    assert data["x"] != ["0.875", "2.625", "4.375", "6.125"]
+    assert data["y"] != ["5", "3", "1"]
+    assert data["points"] == GRID[::-1].tolist()
+
+
+@pytest.mark.parametrize(
+    "draw",
+    [
+        lambda ax: ax.pcolorfast(X, Y, GRID),
+        lambda ax: (ax.pcolorfast(X, Y, GRID), ax.invert_xaxis(), ax.invert_yaxis()),
+        lambda ax: ax.pcolorfast(X[::-1], Y, GRID),
+        lambda ax: ax.pcolorfast(X, Y[::-1], GRID),
+        lambda ax: ax.pcolorfast(X[::-1], Y[::-1], GRID),
+    ],
+    ids=["upright", "both inverted", "decreasing x", "decreasing y", "decreasing both"],
+)
+def test_each_cell_is_drawn_with_its_value_where_it_is_named(draw):
+    """Checked against the pixels: at the point a cell's names give, the
+    picture has that cell's colour, and the cells run left to right and top
+    to bottom on the page."""
+    figure, ax = plt.subplots()
+    image = draw(ax)
+    image = image[0] if isinstance(image, tuple) else image
+    figure.canvas.draw()
+    data = _only(figure)["data"]
+    pixels = np.asarray(figure.canvas.buffer_rgba())[..., :3] / 255
+    height = pixels.shape[0]
+    values = GRID.ravel()
+    colours = image.cmap(image.norm(values))[:, :3]
+
+    centres = np.array(
+        [
+            [ax.transData.transform((float(x), float(y))) for x in data["x"]]
+            for y in data["y"]
+        ]
+    )
+    for (r, c), value in np.ndenumerate(np.array(data["points"])):
+        px, py = centres[r, c]
+        drawn = pixels[int(height - py), int(px)]
+        assert values[np.argmin(np.abs(colours - drawn).sum(axis=1))] == value
+    # Display x grows rightwards and y upwards.
+    assert np.all(np.diff(centres[:, :, 0], axis=1) > 0)
+    assert np.all(np.diff(centres[:, :, 1], axis=0) < 0)

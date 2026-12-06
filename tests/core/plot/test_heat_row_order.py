@@ -4,7 +4,7 @@ maidr.js reads ``data.points`` and ``data.y`` of a ``heat`` layer top row
 first, and reverses both so that its own row 0 is the bottom of the grid and
 ArrowUp moves up the chart (``src/model/heatmap.ts``). py-maidr emitted the
 rows in the order the artist holds them, which is the order the y values
-increase. Measured on ``af1d01b``, first emitted ``y`` and the y axis:
+increase. Measured before this fix, first emitted ``y`` and the y axis:
 
 ====================================  =====================  ========
 call                                  ``data.y`` starts       inverted

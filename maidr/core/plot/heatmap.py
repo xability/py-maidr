@@ -321,8 +321,8 @@ class HeatPlot(
 
         The counterpart of :meth:`_rows_drawn_upward`: maidr.js reads a heat
         layer's columns and ``x`` left to right as drawn, and the artists hold
-        their columns in the order the x values increase. Measured on
-        ``9eabb2f``, an inverted x axis (``imshow``, ``pcolormesh``,
+        their columns in the order the x values increase. Measured before
+        #989, an inverted x axis (``imshow``, ``pcolormesh``,
         ``sns.heatmap`` with ``invert_xaxis()``) and a mesh drawn from
         decreasing x edges put the first column on the right, so ArrowRight
         moved left (#989). Read the same way: the first and last column edges
@@ -346,9 +346,8 @@ class HeatPlot(
                 return False
             first, last = coordinates[:, 0], coordinates[:, -1]
         elif isinstance(sm, AxesImage):
-            # Column 0 is drawn against the extent's first number, whatever
-            # the image's `origin` (which turns rows over, not columns).
-            left, right, bottom, top = (float(edge) for edge in sm.get_extent())
+            _, _, bottom, top = (float(edge) for edge in sm.get_extent())
+            left, right = _image_column_ends(sm)
             middle = (bottom + top) / 2
             first = np.array([[left, middle]])
             last = np.array([[right, middle]])
@@ -365,7 +364,7 @@ class HeatPlot(
         the chart is drawn, and reverses both so that its own row 0 is the
         bottom one and ArrowUp moves up the chart. The artists hold their rows
         in the order the y values increase, which is top first only where the
-        y axis runs downward: measured on ``af1d01b``, ``sns.heatmap`` and
+        y axis runs downward: measured before #985, ``sns.heatmap`` and
         ``imshow()`` (inverted axis) were read the right way up, and
         ``sns.histplot(x=, y=)``, ``hist2d``, ``pcolormesh``, ``pcolor``,
         ``pcolorfast`` and ``imshow(origin="lower")`` (upright axis) upside
@@ -558,8 +557,17 @@ class HeatPlot(
                 return None
             edges = xs[0, :] if key == MaidrKey.X else ys[:, 0]
         elif isinstance(sm, AxesImage):
-            left, right, _, _ = (float(edge) for edge in sm.get_extent())
-            if key == MaidrKey.X:
+            if type(sm) is not AxesImage:
+                # Cells of their own sizes (`pcolorfast` with uneven edges):
+                # dividing the extent evenly named a 4-column image with
+                # edges [0, 1, 3, 4, 7] at 0.875, 2.625, ... rather than at
+                # 0.5, 2, 3.5, 5.5 (#993). Named from the edges it holds, or
+                # not by their centres at all.
+                edges = _held_edges(sm, key)
+                if edges is None:
+                    return None
+            elif key == MaidrKey.X:
+                left, right = _image_column_ends(sm)
                 edges = np.linspace(left, right, count + 1)
             else:
                 first, last = _image_row_ends(sm)
@@ -747,6 +755,77 @@ class HeatPlot(
         return value if math.isfinite(value) else None
 
 
+def _held_edges(image: AxesImage, key: MaidrKey) -> np.ndarray | None:
+    """
+    The x or y edges an image of uneven cells holds, paired with its array.
+
+    ``pcolorfast`` draws a grid of uneven cells as a ``PcolorImage``, which
+    keeps its edges in ``_Ax`` and ``_Ay`` (``NonUniformImage`` keeps its
+    cell centres there) and has no public getter for them; matplotlib 3.9.4
+    and 3.11.2 both hold them so. ``set_data`` sorts them increasing and
+    turns the array round to match, so column 0 of ``get_array()`` is at
+    ``_Ax[0]`` and row 0 at ``_Ay[0]`` whatever order the caller gave --
+    while ``get_extent()`` keeps the caller's order: measured, edges
+    ``[7, 4, 3, 1, 0]`` are held as ``[0, 1, 3, 4, 7]`` with an extent
+    starting at 7. Read defensively, being private: anything but an
+    increasing run of finite numbers is no answer.
+
+    Parameters
+    ----------
+    image : AxesImage
+        The image.
+    key : MaidrKey
+        Which axis, ``X`` or ``Y``.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        The edges (or centres), lowest first; ``None`` for an ``AxesImage``
+        itself, whose cells are even, or when the image does not hold them.
+    """
+    if type(image) is AxesImage:
+        return None
+    held = getattr(image, "_Ax" if key == MaidrKey.X else "_Ay", None)
+    try:
+        edges = np.asarray(held, dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if (
+        edges.ndim != 1
+        or edges.size < 1
+        or not np.all(np.isfinite(edges))
+        or np.any(np.diff(edges) <= 0)
+    ):
+        return None
+    return edges
+
+
+def _image_column_ends(image: AxesImage) -> tuple[float, float]:
+    """
+    The x edges an image's column 0 and last column are drawn against.
+
+    The extent's first two numbers, in that order, whatever the image's
+    ``origin`` (which turns rows over, not columns) -- except for an image
+    of uneven cells, whose array is paired with its held edges rather than
+    with the extent (see :func:`_held_edges`).
+
+    Parameters
+    ----------
+    image : AxesImage
+        The image.
+
+    Returns
+    -------
+    tuple of float
+        The edge column 0 is drawn against, then the edge the last one is.
+    """
+    edges = _held_edges(image, MaidrKey.X)
+    if edges is not None:
+        return float(edges[0]), float(edges[-1])
+    left, right, _, _ = (float(edge) for edge in image.get_extent())
+    return left, right
+
+
 def _image_row_ends(image: AxesImage) -> tuple[float, float]:
     """
     The y edges an image's row 0 and last row are drawn against, in data.
@@ -757,8 +836,10 @@ def _image_row_ends(image: AxesImage) -> tuple[float, float]:
     (-0.5, 2.5, 1.5, -0.5) and ``origin="lower"`` gives (-0.5, 2.5, -0.5,
     1.5), and row 0 is at -0.5 in both. The subclasses ``pcolorfast`` returns
     for unevenly spaced edges (``PcolorImage``) report ``origin="upper"`` but
-    draw row 0 against the first y edge, the extent's third number: measured
-    on matplotlib 3.11 by the colour of the pixels at the top of the axes.
+    draw row 0 against their lowest y edge, which they hold (see
+    :func:`_held_edges`): measured on matplotlib 3.11 by the colour of the
+    pixels at the top of the axes. Without the held edges, the extent's
+    third number stands in for it, which is right for increasing edges.
 
     Parameters
     ----------
@@ -770,6 +851,9 @@ def _image_row_ends(image: AxesImage) -> tuple[float, float]:
     tuple of float
         The edge row 0 is drawn against, then the edge the last row is.
     """
+    edges = _held_edges(image, MaidrKey.Y)
+    if edges is not None:
+        return float(edges[0]), float(edges[-1])
     _, _, bottom, top = (float(edge) for edge in image.get_extent())
     if type(image) is AxesImage and image.origin == "upper":
         return top, bottom
