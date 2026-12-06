@@ -194,9 +194,10 @@ median, and Up and Down move to the band's bounds, each announced with the
 band it bounds ("Middle 80% is 0.36 to 1.66").
 
 Only one series is read this way: a mean, a confidence interval, or a `hue`,
-`style`, `size` or `units` split keeps the line reading above. `PERCENTILE_BAND`
-is **experimental** and may change without a deprecation period: see
-[Plot Type Stability](../stability.qmd).
+`style`, `size` or `units` split keeps the line reading above, and so does
+`err_style="bars"`, whose error bars are read as each point's interval.
+`PERCENTILE_BAND` is **experimental** and may change without a deprecation
+period: see [Plot Type Stability](../stability.qmd).
 
 ```{python}
 #| warning: false

@@ -8,6 +8,7 @@ from maidr.core.plot.scatterplot import _rgba
 from maidr.util.artist_label import series_name
 from maidr.util.legend_names import legend_of, names_for
 from maidr.util.confidence_band import band_edges_at
+from maidr.util.line_error_bars import intervals_of
 from maidr.util.named_pr_curve import named_pr_curve
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.maidr_plot import MaidrPlot
@@ -203,6 +204,44 @@ def _numeric_points(xs: np.ndarray, ys: np.ndarray, name: object) -> List[dict]:
     if name:
         return [{_X: x, _Y: y, _Z: name} for x, y in zip(xs.tolist(), values)]
     return [{_X: x, _Y: y} for x, y in zip(xs.tolist(), values)]
+
+
+def _attach_error_bars(line: Line2D, line_data: List[dict]) -> bool:
+    """
+    Give each point the error bar drawn at it, for a line that has them.
+
+    ``sns.lineplot(err_style="bars")`` draws an interval at each x as an
+    error bar where the default draws a band. The bars are read as the band
+    is: ``yMin``/``yMax`` on the point, which maidr.js announces as the
+    point's interval. See :mod:`maidr.util.line_error_bars`.
+
+    Unlike a band, bars are drawn per point, so a point with no bar -- one
+    observation at its x under ``errorbar="sd"`` -- carries no interval
+    while its neighbours carry theirs.
+
+    Parameters
+    ----------
+    line : Line2D
+        The line the points were read from.
+    line_data : list of dict
+        The line's points, modified in place.
+
+    Returns
+    -------
+    bool
+        True when the line was drawn with error bars, whether or not any
+        point received one. Its interval is then the bars', and no shaded
+        region is looked for.
+    """
+    intervals = intervals_of(line)
+    if intervals is None:
+        return False
+    if len(intervals) != len(line_data):
+        return True
+    for point, interval in zip(line_data, intervals):
+        if interval is not None:
+            point[_Y_MIN], point[_Y_MAX] = interval
+    return True
 
 
 class MultiLinePlot(MaidrPlot, LineExtractorMixin):
@@ -531,7 +570,8 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             samples = None if x_ticks or y_ticks else _numeric_samples(line)
             if samples is not None:
                 line_data = _numeric_points(*samples, line_type)
-                self._attach_band_to_samples(line_data, *samples, claimed)
+                if not _attach_error_bars(line, line_data):
+                    self._attach_band_to_samples(line_data, *samples, claimed)
                 if line_data:
                     all_lines_data.append(line_data)
                 continue
@@ -553,7 +593,8 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
                 if _has_position(x)
             ]
 
-            self._attach_band(line_data, claimed)
+            if not _attach_error_bars(line, line_data):
+                self._attach_band(line_data, claimed)
 
             if line_data:
                 all_lines_data.append(line_data)
