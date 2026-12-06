@@ -14,6 +14,7 @@ from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.contour import tag
 from maidr.core.plot.maidr_plot import GROUP_NAME
+from maidr.core.plot.regplot import DRAWN_BANDS
 
 # `_handle_color` and `legend_of` are re-exported rather than used here:
 # both moved out when the color matching became shared, and both are
@@ -394,7 +395,11 @@ def _register_smooth(
                 dict(
                     kwargs,
                     regression_line=kde_line,
-                    **{GROUP_NAME: partial(_name_or_own_label, name, ax, kde_line)},
+                    # A density shades no interval around its curve.
+                    **{
+                        GROUP_NAME: partial(_name_or_own_label, name, ax, kde_line),
+                        DRAWN_BANDS: (),
+                    },
                 ),
             )
         # The PolyCollection bands this call drew, each read as its boundary
@@ -428,7 +433,8 @@ def _register_smooth(
                         **{
                             GROUP_NAME: partial(
                                 _name_or_own_label, fill_name, ax, poly
-                            )
+                            ),
+                            DRAWN_BANDS: (),
                         },
                     ),
                 )

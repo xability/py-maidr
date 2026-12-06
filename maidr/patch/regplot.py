@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import wrapt
 from matplotlib.axes import Axes
-from matplotlib.collections import PathCollection
+from matplotlib.collections import PathCollection, PolyCollection
 from matplotlib.lines import Line2D
 
 from maidr.core.context_manager import ContextManager
@@ -16,7 +16,7 @@ from maidr.core.enum import PlotType
 from maidr.core.enum.smooth_keywords import SMOOTH_KEYWORDS
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.maidr_plot import GROUP_NAME
-from maidr.core.plot.regplot import DRAWS_NO_BAND
+from maidr.core.plot.regplot import DRAWN_BANDS
 from maidr.core.plot.scatterplot import DRAWN_POINTS, _rgba
 from maidr.patch.common import (
     MAX_INTERVAL_VERTICES,
@@ -329,7 +329,19 @@ def regplot(wrapped, instance, args, kwargs) -> Axes:
         # the kind that stops holding when an upstream release moves.
         described = intervals + curves
 
-    _register_curves(axes, described, instance, args, kwargs, named)
+    # The shaded regions this call drew: the fit's confidence band, or
+    # nothing under `ci=None` or `lowess=True`. Handed over so the curve
+    # reads its interval from these alone rather than from whichever region
+    # on the axes brackets it first (`SmoothPlot._band_at`).
+    bands = tuple(
+        collection
+        for collection in axes.collections
+        if isinstance(collection, PolyCollection)
+        and collection not in before_collections
+    )
+    _register_curves(
+        axes, described, instance, args, dict(kwargs, **{DRAWN_BANDS: bands}), named
+    )
 
     return drawn
 
@@ -408,7 +420,7 @@ def residplot(wrapped, instance, args, kwargs) -> Axes:
       ``_register_curves`` -- the registration ``regplot`` uses, so it is
       thinned to the same 30 evenly spaced points and named from the legend
       the same way. It is registered as having no band
-      (``DRAWS_NO_BAND``): ``residplot`` fits with ``ci=None``, so a shaded
+      (``DRAWN_BANDS`` empty): ``residplot`` fits with ``ci=None``, so a shaded
       region that brackets the curve belongs to another call.
 
     The zero line is not registered (see :func:`_residual_curves`), so a call
@@ -472,7 +484,7 @@ def residplot(wrapped, instance, args, kwargs) -> Axes:
         curves,
         instance,
         (),
-        {DRAWS_NO_BAND: True},
+        {DRAWN_BANDS: ()},
         _group_named(axes, _group_color(None, curves)),
     )
 
