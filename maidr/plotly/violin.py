@@ -262,6 +262,42 @@ def _samples(trace: dict, dates: bool = False) -> list[tuple[str, np.ndarray]]:
     return [(label, np.asarray(values, dtype=float))]
 
 
+def _span(trace: dict) -> list:
+    """The trace's ``span`` as it holds it, two entries, or none."""
+    span = trace.get("span")
+    if not isinstance(span, (list, tuple)) or len(span) != 2:
+        return []
+    return list(span)
+
+
+def _density_options(trace: dict, dates: bool) -> dict[str, Any]:
+    """How plotly is told to compute the trace's density, for `violin_stats`.
+
+    The trace's ``bandwidth``, ``spanmode`` and ``span``, as plotly.js reads
+    them. Read without them, the curve was one plotly did not draw: other
+    positions, other densities, and the page left it unmarked (#1035). A
+    ``span`` end is read on the value axis, as a date where the samples are
+    dates; an end that is neither is ``nan``, which plotly replaces with
+    the soft end.
+    """
+    span = _span(trace)
+    read = None
+    if span:
+        ends = instants(span) if dates else as_numeric(span)
+        read = (float(ends[0]), float(ends[1]))
+    bandwidth = trace.get("bandwidth")
+    try:
+        bandwidth = None if bandwidth is None else float(bandwidth)
+    except (TypeError, ValueError):
+        bandwidth = None
+    spanmode = trace.get("spanmode")
+    return {
+        "bandwidth": bandwidth,
+        "spanmode": spanmode if spanmode in ("soft", "hard", "manual") else None,
+        "span": read,
+    }
+
+
 def collect_violins(
     traces: list[dict], prefix: str, dates: bool = False
 ) -> list[Violin]:
@@ -290,7 +326,9 @@ def collect_violins(
     """
     violins: list[Violin] = []
     if dates and any(
-        placed_unread(_values(trace), instants(_values(trace))) for trace in traces
+        placed_unread(_values(trace), instants(_values(trace)))
+        or placed_unread(_span(trace), instants(_span(trace)))
+        for trace in traces
     ):
         _logger.warning(
             "maidr: a violin holds a date maidr cannot place as plotly does; "
@@ -305,7 +343,10 @@ def collect_violins(
 
     for trace in traces:
         samples = _samples(trace, dates)
-        computed = [(label, violin_stats(values)) for label, values in samples]
+        density = _density_options(trace, dates)
+        computed = [
+            (label, violin_stats(values, **density)) for label, values in samples
+        ]
         if not any(stats is not None for _, stats in computed):
             continue
 

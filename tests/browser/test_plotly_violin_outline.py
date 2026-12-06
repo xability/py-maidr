@@ -115,8 +115,26 @@ def _violins(kind: str):
             ]
         )
         return go.Figure(go.Violin(y=when, name="when"))
+    # A trace's own bandwidth and span (#1035): read as plotly reads them,
+    # the curve is the one plotly drew, and is marked.
     if kind == "own bandwidth":
         return go.Figure(go.Violin(y=frame.value, name="bw", bandwidth=0.2))
+    if kind == "hard span":
+        return go.Figure(go.Violin(y=frame.value, name="bw", spanmode="hard"))
+    if kind == "manual span":
+        return go.Figure(go.Violin(y=frame.value, name="bw", span=[-1, 3.5]))
+    if kind == "dates with a bandwidth":
+        when = pd.Timestamp("2024-01-01") + pd.to_timedelta(
+            rng.uniform(0, 72, 40), unit="h"
+        )
+        return go.Figure(
+            go.Violin(
+                y=when,
+                name="bw",
+                bandwidth=6 * 3_600_000,
+                span=["2024-01-01", "2024-01-04 12:00"],
+            )
+        )
     raise AssertionError(kind)
 
 
@@ -227,19 +245,27 @@ def test_a_violin_over_dates_is_marked_where_it_is_drawn(browser, tmp_path, time
         context.close()
 
 
-def test_a_curve_plotly_did_not_draw_is_not_marked(browser, tmp_path):
-    """A wrong mark is worse than none.
+@pytest.mark.parametrize(
+    "kind", ["own bandwidth", "hard span", "manual span", "dates with a bandwidth"]
+)
+def test_a_violin_s_own_bandwidth_and_span_are_marked(browser, tmp_path, kind):
+    """The curve plotly draws for a trace's own bandwidth and span (#1035).
 
-    The reader does not follow a trace's own ``bandwidth``, so the curve it
-    reads is not the one plotly drew: it has other points at other values.
-    Marked anyway, a point would sit where some other value is drawn. So the
-    page marks none of it, and says so once.
+    The reader computed the density by plotly's default rules whatever the
+    trace said, so the curve it read had other points at other values than
+    the one drawn, and the page left it unmarked. Each step along it must be
+    marked on the drawn outline, with no warning.
     """
-    context, page, errors, warnings = _open(browser, tmp_path, "own bandwidth")
+    context, page, errors, warnings = _open(browser, tmp_path, kind)
     try:
         spoken = _onto_the_curve(page)
-        assert page.evaluate(_MARKER, "bw")["shown"] == 0, spoken
-        assert [w for w in warnings if "does not match the one plotly drew" in w]
+        for _ in range(6):
+            marker = page.evaluate(_MARKER, "bw")
+            assert marker["shown"] == 1, (spoken, marker)
+            assert marker["distance"] <= 1, (spoken, marker)
+            spoken = _step(page, "ArrowUp")
+        assert not [w for w in warnings if "does not match" in w], warnings
+        assert not [w for w in warnings if _SELECTOR_WARNING in w], warnings
         assert not errors, errors
     finally:
         context.close()
@@ -249,7 +275,7 @@ def test_a_curve_plotly_did_not_draw_is_not_marked(browser, tmp_path):
 #: density plotly binds to it, in a group bound to its trace, and axes whose
 #: value axis places the value given at no finite pixel. Answers what each
 #: point was given and what the page warned.
-_PLACE_ON_STAND_IN = """([script, unplaced]) => {
+_PLACE_ON_STAND_IN = """([script, unplaced, shift]) => {
   eval(script + "; window.maidrPlaceViolins = maidrPlaceViolins;");
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
@@ -274,7 +300,7 @@ _PLACE_ON_STAND_IN = """([script, unplaced]) => {
     l2p: (v) => (v === unplaced ? NaN : 100 * v),
   };
   const gd = {_fullLayout: {_plots: {xy: {xaxis: linear, yaxis: value}}}};
-  const curve = values.map((y) => ({x: "a", y, density: 0.1}));
+  const curve = values.map((y) => ({x: "a", y: y + shift, density: 0.1}));
   const schema = {subplots: [[{layers: [{
     type: "violin_kde", selectors: ["g > path.violin"], data: [curve],
   }]}]]};
@@ -290,23 +316,28 @@ _PLACE_ON_STAND_IN = """([script, unplaced]) => {
 }"""
 
 
-@pytest.mark.parametrize("unplaced", [None, 3], ids=["all placed", "one unplaced"])
-def test_a_curve_with_a_point_the_axes_cannot_place_is_not_marked(browser, unplaced):
-    """A curve marked at some of its points and not at others is not marked.
+@pytest.mark.parametrize(
+    ("unplaced", "shift"),
+    [(None, 0), (3, 0), (None, 0.25)],
+    ids=["all placed", "one unplaced", "another curve"],
+)
+def test_a_curve_that_cannot_be_placed_whole_is_not_marked(browser, unplaced, shift):
+    """A wrong mark is worse than none.
 
-    The points of one curve are placed together or not at all: where an axis
-    gives one of them no finite pixel, none of the curve is placed, and the
-    page warns once, as for a curve plotly did not draw.
+    The points of one curve are placed together or not at all. Where an
+    axis gives one of them no finite pixel, or where the curve is not the
+    one plotly bound to the path -- its values are other than the drawn
+    density's -- none of it is placed, and the page warns once.
     """
     from maidr.plotly.violin import PLACE_VIOLINS_JS
 
     page = browser.new_page()
     try:
-        result = page.evaluate(_PLACE_ON_STAND_IN, [PLACE_VIOLINS_JS, unplaced])
+        result = page.evaluate(_PLACE_ON_STAND_IN, [PLACE_VIOLINS_JS, unplaced, shift])
     finally:
         page.close()
 
-    if unplaced is None:
+    if unplaced is None and not shift:
         assert result == {"placed": [True] * 4, "warned": []}
     else:
         assert result["placed"] == [False] * 4

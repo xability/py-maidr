@@ -49,6 +49,9 @@ _SPAN_BANDWIDTHS = 2
 #: Sample points are spaced a third of a bandwidth apart.
 _POINTS_PER_BANDWIDTH = 3
 
+#: A floor on a trace's own bandwidth, as a fraction of the sample's range.
+_MIN_CUSTOM_BANDWIDTH_FRACTION = 1e4
+
 #: A floor on the bandwidth, as a fraction of the sample's range. Stops a
 #: sample with a near-zero spread from producing a degenerate curve.
 _MIN_BANDWIDTH_FRACTION = 100
@@ -109,7 +112,12 @@ def _bandwidth(values: np.ndarray, q1: float, q3: float) -> float:
     return max(rule, spread / _MIN_BANDWIDTH_FRACTION)
 
 
-def violin_stats(values: np.ndarray) -> ViolinStats | None:
+def violin_stats(
+    values: np.ndarray,
+    bandwidth: float | None = None,
+    spanmode: str | None = None,
+    span: tuple[float, float] | None = None,
+) -> ViolinStats | None:
     """
     Return the statistics plotly computes for one violin's sample.
 
@@ -117,22 +125,40 @@ def violin_stats(values: np.ndarray) -> ViolinStats | None:
     ----------
     values : numpy.ndarray
         The sample, which need not be sorted.
+    bandwidth : float, optional
+        The trace's own ``bandwidth``; Silverman's rule where not given.
+        Plotly keeps it at no less than a ten-thousandth of the sample's
+        range (``calcBandwidth`` in plotly.js).
+    spanmode : str, optional
+        The trace's ``spanmode``: ``"soft"`` (the default) evaluates the
+        density from two bandwidths below the sample to two above it,
+        ``"hard"`` from the sample's minimum to its maximum, ``"manual"``
+        over *span*. A trace with a ``span`` and no ``spanmode`` is
+        ``"manual"``, as plotly's defaults make it.
+    span : tuple of float, optional
+        The trace's ``span`` as numbers on the value axis, ``nan`` for an
+        end that is none: plotly takes the soft end there (``calcSpan``).
 
     Returns
     -------
     ViolinStats or None
-        ``None`` when there is nothing to describe -- an empty sample, or one
-        whose values are all identical, which plotly draws as a degenerate
-        single-point density rather than a curve.
+        ``None`` when there is nothing to describe -- an empty sample, or
+        a manual span running backwards, over which plotly.js computes no
+        density.
     """
     values = np.asarray(values, dtype=float)
     values = values[np.isfinite(values)]
     if len(values) == 0:
         return None
+    if bandwidth is not None and not (math.isfinite(bandwidth) and bandwidth > 0):
+        # Plotly reads a bandwidth of 0, or none, as "use the rule".
+        bandwidth = None
+    if spanmode is None:
+        spanmode = "manual" if span is not None else "soft"
 
     lowest = float(values.min())
     highest = float(values.max())
-    if highest == lowest:
+    if highest == lowest and bandwidth is None:
         # Every value identical. Plotly special-cases this rather than
         # skipping it -- its bandwidth comes out zero, and it emits a single
         # density point of 1 at the value and draws a degenerate violin there.
@@ -158,10 +184,33 @@ def violin_stats(values: np.ndarray) -> ViolinStats | None:
     q1, median, q3 = (
         float(q) for q in np.percentile(values, [25, 50, 75], method=QUANTILE_METHOD)
     )
-    bandwidth = _bandwidth(values, q1, q3)
+    spread = highest - lowest
+    if bandwidth is None:
+        bandwidth = _bandwidth(values, q1, q3)
+    elif spread:
+        bandwidth = max(bandwidth, spread / _MIN_CUSTOM_BANDWIDTH_FRACTION)
 
-    low = lowest - _SPAN_BANDWIDTHS * bandwidth
-    high = highest + _SPAN_BANDWIDTHS * bandwidth
+    soft = (
+        lowest - _SPAN_BANDWIDTHS * bandwidth,
+        highest + _SPAN_BANDWIDTHS * bandwidth,
+    )
+    if spanmode == "hard":
+        low, high = lowest, highest
+    elif spanmode == "manual":
+        given = span or (math.nan, math.nan)
+        low, high = (
+            float(end) if math.isfinite(end) else fallback
+            for end, fallback in zip(given, soft)
+        )
+    else:
+        low, high = soft
+    if low == high:
+        # Plotly's `cleanRange` parts a span of one value, by 1 or by a
+        # millionth of the value, whichever is more.
+        part = max(1.0, abs(low) * 1e-6)
+        low, high = low - part, high + part
+    if high < low:
+        return None
     width = high - low
 
     intervals = math.ceil(width / (bandwidth / _POINTS_PER_BANDWIDTH))
