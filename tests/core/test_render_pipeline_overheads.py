@@ -174,4 +174,5 @@ def test_an_event_plot_keys_its_points_by_plain_strings() -> None:
     points = [point for plot in maidr_.plots for point in plot.render()["data"]]
 
     assert len(points) == 30
-    assert all(type(key) is str for point in points for key in point)
+    # Exact type: ``MaidrKey`` subclasses ``str``, so ``isinstance`` would pass.
+    assert all(type(key) is str for point in points for key in point)  # noqa: E721
