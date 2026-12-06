@@ -11,6 +11,7 @@ from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot import MaidrPlot
 from maidr.core.plot.roc import _is_number
 from maidr.exception import ExtractionError
+from maidr.util.line_selector import line_selector
 
 #: The kwarg the patch hands the factory: the curves one ``plot()`` call drew.
 DRAWN_CURVES = "curves"
@@ -256,7 +257,7 @@ class PrCurvePlot(MaidrPlot):
         for curve in self._drawn():
             if curve.line.get_gid() is None:
                 curve.line.set_gid(f"maidr-{uuid.uuid4()}")
-            selectors.append(f"g[id='{curve.line.get_gid()}'] path")
+            selectors.append(line_selector(curve.line.get_gid(), curve.line))
         return selectors
 
 
