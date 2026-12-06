@@ -801,7 +801,13 @@ class PlotlyMaidr:
                 )
 
                 plot = PlotlyGroupedHistogramPlot(
-                    histogram_traces, layout, _combined_type(), **axis_kwargs
+                    histogram_traces,
+                    layout,
+                    _combined_type(),
+                    layer_positions=[
+                        layer_position(group_traces, t) for t in histogram_traces
+                    ],
+                    **axis_kwargs,
                 )
                 # A categorical group declines rather than half-describing
                 # itself, and is left to the factory one trace at a time.

@@ -34,11 +34,12 @@ A = ["2024-01-01 08:10", "2024-01-01 08:40", "2024-01-01 09:20", "2024-01-01 11:
 B = ["2024-01-01 09:50", "2024-01-01 10:15", "2024-01-01 10:45"]
 
 #: Plotly's hour bins for A and B together: their centres and each trace's
-#: counts, the bins between a trace's first and last held one included.
+#: counts. Every trace runs over the group's bins, B with nothing at the
+#: two it draws no bar at (#1006).
 CENTRES_A = ["08:30", "09:30", "10:30", "11:30"]
 COUNTS_A = [2, 1, 0, 1]
-CENTRES_B = ["09:30", "10:30"]
-COUNTS_B = [1, 2]
+CENTRES_B = CENTRES_A
+COUNTS_B = [0, 1, 2, 0]
 
 #: A date format read in UTC, with the time of day.
 TIMED = {
@@ -82,7 +83,7 @@ def test_a_group_over_dates_is_binned_on_one_grid(barmode, plot_type):
 
     assert layer["type"] is plot_type
     first, second = layer["data"]
-    assert [p[MaidrKey.Z.value] for p in first + second] == ["a"] * 4 + ["b"] * 2
+    assert [p[MaidrKey.Z.value] for p in first + second] == ["a"] * 4 + ["b"] * 4
     assert _read(first, "x", "y") == (CENTRES_A, COUNTS_A)
     assert _read(second, "x", "y") == (CENTRES_B, COUNTS_B)
     assert layer["axes"]["x"]["format"] == TIMED
