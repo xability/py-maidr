@@ -13,10 +13,11 @@ restates them so they do, drawing the same picture in the same place.
 ``origin="lower"`` and an inverted y axis were declined here too, while the
 rows were emitted in array order: the overlay would have put the bottom row
 along the top. Since #985 the rows are emitted top row first as drawn, so the
-overlay lands on them and they are outlined like the others.
+overlay lands on them and they are outlined like the others. An inverted x
+axis likewise since #989, which emits the columns left to right as drawn.
 
-A grid whose cells the overlay would not land on -- an inverted x axis, a
-view cut short of the image -- keeps no highlight, as before, and so does an image not written with its id where the selector
+A grid whose cells the overlay would not land on -- a view cut short of the
+image -- keeps no highlight, as before, and so does an image not written with its id where the selector
 could find it: one in a form ``finish_svg`` does not know, or one merged
 with a second image on the same axes.
 The outline itself is measured in a browser by
@@ -124,6 +125,8 @@ DRAWN = {
     # Declined until #985, when their rows were emitted bottom row first.
     "origin lower": lambda ax: ax.imshow(GRID, origin="lower"),
     "inverted y": lambda ax: (ax.imshow(GRID), ax.invert_yaxis())[0],
+    # Declined until #989, when its columns were emitted right to left.
+    "inverted x": lambda ax: (ax.imshow(GRID), ax.invert_xaxis())[0],
 }
 
 
@@ -169,7 +172,6 @@ def test_the_images_attributes_are_its_box_on_the_page(chart):
 
 
 NOT_OUTLINED = {
-    "inverted x": lambda ax: (ax.imshow(GRID), ax.invert_xaxis())[0],
     "zoomed in": lambda ax: (ax.imshow(GRID), ax.set_xlim(0, 2))[0],
 }
 
@@ -177,9 +179,9 @@ NOT_OUTLINED = {
 @pytest.mark.parametrize("chart", list(NOT_OUTLINED))
 def test_a_grid_the_overlay_would_misplace_keeps_no_highlight(chart):
     # The overlay puts data.points[0] along the top of the picture and its
-    # first column at the left; these draw the columns the other way round,
-    # or only part of the grid. (The rows are emitted top first as drawn
-    # whichever way the y axis runs, #985.)
+    # first column at the left, and divides the whole picture; this draws
+    # only part of the grid. (The rows and columns are emitted top first and
+    # left first as drawn whichever way the axes run, #985 and #989.)
     _, _, image, layer, _, _ = _render(NOT_OUTLINED[chart])
 
     assert "selectors" not in layer

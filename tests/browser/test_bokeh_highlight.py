@@ -679,6 +679,35 @@ def test_an_image_on_a_flipped_y_range_reads_up_the_plot(browser, tmp_path):
         page.close()
 
 
+def test_an_image_on_a_flipped_x_range_reads_across_the_plot(browser, tmp_path):
+    # `Range1d(2, 0)` draws x = 2 at the left, so array column 1 is the left
+    # column and ArrowRight goes to column 0. Before #989 the columns were
+    # emitted for an upright range and ArrowRight moved left.
+    import numpy as np
+    from bokeh.models import Range1d
+    from bokeh.plotting import figure
+
+    p = figure(x_range=Range1d(2, 0))
+    p.image(
+        image=[np.array([[1, 2], [3, 4]])],
+        x=0,
+        y=0,
+        dw=2,
+        dh=2,
+        palette="Viridis256",
+    )
+    page, errors = _open(browser, _save(p, tmp_path / "image.html"))
+    try:
+        assert _step(page, "ArrowRight") == "X is 1.5, Y is 0.5, Value is 2"
+        assert page.evaluate(_CURSOR) == [1.5, 0.5]
+
+        assert _step(page, "ArrowRight") == "X is 0.5, Y is 0.5, Value is 1"
+        assert page.evaluate(_CURSOR) == [0.5, 0.5]
+        assert not errors, errors
+    finally:
+        page.close()
+
+
 def test_a_page_saved_without_the_cdn_works_with_no_network(browser, tmp_path):
     # ``use_cdn=False`` is the offline page: BokehJS and maidr.js both come
     # with it, so a reader with no connection still gets the chart.
