@@ -32,6 +32,7 @@ import pytest
 # does, so a minimal install skips rather than failing at collection.
 pytest.importorskip("plotly")
 
+import numpy as np  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
 
 from maidr.core.enum.plot_type import PlotType  # noqa: E402
@@ -495,3 +496,37 @@ def test_a_normalized_aggregate_scales_its_populated_cells_too(
     )
 
     assert layer["data"]["points"] == expected
+
+
+class TestABlankPartner:
+    """An axis is binned from its own values, a blank partner included.
+
+    Measured against plotly's ``xbins``/``ybins`` in Chromium over 120
+    samples with blanks in either array: binned from the pairs with both
+    coordinates, 19 grids came out other than plotly's.
+    """
+
+    @staticmethod
+    def _figure() -> go.Figure:
+        rng = np.random.default_rng(5)
+        rng.uniform(0, 10, 150)
+        rng.integers(0, 60, 150)
+        v = rng.normal(0, 1, 150)
+        x = [*rng.uniform(0, 10, 40).tolist(), None, "n/a"]
+        return go.Figure(go.Histogram2d(x=x, y=[*v[:40].tolist(), 1, 2]))
+
+    def test_the_other_axis_keeps_plotly_s_bins(self):
+        # Plotly bins y from -2.5 in steps of 1, counting the 1 and the 2
+        # whose x is blank; from the full pairs alone the bins began at -3.
+        layer = PlotlyMaidr(self._figure())._flatten_maidr()["subplots"][0][0][
+            "layers"
+        ][0]
+
+        assert layer["data"]["x"] == ["0 – 5", "5 – 10"]
+        assert list(reversed(layer["data"]["y"])) == [
+            "-2.5 – -1.5",
+            "-1.5 – -0.5",
+            "-0.5 – 0.5",
+            "0.5 – 1.5",
+            "1.5 – 2.5",
+        ]

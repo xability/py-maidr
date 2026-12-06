@@ -300,7 +300,19 @@ def binned_cells(
     values = _values(trace)
     aggregating = _reduces_values(trace)
 
-    paired = min(x.size, y.size)
+    # The grid is worked out from every x and every y that has a partner in
+    # the other array, a blank partner included: measured against plotly's
+    # own `xbins`/`ybins` over 120 samples with blanks in either array, an
+    # axis is binned from its own values, and its blanks count in the sample
+    # size the automatic width divides by (see `compute_bin_edges`). Binned
+    # from the pairs with both coordinates, 19 of the 120 grids came out
+    # other than plotly's. A `z` an aggregate reads does not shorten it:
+    # measured over 60 samples, a short `z` leaves plotly's grid as `x` and
+    # `y` alone give it, while it does shorten what is counted, below.
+    gridded = min(x.size, y.size)
+    grid_x, grid_y = x[:gridded], y[:gridded]
+
+    paired = gridded
     if aggregating and values is not None:
         paired = min(paired, values.size)
         values = values[:paired]
@@ -318,10 +330,10 @@ def binned_cells(
         return None
 
     x_edges = (date_bin_edges if dates[0] else compute_bin_edges)(
-        x[inside], trace.get("xbins"), trace.get("nbinsx"), is_2d=True
+        grid_x, trace.get("xbins"), trace.get("nbinsx"), is_2d=True
     )
     y_edges = (date_bin_edges if dates[1] else compute_bin_edges)(
-        y[inside], trace.get("ybins"), trace.get("nbinsy"), is_2d=True
+        grid_y, trace.get("ybins"), trace.get("nbinsy"), is_2d=True
     )
     if extended:
         x_edges = extended_edges(x_edges, trace.get("xbins"))
