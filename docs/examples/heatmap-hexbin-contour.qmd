@@ -200,3 +200,9 @@ level. Some curves are read without a highlight: every curve on a log axis, and
 a curve that is not the whole outer edge of a filled region, such as one the
 edge of the grid cuts short (`cut=0`, `clip=`). matplotlib's own `ax.contourf`
 is not read; see [Plot type stability](../stability.qmd#drawn-but-not-read).
+
+So that each island of a level has an element of its own to be highlighted on,
+the SVG maidr renders holds a filled band made of several separate regions as
+one `<path>` per region, and gives each highlighted region an `id`. The picture
+is the same, but a filled density's group can hold more `<path>` elements there
+than in the SVG matplotlib saves, so do not count on one per band.

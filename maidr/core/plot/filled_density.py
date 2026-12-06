@@ -116,6 +116,10 @@ def _trace(
     DensityField or None
         ``None`` when the bands cut here are not the bands drawn.
     """
+    # Not a declared dependency of maidr: matplotlib (3.6 and later) requires
+    # it, and the set being read was cut by it. Were it missing all the same,
+    # the ImportError is caught by `read_field` and the set is left unread --
+    # the figure falls back as it did before filled densities were read.
     import contourpy
     import matplotlib as mpl
 
@@ -133,7 +137,7 @@ def _trace(
     corner_mask = kwargs.get("corner_mask")
     if corner_mask is None:
         corner_mask = algorithm != "mpl2005" and mpl.rcParams["contour.corner_mask"]
-    field = np.ma.masked_invalid(np.asarray(z, dtype=float))
+    field = np.ma.masked_invalid(np.ma.asarray(z, dtype=float))
     generator = contourpy.contour_generator(
         np.asarray(x, dtype=float),
         np.asarray(y, dtype=float),
@@ -146,7 +150,11 @@ def _trace(
     )
 
     # matplotlib lowers the first band's floor when it is the field's own
-    # minimum, so that the lowest values are filled too.
+    # minimum, so that the lowest values are filled too
+    # (`ContourSet._get_lowers_and_uppers`, with this same `==`). Should it
+    # stop, the first band cut here is no longer the one drawn and the set is
+    # declined below; `test_a_floor_at_the_field_s_minimum_is_cut_as_drawn`
+    # (`tests/core/plot/test_filled_bivariate_kde.py`) fails then.
     lowers = levels[:-1].copy()
     if field.min() == lowers[0]:
         lowers[0] -= 1
@@ -451,17 +459,22 @@ def _region_edged_by(curve: np.ndarray, regions: list) -> int | None:
     -------
     int or None
         The region's index, or ``None`` when no region's outer edge holds
-        every point of the curve within the curve's own extent, or when
-        more than one does.
+        every point of the curve and has the curve's extent, or when more
+        than one does.
     """
     points = set(map(tuple, curve.tolist()))
     low, high = curve.min(axis=0), curve.max(axis=0)
     found = None
     for index, rings in enumerate(regions):
         outer = rings[0]
+        # Within `_SAME_POINT`, not `==`: where a curve ends on the grid's
+        # border, its end and the border are the same place computed two
+        # ways. Measured with numpy 2.0.2 and scipy 1.13.1, one such end sat
+        # one unit in the last place inside the border the region runs along.
+        reach = _SAME_POINT * float(np.ptp(outer, axis=0).max())
         if not (
-            np.array_equal(outer.min(axis=0), low)
-            and np.array_equal(outer.max(axis=0), high)
+            np.allclose(outer.min(axis=0), low, rtol=0, atol=reach)
+            and np.allclose(outer.max(axis=0), high, rtol=0, atol=reach)
         ):
             continue
         if points <= set(map(tuple, outer.tolist())):

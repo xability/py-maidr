@@ -371,6 +371,89 @@ class TestWhatIsStillDeclined:
         assert read_field(drawn, (z,), {"levels": levels}) is None
         assert read_field(drawn, (axis, axis, z), {}) is None
 
+    @staticmethod
+    def _bump() -> tuple:
+        axis = np.linspace(-2, 2, 30)
+        x, y = np.meshgrid(axis, axis)
+        return axis, np.exp(-(x**2 + y**2)), np.array([0.2, 0.5, 0.8])
+
+    def test_a_grid_changed_after_the_call_does_not_change_the_reading(self):
+        # What `contourf` was given is copied as the call returns, and the
+        # curves are cut from the copy once the seaborn call is over. Without
+        # the copy this set would be declined -- the bands of the changed
+        # grid are not the drawn ones -- and never read as the changed grid.
+        axis, z, levels = self._bump()
+
+        lines, line_ax = plt.subplots()
+        line_ax.contour(axis.copy(), axis.copy(), z.copy(), levels=levels)
+        (unfilled,) = _plots(lines)
+
+        fig, ax = plt.subplots()
+        with filled_density.recording() as calls:
+            ax.contourf(axis, axis, z, levels=levels)
+        z *= 3.0
+        axis += 1.0
+        filled_density.register_filled(calls)
+
+        (filled,) = _plots(fig)
+        assert filled.schema[MaidrKey.DATA] == unfilled.schema[MaidrKey.DATA]
+
+    def test_levels_changed_after_the_call_are_declined(self):
+        # matplotlib keeps the caller's own levels array, measured: changed
+        # in place, `ContourSet.levels` changes with it and no longer states
+        # the levels the bands were cut at. The recorded copy does, and the
+        # two disagreeing is a set that is not read.
+        axis, z, levels = self._bump()
+
+        fig, ax = plt.subplots()
+        with filled_density.recording() as calls:
+            drawn = ax.contourf(axis, axis, z, levels=levels)
+        levels[:] = [0.1, 0.2, 0.3]
+        filled_density.register_filled(calls)
+
+        assert list(drawn.levels) == [0.1, 0.2, 0.3]
+        assert list(calls[0][2]["levels"]) == [0.2, 0.5, 0.8]
+        assert _plots(fig) == []
+
+    def test_a_floor_at_the_field_s_minimum_is_cut_as_drawn(self):
+        # matplotlib lowers the first band's floor when it equals the field's
+        # minimum, so that the lowest values are filled, and `read_field`
+        # does the same before it holds its bands against the drawn ones.
+        # No seaborn spelling above reaches the rule: measured on this
+        # module's frame, `thresh=0` gives a first level of 2.8e-13 over a
+        # minimum of 8.1e-16. So it is drawn directly. If matplotlib changes
+        # the rule the set is declined, and this says so: the set reads, and
+        # its first band is not the band of the unlowered floor. (With the
+        # lowering taken out of `read_field`, this is the one test here that
+        # fails.)
+        import contourpy
+
+        axis = np.linspace(-2, 2, 30)
+        x, y = np.meshgrid(axis, axis)
+        z = np.exp(-(x**2 + y**2))
+        levels = [float(z.min()), 0.3, 0.6]
+
+        fig, ax = plt.subplots()
+        drawn = ax.contourf(axis, axis, z, levels=levels)
+        field = read_field(drawn, (axis, axis, z), {"levels": levels})
+
+        assert field is not None
+        first = np.concatenate([ring for region in field.pieces[0] for ring in region])
+        assert np.array_equal(first, drawn.get_paths()[0].vertices)
+
+        unlowered, _ = contourpy.contour_generator(
+            axis,
+            axis,
+            z,
+            name=matplotlib.rcParams["contour.algorithm"],
+            corner_mask=matplotlib.rcParams["contour.corner_mask"],
+            fill_type=contourpy.FillType.OuterCode,
+        ).filled(levels[0], levels[1])
+        assert not (
+            sum(len(v) for v in unlowered) == len(first)
+            and np.array_equal(np.concatenate(unlowered), first)
+        )
+
     def test_a_set_that_crosses_none_of_its_levels_registers_nothing(self):
         axis = np.linspace(-2, 2, 30)
         x, y = np.meshgrid(axis, axis)
@@ -550,20 +633,58 @@ class TestTheHighlightNamesTheDrawnBand:
             points = _to_svg(fig, layer.ax, [[p["x"], p["y"]] for p in curve])
             assert _on(points, ring)
 
-    def test_a_curve_cut_by_the_grid_s_border_is_read_without_a_highlight(self):
+    def test_only_a_curve_that_is_a_region_s_whole_outer_edge_is_named(self):
         # `cut=0` ends the grid at the data, and the lowest level leaves it:
-        # three curves, measured, where the band is one region whose outer
-        # edge runs along all three and the border between them. Only a
-        # curve that spans its region is placed on it.
+        # measured, three open curves on a band that is one region, whose
+        # outer edge runs along all three and the border between them. The
+        # rule is asserted for every curve, not a count of the unnamed ones:
+        # which curves span their region depends on where the density's last
+        # digits put a curve's end against the border. (With numpy 2.0.2 and
+        # scipy 1.13.1 the longest curve ends one unit in the last place
+        # inside it, which is why the extents are compared within a
+        # billionth and not with `==`.)
         fig, layer, root = _layer_and_svg("kdeplot cut=0")
         data, selectors = layer.schema[MaidrKey.DATA], layer.schema[MaidrKey.SELECTOR]
+        levels = list(np.asarray(layer._contour_set.levels, dtype=float))
+        pieces = layer._field.pieces
 
-        lowest = [s for s, curve in zip(selectors, data) if curve[0] != curve[-1]]
-        assert len(lowest) == 3
-        assert lowest.count("") == 2
-        for selector in selectors:
+        def spans(curve, outer) -> bool:
+            reach = 1e-9 * float(np.ptp(outer, axis=0).max())
+            return bool(
+                np.allclose(curve.min(axis=0), outer.min(axis=0), rtol=0, atol=reach)
+                and np.allclose(
+                    curve.max(axis=0), outer.max(axis=0), rtol=0, atol=reach
+                )
+            )
+
+        def runs_along(curve, outer) -> bool:
+            return set(map(tuple, curve.tolist())) <= set(map(tuple, outer.tolist()))
+
+        named = unnamed = 0
+        for selector, series in zip(selectors, data):
+            band = levels.index(series[0]["level"])
+            curve = np.array([[p["x"], p["y"]] for p in series])
+            edged = [
+                index
+                for index, rings in enumerate(pieces[band])
+                if runs_along(curve, rings[0]) and spans(curve, rings[0])
+            ]
             if selector:
-                assert len(_named(root, selector)) == 1
+                (element,) = _named(root, selector)
+                region = int(element.get("id").rsplit("-", 1)[1])
+                assert edged == [region]
+                named += 1
+            else:
+                assert edged == []
+                unnamed += 1
+
+        # The case is here: three open curves on the one region of the lowest
+        # band, of which at most one can span it.
+        lowest = [series for series in data if series[0]["level"] == levels[0]]
+        assert len(lowest) == 3 and len(pieces[0]) == 1
+        assert all(series[0] != series[-1] for series in lowest)
+        assert unnamed >= 2
+        assert named >= len(data) - 3
 
     def test_a_log_axis_is_read_without_a_highlight(self):
         # maidr.js fits the points' extent to the element's linearly. On a
@@ -592,18 +713,36 @@ class TestTheHighlightNamesTheDrawnBand:
                 selectors
             )
 
-    def test_a_band_drawn_as_a_template_is_read_without_a_highlight(self):
-        # One band with an edge colour is written by matplotlib as a template
-        # in `<defs>` and a `<use>` of it. The group then holds no `<path>`
-        # per band, nothing is given an id, and the selectors name nothing --
-        # no highlight, where naming the template would put it at 0,0.
+    def test_one_edged_band_is_named_only_where_it_is_drawn_as_a_path(self):
+        # One band with an edge colour. matplotlib 3.11 writes it as a
+        # template in `<defs>` and a `<use>` of it; 3.9 and 3.10 write a plain
+        # `<path>`, measured. The rule follows what was written, not the
+        # version. A template leaves the group without a `<path>` per band,
+        # so nothing is given an id and the selectors name nothing -- no
+        # highlight, where naming the template would put it at 0,0. A plain
+        # path is a band like any other: each curve names the region whose
+        # outer edge it is.
         fig, ax = plt.subplots()
         sns.kdeplot(
             _frame(), x="x", y="y", fill=True, levels=2, linewidths=1, edgecolors="k"
         )
         (layer,) = _contours(fig)
         root = _svg(fig)
+        data, selectors = layer.schema[MaidrKey.DATA], layer.schema[MaidrKey.SELECTOR]
+        (group,) = root.xpath("//g[@id=$gid]", gid=layer._contour_set.get_gid())
 
-        assert len(layer.schema[MaidrKey.DATA]) == 2
-        for selector in layer.schema[MaidrKey.SELECTOR]:
-            assert _named(root, selector) == []
+        assert len(data) == 2 and len(selectors) == 2
+        if group.xpath("./defs") or group.xpath(".//use"):
+            assert [child for child in group if child.tag == "path"] == []
+            for selector in selectors:
+                assert _named(root, selector) == []
+            return
+
+        for selector, curve in zip(selectors, data):
+            (element,) = _named(root, selector)
+            assert element.getparent() is group
+            (outer,) = _subpaths(element)
+            points = _to_svg(fig, layer.ax, [[p["x"], p["y"]] for p in curve])
+            assert np.allclose(points.min(axis=0), outer.min(axis=0), atol=1e-4)
+            assert np.allclose(points.max(axis=0), outer.max(axis=0), atol=1e-4)
+            assert _on(points, outer)

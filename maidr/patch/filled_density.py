@@ -33,6 +33,7 @@ import contextlib
 import contextvars
 from typing import Any, Iterator
 
+import numpy as np
 import wrapt
 from matplotlib.axes import Axes
 from matplotlib.contour import ContourSet
@@ -95,8 +96,40 @@ def _record_contourf(wrapped, instance, args, kwargs) -> Any:
     calls = _RECORDED.get()
     drawn = wrapped(*args, **kwargs)
     if calls is not None and isinstance(drawn, ContourSet):
-        calls.append((drawn, args, dict(kwargs)))
+        # Copies, taken as the call returns. The curves are cut once the
+        # seaborn call is over, and an array changed in between would not be
+        # the grid that was drawn. It would not be read wrongly either way --
+        # the bands cut from it would not be the drawn ones, and the set
+        # would be declined -- but a copy keeps the reading.
+        noted = dict(kwargs)
+        if "levels" in noted:
+            noted["levels"] = _snapshot(noted["levels"])
+        calls.append((drawn, tuple(_snapshot(arg) for arg in args), noted))
     return drawn
+
+
+def _snapshot(value: Any) -> Any:
+    """
+    A copy of an array-like argument, as it is when the call returns.
+
+    Parameters
+    ----------
+    value : Any
+        A positional argument of ``contourf``, or its ``levels``.
+
+    Returns
+    -------
+    Any
+        An array holding a copy of the values, masked if ``value`` was; or
+        ``value`` itself when it cannot be made into an array, which
+        :func:`~maidr.core.plot.filled_density.read_field` then declines.
+    """
+    try:
+        if isinstance(value, np.ma.MaskedArray):
+            return np.ma.array(value, copy=True)
+        return np.array(value)
+    except Exception:
+        return value
 
 
 def register_filled(calls: list) -> None:
