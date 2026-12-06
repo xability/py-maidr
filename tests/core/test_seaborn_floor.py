@@ -119,7 +119,8 @@ RUNTIME_INTERNALS = [
     ("seaborn.categorical", "_CategoricalPlotter", "iter_data"),
     ("seaborn.categorical", "_CategoricalPlotter", "_get_axes"),
     ("seaborn.categorical", "_CategoricalPlotter", "plot_data"),
-    # `maidr/patch/violinplot.py::_panel_groups`.
+    # `maidr/patch/violinplot.py::_panel_groups` and
+    # `maidr/patch/violin_observations.py::_violins`.
     ("seaborn.categorical", "_CategoricalPlotter", "orient"),
     ("seaborn.categorical", "_CategoricalPlotter", "var_levels"),
     ("seaborn.categorical", "_CategoricalPlotter", "variables"),
