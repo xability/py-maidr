@@ -12,7 +12,7 @@ from lxml import etree
 from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import PolyQuadMesh, QuadMesh
-from matplotlib.image import AxesImage
+from matplotlib.image import AxesImage, PcolorImage
 
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot import MaidrPlot
@@ -816,7 +816,9 @@ def _image_column_ends(image: AxesImage) -> tuple[float, float]:
     The extent's first two numbers, in that order, whatever the image's
     ``origin`` (which turns rows over, not columns) -- except for an image
     of uneven cells, whose array is paired with its held edges rather than
-    with the extent (see :func:`_held_edges`).
+    with the extent (see :func:`_held_edges`). A ``PcolorImage`` whose edges
+    cannot be read is still held increasing, so column 0 is against the
+    lower x end of the extent (see :func:`_held_increasing`).
 
     Parameters
     ----------
@@ -832,6 +834,8 @@ def _image_column_ends(image: AxesImage) -> tuple[float, float]:
     if edges is not None:
         return float(edges[0]), float(edges[-1])
     left, right, _, _ = (float(edge) for edge in image.get_extent())
+    if _held_increasing(image):
+        return min(left, right), max(left, right)
     return left, right
 
 
@@ -847,8 +851,8 @@ def _image_row_ends(image: AxesImage) -> tuple[float, float]:
     for unevenly spaced edges (``PcolorImage``) report ``origin="upper"`` but
     draw row 0 against their lowest y edge, which they hold (see
     :func:`_held_edges`): measured on matplotlib 3.11 by the colour of the
-    pixels at the top of the axes. Without the held edges, the extent's
-    third number stands in for it, which is right for increasing edges.
+    pixels at the top of the axes. Without the held edges, the lower y end
+    of the extent stands in for it (see :func:`_held_increasing`).
 
     Parameters
     ----------
@@ -864,9 +868,42 @@ def _image_row_ends(image: AxesImage) -> tuple[float, float]:
     if edges is not None:
         return float(edges[0]), float(edges[-1])
     _, _, bottom, top = (float(edge) for edge in image.get_extent())
+    if _held_increasing(image):
+        return min(bottom, top), max(bottom, top)
     if type(image) is AxesImage and image.origin == "upper":
         return top, bottom
     return bottom, top
+
+
+def _held_increasing(image: AxesImage) -> bool:
+    """
+    Whether the image holds its array in the order its edges increase.
+
+    ``PcolorImage.set_data`` sorts the edges it is given increasing and turns
+    the array round to match (matplotlib 3.9.4 and 3.11.2, read in the
+    source and measured by pixel colour), so column 0 is drawn against the
+    lowest x edge and row 0 against the lowest y edge whatever order the
+    caller gave. ``get_extent()`` keeps the caller's order, so where the held
+    edges cannot be read (see :func:`_held_edges`) the order is taken from
+    the lower and upper ends of the extent, not from its order. Measured
+    before this was read so, with ``_Ax`` and ``_Ay`` deleted: decreasing x
+    edges, decreasing y edges, both, and both with the axes inverted came out
+    with the columns, the rows or both the wrong way round.
+
+    ``NonUniformImage`` keeps its centres in the caller's order and is not
+    covered.
+
+    Parameters
+    ----------
+    image : AxesImage
+        The image.
+
+    Returns
+    -------
+    bool
+        True for a ``PcolorImage``.
+    """
+    return isinstance(image, PcolorImage)
 
 
 def _display_mean(sm: ScalarMappable, points: np.ndarray, axis: int) -> float:

@@ -102,6 +102,7 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         traces: list[dict],
         layout: dict,
         plot_type: PlotType,
+        layer_positions: list[int] | None = None,
         *,
         bin_groups: BinGroups | None = None,
         **kwargs: str,
@@ -115,6 +116,17 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         # title or an axis pair, as the grouped bar and multi-box layers do.
         super().__init__(traces[0], layout, plot_type, **kwargs)
         self._traces = traces
+        # Each trace's zero-based place among the subplot's `.trace.bars`
+        # groups, which bars and histograms share; its own place in the group
+        # where not given.
+        self._layer_positions = layer_positions or list(range(len(traces)))
+        # Which of plotly's bars each cell of the layer is, per trace: its
+        # place among the trace's drawn bars, or None where the trace draws
+        # none. Set by `_extract_plot_data` where the traces' bars do not all
+        # stand at the same bins; None otherwise.
+        self._drawn: list[list[int | None]] | None = None
+        # Whether `_aligned` padded any trace's row.
+        self._padded = False
         self._binned = binned_axis(traces[0])
         # How the bins of a group over dates are read back as dates. Set by
         # `_extract_plot_data`, which `render()` runs before the axes.
@@ -182,8 +194,35 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             MaidrKey.Y.value: point[MaidrKey.X.value],
         }
 
-    def _get_selector(self) -> str:
-        return f"{self._subplot_css_prefix()}.barlayer .trace.bars .point > path"
+    def _get_selector(self) -> str | list[list[str | None]]:
+        """Address the bars, one selector for all or one per cell.
+
+        One selector is enough where the subplot's bars are these traces'
+        alone and every trace draws a bar at every bin of the layer: maidr.js
+        pairs the bars with the cells in order. Otherwise the cells are named
+        one by one, a ``None`` cell where the trace draws no bar -- the grid
+        shape maidr.js reads for a segmented layer, as
+        :class:`PlotlyGroupedBarPlot` emits it. Where the traces' bars stand
+        at different bins, the cells are padded to the same bins first (see
+        :meth:`_aligned`). Where a bar trace shares the subplot, it draws
+        into the same ``barlayer``, and the one selector named its bars too:
+        measured, the first histogram's first bin was outlined on the bar
+        trace's bar beneath it.
+        """
+        prefix = f"{self._subplot_css_prefix()}.barlayer .trace.bars"
+        alone = self._layer_positions == list(range(len(self._traces)))
+        if self._drawn is None or (alone and not self._padded):
+            return f"{prefix} .point > path"
+        return [
+            [
+                None
+                if place is None
+                else f"{prefix}:nth-of-type({position + 1}) "
+                f".point:nth-of-type({place + 1}) > path"
+                for place in row
+            ]
+            for position, row in zip(self._layer_positions, self._drawn)
+        ]
 
     def _shared_edges(self, samples: list[np.ndarray]) -> np.ndarray | None:
         """One grid, from every trace's values together.
@@ -314,6 +353,11 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             if any(edges.size < 2 for edges in grouped):
                 return []
             edges_of = grouped
+            # The layer's bins, which `_aligned` pads every row to: each
+            # trace's window lies on the one grid, so together they are it.
+            edges = _spanned(grouped)
+            if edges is None:
+                return []
         else:
             edges = (
                 self._shared_date_edges(samples)
@@ -330,15 +374,15 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         drop_empty = histfunc in _UNDEFINED_WHEN_EMPTY and not histnorm
 
         data: list[list[dict]] = []
-        for trace, sample, other, edges in zip(self._traces, samples, values, edges_of):
-            widths = np.diff(edges)
+        for trace, sample, other, own in zip(self._traces, samples, values, edges_of):
+            widths = np.diff(own)
             # Counted off the assignment rather than `np.histogram`, which
             # closes its final bin where the assignment does not: a value on
             # a shared window's `end` was dropped by one path and folded into
             # the last bin by the other. Measured on two traces sharing
             # `xbins=dict(start=0, end=6, size=2)`: plotly draws the top bin
             # holding two.
-            assignment = assign(sample, edges)
+            assignment = assign(sample, own)
             counts = np.bincount(assignment[assignment >= 0], minlength=len(widths))
             first, last = _occupied_span(counts)
             if first is None:
@@ -364,8 +408,8 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             for index in range(first, last + 1):
                 if drop_empty and not present[index]:
                     continue
-                low = float(edges[index])
-                high = float(edges[index + 1])
+                low = float(own[index])
+                high = float(own[index + 1])
                 value = float(bar_values[index])
                 series.append(
                     {
@@ -378,10 +422,87 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 )
             data.append(series)
 
+        data = self._aligned(data, edges, drop_empty)
         if dates:
             centres = [point[MaidrKey.X.value] for series in data for point in series]
             self._date_options = date_options(np.array(centres, dtype=float))
         return self._normalized(data)
+
+    def _aligned(
+        self, data: list[list[dict]], edges: np.ndarray, drop_empty: bool
+    ) -> list[list[dict]]:
+        """Give every trace a cell at every bin of the layer.
+
+        Plotly draws each trace's bars from its own first bin with something
+        in it to its own last, and none at a bin ``avg``, ``min`` or ``max``
+        has no answer for. maidr.js moves between the series of a stack by
+        place, not by bin, so where those spans differ, Up from one trace's
+        bar read the other trace's bar at another bin, and the stack's total
+        added bars of different bins together. Measured in Chromium on two
+        traces over bins 1, 3, 5, 7 and 3, 5: Down from the second trace's
+        bar at 5 read the first trace's at 3.
+
+        Each trace's row runs over the same bins, from the first bin any
+        trace draws to the last. A bin the trace draws no bar at holds 0
+        where plotly counts or sums nothing there, and ``None`` -- a gap --
+        where its ``histfunc`` has no answer. :attr:`_drawn` records which
+        of the trace's bars each cell is, for :meth:`_get_selector`.
+
+        Parameters
+        ----------
+        data : list of list of dict
+            Each trace's drawn bars, in bin order.
+        edges : numpy.ndarray
+            The layer's bin edges.
+        drop_empty : bool
+            Whether an empty bin has no answer under the layer's
+            ``histfunc``.
+
+        Returns
+        -------
+        list of list of dict
+            The rows, padded; *data* unchanged where every trace draws a bar
+            at every bin between the first and the last.
+        """
+        centres = (edges[:-1] + edges[1:]) / 2
+        index_of = {float(centre): index for index, centre in enumerate(centres)}
+        drawn = [
+            [index_of[float(point[MaidrKey.X.value])] for point in series]
+            for series in data
+        ]
+        held = [index for row in drawn for index in row]
+        if not held:
+            self._drawn = None
+            return data
+        span = list(range(min(held), max(held) + 1))
+        self._padded = not all(row == span for row in drawn)
+        if not self._padded:
+            self._drawn = [list(range(len(row))) for row in drawn]
+            return data
+
+        rows: list[list[dict]] = []
+        self._drawn = []
+        for trace, series, row in zip(self._traces, data, drawn):
+            at = {index: place for place, index in enumerate(row)}
+            fill = str(trace.get("name", ""))
+            cells: list[dict] = []
+            for index in span:
+                place = at.get(index)
+                value = (
+                    series[place][MaidrKey.Y.value]
+                    if place is not None
+                    else (None if drop_empty else 0)
+                )
+                cells.append(
+                    {
+                        MaidrKey.X.value: float(centres[index]),
+                        MaidrKey.Z.value: fill,
+                        MaidrKey.Y.value: value,
+                    }
+                )
+            rows.append(cells)
+            self._drawn.append([at.get(index) for index in span])
+        return rows
 
     def _normalized(self, data: list[list[dict]]) -> list[list[dict]]:
         """Rescale each bin to a common total when ``barnorm`` says to.
@@ -408,6 +529,32 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             for point, share in zip(series, series_shares):
                 point[MaidrKey.Y.value] = share
         return data
+
+
+def _spanned(edges_of: list[np.ndarray]) -> np.ndarray | None:
+    """The edges of every bin from the first trace's window to the last's.
+
+    Each window is cut from one grid by :mod:`maidr.plotly.bin_groups`, an
+    edge two windows share being the same number in both, so the bins of
+    the layer are the windows' bins together. None where they leave a gap
+    -- a run between two edges that is no trace's bin -- which is not one
+    run of bins to pad the rows to. A grid of months is not one width, so
+    bins are matched by their edges rather than by a step.
+    """
+    bins = {
+        (float(low), float(high))
+        for edges in edges_of
+        for low, high in zip(edges[:-1], edges[1:])
+    }
+    spanned = np.unique(np.concatenate(edges_of))
+    if spanned.size < 2:
+        return None
+    if any(
+        (float(low), float(high)) not in bins
+        for low, high in zip(spanned[:-1], spanned[1:])
+    ):
+        return None
+    return spanned
 
 
 def _bin_assignment(arr: np.ndarray, edges: np.ndarray) -> np.ndarray:

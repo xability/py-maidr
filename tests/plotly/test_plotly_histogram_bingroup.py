@@ -173,3 +173,24 @@ def test_dates_whose_traces_name_different_starts_are_declined(caplog):
     with caplog.at_level(logging.WARNING):
         assert _layers(fig) == []
     assert caplog.text.count("bin start on some traces only") == 1
+
+
+def test_a_stack_over_months_reads_as_its_own_traces_bin_it():
+    # A grid of months is not one width; the stack's bins are matched by
+    # their edges. Read through the bin groups, the layer is the one the
+    # stack's own traces give.
+    from maidr.plotly.grouped_histogram import PlotlyGroupedHistogramPlot
+
+    days = pd.Timestamp("2023-01-01") + pd.to_timedelta(
+        [0, 40, 75, 130, 200, 260, 300, 390, 420, 500, 610, 690], unit="D"
+    )
+    fig = go.Figure(
+        [go.Histogram(x=days[:6], name="a"), go.Histogram(x=days[6:], name="b")]
+    ).update_layout(barmode="stack")
+    (layer,) = _layers(fig)
+
+    traces = fig.to_dict()["data"]
+    alone = PlotlyGroupedHistogramPlot(traces, {}, PlotType.STACKED).render()
+    assert layer["type"] == PlotType.STACKED
+    assert layer["data"] == alone["data"]
+    assert len(layer["data"][0]) > 1

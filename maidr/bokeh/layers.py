@@ -1870,8 +1870,10 @@ class PlotReader:
             raise UnreadableSpec(f"column {value_field!r} is not in the data source")
         xs, ys = resolve(glyph, "x", data), resolve(glyph, "y", data)
         rows = visible_indices(renderer, source_length(data))
-        x_factors = _factors(self._plot.x_range, [xs[i] for i in rows])
-        y_factors = _factors(self._plot.y_range, [ys[i] for i in rows])
+        x_range = _x_range_of(self._plot, renderer)
+        y_range = _y_range_of(self._plot, renderer)
+        x_factors = _drawn_cells(x_range, [xs[i] for i in rows])
+        y_factors = _drawn_cells(y_range, [ys[i] for i in rows])
         if not x_factors or not y_factors:
             return None
         x_at = {_factor_key(f): c for c, f in enumerate(x_factors)}
@@ -2450,6 +2452,38 @@ def _factors(factor_range: Any, seen: list) -> list:
         # Mixed kinds have no drawn order to recover; keep the source's.
         pass
     return ordered
+
+
+def _drawn_cells(axis_range: Any, seen: list) -> list:
+    """
+    A ``rect`` heatmap's rows or columns from the bottom up or the left over.
+
+    :func:`_factors` gives ascending coordinate on a numeric axis, which is
+    the drawn order only on an upright range. A flipped one draws the lowest
+    value at the top or the right: measured, ``rect`` cells at ``y`` 10, 20
+    and 30 under ``figure(y_range=Range1d(35, 5))`` were emitted with 30 as
+    the top row, where 10 is drawn there, so ArrowUp moved down the plot --
+    the defect #985 fixed for ``image``. A ``FactorRange`` cannot be flipped:
+    its factor order is the drawn order already.
+
+    Parameters
+    ----------
+    axis_range : bokeh.models.Range
+        The range the renderer is drawn against along this axis.
+    seen : list
+        The coordinates the cells are drawn at, one per drawn row.
+
+    Returns
+    -------
+    list
+        Each distinct coordinate once, from the bottom or the left.
+    """
+    from bokeh.models import FactorRange
+
+    cells = _factors(axis_range, seen)
+    if not isinstance(axis_range, FactorRange) and _range_flipped(axis_range):
+        cells.reverse()
+    return cells
 
 
 def _in_drawn_order(items: list, category_range: Any) -> list:

@@ -66,9 +66,10 @@ def _twin_title(ax: Axes) -> str:
 #: ``super().__init__(ax, PlotType.X)`` without forwarding their keyword
 #: arguments, so a key read here would arrive for some layer types and be
 #: swallowed by the rest -- a promise kept by accident of how each
-#: constructor happens to be written. ``HistPlot``, ``SmoothPlot``,
-#: ``BoxPlot``, ``ScatterPlot`` and ``ErrorBarPlot`` opt in today, each in one
-#: visible line -- :func:`group_name_of`.
+#: constructor happens to be written. A class opts in with one visible line
+#: that calls :func:`group_name_of`, and its subclasses inherit it; the
+#: callers of that function are the list of classes that honor this key, so
+#: the list is not repeated here.
 #:
 #: ``ScatterPlot`` reads it **second**, after its own ``HUE_GROUP``: that key
 #: carries which *points* belong to the group, because the scatter patch

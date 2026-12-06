@@ -288,25 +288,31 @@ def _window(edges: np.ndarray, spec: dict, own: dict, sample: np.ndarray) -> np.
     start = float(edges[0])
     end = float(spec["end"]) if "end" in spec else float(edges[-1])
 
+    # Counted in bins from the group's first edge, so an edge two members
+    # share is the same number in both.
+    first = 0
     if "start" in spec or own.get("start") is not None:
         low = float(own["start"]) if own.get("start") is not None else finite.min()
         if low != start:
             # Plotly's `tickFirst` on a range from `low` one bin wide, then
             # one bin back when that lands above `low`.
-            first = (
-                math.ceil((low - size * _TICK_FIRST_SLACK - start) / size) * size
-                + start
-            )
-            start = first - size if first > low else first
+            first = math.ceil((low - size * _TICK_FIRST_SLACK - start) / size)
+            if start + size * first > low:
+                first -= 1
 
     if "end" in spec or own.get("end") is not None:
-        high = float(own["end"]) if own.get("end") is not None else finite.max()
-        end = high
+        end = float(own["end"]) if own.get("end") is not None else finite.max()
 
-    count = math.ceil((end - start) / size - _BIN_COUNT_TOLERANCE)
+    count = math.ceil((end - (start + size * first)) / size - _BIN_COUNT_TOLERANCE)
     if count <= 0:
         return np.array([])
-    return start + size * np.arange(count + 1)
+    # The group's own edges where the window runs over them, so a member
+    # with no window of its own is binned on exactly the group's edges.
+    steps = np.arange(first, first + count + 1)
+    inside = (steps >= 0) & (steps < edges.size)
+    return np.where(
+        inside, edges[np.clip(steps, 0, edges.size - 1)], start + size * steps
+    )
 
 
 def _bins(trace: dict, direction: str) -> dict:
@@ -356,7 +362,7 @@ def _sample(trace: dict, direction: str, layout: dict) -> np.ndarray | None:
             # Either a date not read or no pair with both coordinates; only
             # the first leaves plotly binning a value that is not pooled here.
             return _unread_or_empty(trace, both)
-        return _inside(sampled, direction)
+        return _grid_values(sampled, direction)
 
     values, _ = paired_arrays(trace, direction)
     if values is None:
@@ -370,10 +376,12 @@ def _sample(trace: dict, direction: str, layout: dict) -> np.ndarray | None:
     return read
 
 
-def _inside(sampled: tuple, direction: str) -> np.ndarray:
-    """One axis of a 2-D sample, the pairs missing a coordinate left out."""
-    x, y, _, inside = sampled
-    return (x if direction == "x" else y)[inside]
+def _grid_values(sampled: tuple, direction: str) -> np.ndarray:
+    """The values one axis of a 2-D trace is binned from, as its reader bins
+    them alone: every value with a partner in the other array, blanks
+    included."""
+    grid_x, grid_y = sampled[4], sampled[5]
+    return grid_x if direction == "x" else grid_y
 
 
 def _unread_or_empty(trace: dict, dates: tuple[bool, bool]) -> np.ndarray | None:

@@ -14,6 +14,7 @@ rather than how the caller happened to spell it; see
 
 from __future__ import annotations
 
+import functools
 import uuid
 from typing import TYPE_CHECKING, Any, Callable, Collection
 
@@ -41,7 +42,9 @@ from maidr.patch.common import (
     resolve_orientation,
     wrap_seaborn,
 )
+from maidr.patch.violin_body_names import body_names
 from maidr.patch.violin_observations import register_inner_observations
+from maidr.patch.violin_observations import _restates
 from maidr.util.mixin.extractor_mixin import LevelExtractorMixin
 
 if TYPE_CHECKING:
@@ -212,11 +215,20 @@ def _panel_groups(
         # apart -- which is the defect this file is about, reintroduced one
         # spelling along. An unnamed variable is not the same variable as
         # another unnamed one, so `None` on either side answers False.
+        #
+        # The names alone miss the case where seaborn fills both roles itself.
+        # Wide-form data (`sns.violinplot(data=df_wide)`) leaves every entry
+        # of `variables` None and puts the column names in both the category
+        # and the hue column, so the groups were announced "y_y" and "z_z"
+        # for the columns "y" and "z". `_restates` compares the two columns
+        # row by row, as the point layers of `inner="point"`/`"stick"` already
+        # do, which also covers a hue column that copies the category under
+        # another name. Two unnamed variables with different values still
+        # differ row by row, so the case above keeps its joined names.
         hue_variable = variables.get("hue")
         hue_is_category = (
-            hue_variable is not None
-            and hue_variable == variables.get(category_column)
-        )
+            hue_variable is not None and hue_variable == variables.get(category_column)
+        ) or _restates(panel["hue"], panel[category_column])
         # Hoisted rather than evaluated inside the comprehension, where it
         # would be recomputed -- `pd.unique` and all -- once per category.
         hue_levels = _levels(levels.get("hue"), panel["hue"])
@@ -359,6 +371,9 @@ def sns_categorical_violins(
                 for collection in panel_ax.collections
                 if collection not in before_polys.get(id(panel_ax), set())
             ],
+            # Each body named after the group it was drawn for, rather than
+            # after the category axis; see `violin_body_names`.
+            names=functools.partial(body_names, panel_ax, panel, instance),
         )
 
         # The observations `inner="point"` and `inner="stick"` draw inside
@@ -450,7 +465,10 @@ def mpl_violinplot(wrapped: Callable, instance: Axes, args: tuple, kwargs: dict)
 # Layer registration helpers
 # ======================================================================
 def _register_kde_layer(
-    plot_ax: Axes, orientation: str, drawn: Collection[Any]
+    plot_ax: Axes,
+    orientation: str,
+    drawn: Collection[Any],
+    names: Callable[[list[Any]], list[str] | None] | None = None,
 ) -> None:
     """
     Register the density curves *this call* drew as a VIOLIN_KDE layer.
@@ -482,6 +500,10 @@ def _register_kde_layer(
         ``"vert"`` or ``"horz"``.
     drawn : Collection
         The collections this call added, by identity.
+    names : Callable, optional
+        Given the bodies the layer reads, in order, returns one name per
+        body, or ``None`` to leave the layer naming them from the category
+        axis. Only the seaborn path passes one.
     """
     own = {id(collection) for collection in drawn}
     kde_polys = [
@@ -494,11 +516,13 @@ def _register_kde_layer(
 
     kde_lines: list[Line2D] = []
     poly_gids: list[str] = []
+    read: list[Any] = []
 
     for poly in kde_polys:
         paths = poly.get_paths()
         if not paths:
             continue
+        read.append(poly)
         boundary = np.asarray(paths[0].vertices)
         line = Line2D(boundary[:, 0], boundary[:, 1])
         line.axes = plot_ax
@@ -524,6 +548,7 @@ def _register_kde_layer(
         poly_gids=poly_gids,
         x_levels=x_levels,
         orientation=orientation,
+        group_names=names(read) if names is not None else None,
     )
 
 

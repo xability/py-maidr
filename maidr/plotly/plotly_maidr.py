@@ -810,6 +810,9 @@ class PlotlyMaidr:
                     histogram_traces,
                     layout,
                     _combined_type(),
+                    layer_positions=[
+                        layer_position(group_traces, t) for t in histogram_traces
+                    ],
                     bin_groups=bin_groups,
                     **axis_kwargs,
                 )
