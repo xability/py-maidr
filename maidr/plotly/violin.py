@@ -56,7 +56,9 @@ _logger = logging.getLogger(__name__)
 #: same number of points as the density plotly bound to the path, at the
 #: same values. Otherwise -- a ``bandwidth`` or ``span`` this reader does not
 #: follow, or a selector naming another violin -- the curve is left without
-#: places, so it is read and not outlined, and the page warns once.
+#: places, so it is read and not outlined, and the page warns once. So is a
+#: curve one of whose points the axes place at no finite pixel: a curve
+#: marked at some of its points and not at others is not marked at all.
 PLACE_VIOLINS_JS = r"""
     function maidrPlaceViolins(svg, schema, gd) {
         var plots = gd && gd._fullLayout && gd._fullLayout._plots;
@@ -110,12 +112,16 @@ PLACE_VIOLINS_JS = r"""
         var centre = along.c2l(drawn.pos + t.bPos, true);
         var sign = trace.side === 'negative' ? -1 : 1;
         var upright = t.posLetter === 'x';
+        var places = [];
         for (var k = 0; k < curve.length; k++) {
             var position = along.l2p(centre + sign * density[k].v / scale);
             var value = across.l2p(across.c2l(density[k].t, true));
-            if (!isFinite(position) || !isFinite(value)) continue;
-            curve[k].svg_x = upright ? position : value;
-            curve[k].svg_y = upright ? value : position;
+            if (!isFinite(position) || !isFinite(value)) return false;
+            places.push(upright ? [position, value] : [value, position]);
+        }
+        for (var p = 0; p < curve.length; p++) {
+            curve[p].svg_x = places[p][0];
+            curve[p].svg_y = places[p][1];
         }
         return true;
     }

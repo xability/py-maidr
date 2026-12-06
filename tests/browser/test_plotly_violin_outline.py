@@ -243,3 +243,72 @@ def test_a_curve_plotly_did_not_draw_is_not_marked(browser, tmp_path):
         assert not errors, errors
     finally:
         context.close()
+
+
+#: The placing step run on a stand-in for a drawn violin: one path with the
+#: density plotly binds to it, in a group bound to its trace, and axes whose
+#: value axis places the value given at no finite pixel. Answers what each
+#: point was given and what the page warned.
+_PLACE_ON_STAND_IN = """([script, unplaced]) => {
+  eval(script + "; window.maidrPlaceViolins = maidrPlaceViolins;");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const group = document.createElementNS(ns, "g");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("class", "violin");
+  group.appendChild(path);
+  svg.appendChild(group);
+  document.body.appendChild(svg);
+  const values = [1, 2, 3, 4];
+  path.__data__ = {
+    pos: 0, posDensityScale: 2,
+    density: values.map((t) => ({t, v: 0.1})),
+  };
+  group.__data__ = [{
+    trace: {xaxis: "x", yaxis: "y", side: "both"},
+    t: {posLetter: "x", valLetter: "y", bPos: 0, bdPos: 1},
+  }];
+  const linear = {c2l: (v) => v, l2p: (v) => 100 * v};
+  const value = {
+    c2l: (v) => v,
+    l2p: (v) => (v === unplaced ? NaN : 100 * v),
+  };
+  const gd = {_fullLayout: {_plots: {xy: {xaxis: linear, yaxis: value}}}};
+  const curve = values.map((y) => ({x: "a", y, density: 0.1}));
+  const schema = {subplots: [[{layers: [{
+    type: "violin_kde", selectors: ["g > path.violin"], data: [curve],
+  }]}]]};
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (text) => warned.push(text);
+  try {
+    window.maidrPlaceViolins(svg, schema, gd);
+  } finally {
+    console.warn = warn;
+  }
+  return {placed: curve.map((point) => "svg_x" in point), warned};
+}"""
+
+
+@pytest.mark.parametrize("unplaced", [None, 3], ids=["all placed", "one unplaced"])
+def test_a_curve_with_a_point_the_axes_cannot_place_is_not_marked(browser, unplaced):
+    """A curve marked at some of its points and not at others is not marked.
+
+    The points of one curve are placed together or not at all: where an axis
+    gives one of them no finite pixel, none of the curve is placed, and the
+    page warns once, as for a curve plotly did not draw.
+    """
+    from maidr.plotly.violin import PLACE_VIOLINS_JS
+
+    page = browser.new_page()
+    try:
+        result = page.evaluate(_PLACE_ON_STAND_IN, [PLACE_VIOLINS_JS, unplaced])
+    finally:
+        page.close()
+
+    if unplaced is None:
+        assert result == {"placed": [True] * 4, "warned": []}
+    else:
+        assert result["placed"] == [False] * 4
+        assert len(result["warned"]) == 1
+        assert "does not match the one plotly drew" in result["warned"][0]
