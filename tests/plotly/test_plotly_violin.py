@@ -99,18 +99,25 @@ def test_the_box_draws_to_the_data_rather_than_a_fence() -> None:
     assert row["upperOutliers"] == []
 
 
-def test_the_curve_is_one_side_of_the_outline() -> None:
-    """One point per position plotly evaluated, not a there-and-back walk.
+def test_the_curve_holds_each_position_once_per_edge_drawn() -> None:
+    """Two points per position on a two-sided violin, one on a half violin.
 
-    The density *is* the half-width, so the mirror image carries no further
-    information; walking it would announce every value twice. This is the
-    shape the browser-side plotly adapter emits.
+    The page marks each point on the edge it stands for, so a violin drawn
+    on both sides is marked on both. The two points of a position carry the
+    same value and density, which maidr.js reads as one level: the reader
+    still hears each value once, as
+    ``tests/browser/test_plotly_violin_outline.py`` walks it.
     """
-    layer = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_KDE)
-    (curve,) = layer["data"]
+    both = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_KDE)
+    half = _of_type(
+        go.Figure([go.Violin(y=LOWER, name="A", side="positive")]),
+        PlotType.VIOLIN_KDE,
+    )
+    (curve,) = both["data"]
+    (one_side,) = half["data"]
 
-    positions = [point["y"] for point in curve]
-
+    assert curve[0::2] == curve[1::2] == one_side
+    positions = [point["y"] for point in one_side]
     assert positions == sorted(positions), "a single ascending sweep"
     assert len(set(positions)) == len(positions), "no position visited twice"
     assert all(point["density"] >= 0 for point in curve)
@@ -443,7 +450,7 @@ def test_a_category_whose_values_are_all_equal_is_still_announced() -> None:
     box = _of_type(figure, PlotType.VIOLIN_BOX)
 
     assert [curve[0]["x"] for curve in kde["data"]] == ["p", "q"]
-    assert kde["data"][0] == [{"x": "p", "y": 7.0, "density": 1.0}]
+    assert kde["data"][0] == [{"x": "p", "y": 7.0, "density": 1.0}] * 2
     assert kde["selectors"] == [
         ".subplot.xy .violinlayer > g:nth-child(1) > :nth-child(1 of path.violin)",
         ".subplot.xy .violinlayer > g:nth-child(1) > :nth-child(2 of path.violin)",

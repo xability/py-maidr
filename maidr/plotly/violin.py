@@ -49,21 +49,28 @@ _logger = logging.getLogger(__name__)
 #: that point (``traces/violin/plot.js``, read and measured against
 #: plotly.js 3.5.0, the copy plotly 6.7.0 ships): the value mapped onto the
 #: value axis, and the violin's centre moved by the density over the
-#: violin's scale along the other. The side is the one plotly draws first:
-#: the right of an upright violin, the top of one on its side, or the one
-#: side a half violin has.
+#: violin's scale along the other. A violin drawn on both sides holds each
+#: position twice, placed on its right (upper) edge and then its left
+#: (lower) one; a half violin holds it once, on its one side.
 #:
-#: A curve is placed only where it is the one plotly drew for that path: the
-#: same number of points as the density plotly bound to the path, at the
-#: same values. Otherwise -- a ``bandwidth`` or ``span`` this reader does not
-#: follow, or a selector naming another violin -- the curve is left without
-#: places, so it is read and not outlined, and the page warns once. So is a
-#: curve one of whose points the axes place at no finite pixel: a curve
-#: marked at some of its points and not at others is not marked at all.
+#: A curve is placed only where it is the one plotly drew for that path: as
+#: many points as the density plotly bound to the path, edge for edge, at
+#: the same values. Otherwise -- a selector naming another violin, a curve
+#: computed other than plotly's -- the curve is left without places, so it
+#: is read and not outlined, and the page warns once. So is a curve one of
+#: whose points the axes place at no finite pixel: a curve marked at some of
+#: its points and not at others is not marked at all.
+#:
+#: When plotly draws the chart again (``plotly_afterplot``: a responsive
+#: figure resized, measured with markers left 170 pixels off the outline),
+#: the markers maidr.js made are moved to the points' new places, each found
+#: by the place it was put at. A curve that cannot be placed again loses its
+#: markers, and the page warns once.
 PLACE_VIOLINS_JS = r"""
     function maidrPlaceViolins(svg, schema, gd) {
         var plots = gd && gd._fullLayout && gd._fullLayout._plots;
         if (!plots) return;
+        var placed = [];
         var doubtful = false;
         var rows = schema.subplots || [];
         for (var r = 0; r < rows.length; r++) {
@@ -77,7 +84,13 @@ PLACE_VIOLINS_JS = r"""
                         var curve = layer.data[v];
                         var path = svg.querySelector(layer.selectors[v]);
                         if (!curve || !path) continue;
-                        if (!maidrPlaceViolin(path, curve, plots)) doubtful = true;
+                        var places = maidrViolinPlaces(path, curve, plots);
+                        if (!places) {
+                            doubtful = true;
+                            continue;
+                        }
+                        maidrWritePlaces(curve, places);
+                        placed.push({selector: layer.selectors[v], curve: curve});
                     }
                 }
             }
@@ -86,45 +99,128 @@ PLACE_VIOLINS_JS = r"""
             console.warn('maidr: a violin\'s density curve does not match the '
                 + 'one plotly drew; it is read but not outlined.');
         }
+        // One listener for the chart, however often this runs; it moves
+        // the curves placed last.
+        gd.__maidrViolins = placed;
+        if (placed.length && gd.on && !gd.__maidrViolinsWatched) {
+            gd.__maidrViolinsWatched = true;
+            gd.on('plotly_afterplot', function() {
+                maidrReplaceViolins(svg, gd, gd.__maidrViolins);
+            });
+        }
     }
 
-    // Writes svg_x and svg_y on the points of one curve, or on none, and
-    // says whether the curve is the one plotly drew for the path.
-    function maidrPlaceViolin(path, curve, plots) {
+    function maidrWritePlaces(curve, places) {
+        for (var p = 0; p < curve.length; p++) {
+            curve[p].svg_x = places[p][0];
+            curve[p].svg_y = places[p][1];
+        }
+    }
+
+    // After plotly draws again -- a responsive figure's resize -- the
+    // markers maidr.js made at each point are moved to where the point now
+    // is. A marker is found by the place it was put at, and every marker is
+    // found before any is moved: a point's new place can be another point's
+    // old one, and a marker moved there first would be found again. Points
+    // that shared a place (a tip's two edges) move their markers together,
+    // where they share the new place too. A curve that can no longer be
+    // placed loses its markers, and the page warns once; so do markers at a
+    // place shared by points that no longer share one.
+    var maidrRedrawWarned = false;
+    function maidrReplaceViolins(svg, gd, placed) {
+        var plots = gd._fullLayout && gd._fullLayout._plots;
+        // The svg's, not only the path's group: the marker shown for the
+        // point being read is a copy maidr.js puts elsewhere.
+        var markers = Array.prototype.slice.call(
+            svg.querySelectorAll('circle[data-maidr-owned]'));
+        var at = {};
+        for (var m = 0; m < markers.length; m++) {
+            var key = Number(markers[m].getAttribute('cx')) + ','
+                + Number(markers[m].getAttribute('cy'));
+            (at[key] = at[key] || []).push(markers[m]);
+        }
+        var moves = [];
+        var dropped = [];
+        var doubtful = false;
+        for (var i = 0; i < placed.length; i++) {
+            var curve = placed[i].curve;
+            var path = svg.querySelector(placed[i].selector);
+            var places = path && plots
+                ? maidrViolinPlaces(path, curve, plots) : null;
+            var to = {};
+            for (var p = 0; p < curve.length; p++) {
+                var from = curve[p].svg_x + ',' + curve[p].svg_y;
+                var next = places ? places[p][0] + ',' + places[p][1] : null;
+                to[from] = from in to && to[from] !== next ? undefined : next;
+            }
+            for (var from in to) {
+                var found = at[from] || [];
+                if (to[from]) {
+                    moves.push([found, to[from].split(',')]);
+                } else {
+                    dropped = dropped.concat(found);
+                    doubtful = true;
+                }
+            }
+            if (places) maidrWritePlaces(curve, places);
+        }
+        for (var k = 0; k < moves.length; k++) {
+            for (var n = 0; n < moves[k][0].length; n++) {
+                moves[k][0][n].setAttribute('cx', moves[k][1][0]);
+                moves[k][0][n].setAttribute('cy', moves[k][1][1]);
+            }
+        }
+        for (var d = 0; d < dropped.length; d++) {
+            if (dropped[d].parentNode) dropped[d].parentNode.removeChild(dropped[d]);
+        }
+        if (doubtful && !maidrRedrawWarned) {
+            maidrRedrawWarned = true;
+            console.warn('maidr: a violin was drawn again in a way maidr '
+                + 'cannot place; its density curve is read but not outlined.');
+        }
+    }
+
+    // Where each point of one curve is drawn, or null when the curve is not
+    // the one plotly drew for the path. A two-sided violin's curve holds
+    // each position twice, its right (upper) edge first; a half violin's
+    // once.
+    function maidrViolinPlaces(path, curve, plots) {
         var drawn = path.__data__;
         var traces = path.parentNode && path.parentNode.__data__;
         var first = traces && traces[0];
         var trace = first && first.trace;
         var t = first && first.t;
-        if (!drawn || !drawn.density || !trace || !t) return false;
+        if (!drawn || !drawn.density || !trace || !t) return null;
         var density = drawn.density;
-        if (density.length !== curve.length || !curve.length) return false;
+        var edges = trace.side === 'negative' ? [-1]
+            : trace.side === 'positive' ? [1] : [1, -1];
+        if (!density.length || density.length * edges.length !== curve.length) {
+            return null;
+        }
         var span = Math.abs(density[density.length - 1].t - density[0].t);
         for (var i = 0; i < curve.length; i++) {
-            if (!(Math.abs(Number(curve[i].y) - density[i].t) <= 1e-6 * span)) {
-                return false;
+            var at = density[Math.floor(i / edges.length)].t;
+            if (!(Math.abs(Number(curve[i].y) - at) <= 1e-6 * span)) {
+                return null;
             }
         }
         var axes = plots[trace.xaxis + trace.yaxis];
         var along = axes && axes[t.posLetter + 'axis'];
         var across = axes && axes[t.valLetter + 'axis'];
         var scale = drawn.posDensityScale / t.bdPos;
-        if (!along || !across || !(scale > 0)) return false;
+        if (!along || !across || !(scale > 0)) return null;
         var centre = along.c2l(drawn.pos + t.bPos, true);
-        var sign = trace.side === 'negative' ? -1 : 1;
         var upright = t.posLetter === 'x';
         var places = [];
         for (var k = 0; k < curve.length; k++) {
-            var position = along.l2p(centre + sign * density[k].v / scale);
-            var value = across.l2p(across.c2l(density[k].t, true));
-            if (!isFinite(position) || !isFinite(value)) return false;
+            var point = density[Math.floor(k / edges.length)];
+            var sign = edges[k % edges.length];
+            var position = along.l2p(centre + sign * point.v / scale);
+            var value = across.l2p(across.c2l(point.t, true));
+            if (!isFinite(position) || !isFinite(value)) return null;
             places.push(upright ? [position, value] : [value, position]);
         }
-        for (var p = 0; p < curve.length; p++) {
-            curve[p].svg_x = places[p][0];
-            curve[p].svg_y = places[p][1];
-        }
-        return true;
+        return places;
     }
 """
 
@@ -178,6 +274,7 @@ class Violin(NamedTuple):
     box_selector: str
     mean_selector: str | None
     has_box: bool
+    edges: int = 2
 
 
 def _grouped(labels: list, values: list) -> list[tuple[str, np.ndarray]]:
@@ -392,6 +489,7 @@ def collect_violins(
                         else None
                     ),
                     has_box=has_box,
+                    edges=1 if trace.get("side") in ("positive", "negative") else 2,
                 )
             )
 
@@ -579,10 +677,13 @@ class PlotlyViolinKdePlot(_PlotlyViolinLayer):
         """
         Return one curve per violin, as ``ViolinKdePoint[][]``.
 
-        One point per position plotly evaluated, and one side of the outline
-        rather than both: the density is the half-width, so walking the mirror
-        image would announce every value twice. This is the shape the
-        browser-side plotly adapter emits.
+        One point per position plotly evaluated on each edge plotly draws:
+        two for a violin drawn on both sides, the right (or upper) edge first,
+        and one for a half violin. Both points of a position carry the same
+        value and density, which maidr.js reads as one level (``levelsOf`` in
+        its ``ViolinKdeTrace``): the reader hears each value once and the
+        page marks it on both edges. With one point per position, a
+        two-sided violin was marked on its right edge alone.
 
         ``svg_x`` / ``svg_y`` are omitted. They are pixel coordinates, and
         plotly lays the chart out in the browser, so Python has no honest
@@ -601,6 +702,7 @@ class PlotlyViolinKdePlot(_PlotlyViolinLayer):
                         "density": float(density),
                     }
                     for position, density in zip(stats.positions, stats.density)
+                    for _ in range(violin.edges)
                 ]
             )
         return curves
