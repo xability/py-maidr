@@ -91,6 +91,8 @@ PATCHED = [
     ("residplot", seaborn.regression),
     ("boxplot", seaborn.categorical),
     ("violinplot", seaborn.categorical),
+    ("rugplot", seaborn.distributions),
+    ("boxenplot", seaborn.categorical),
 ]
 
 
