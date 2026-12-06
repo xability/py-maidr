@@ -20,11 +20,11 @@ call drew it. The cases below pin what each call registers, and the hue chart
 that draws its several curves in *one* call is kept as the guard that the
 snapshot only excludes what came before.
 
-One caveat, deliberately not asserted here. A line drawn before the kdeplot
-is no longer re-announced as a curve, but it is still not rendered:
-``Maidr._superseded_line_layers`` drops every ``LINE`` on an axes holding a
-``SMOOTH`` (#378), and that is a per-axes rule in the core, not this patch's
-to change.
+A line drawn before the kdeplot is not re-announced as a curve, and it is
+emitted as a ``line`` layer of its own: ``Maidr._superseded_line_layers``
+drops a ``LINE`` only when every series it reads is a line a ``SMOOTH`` on
+the axes reads. That rule is in the core and is pinned in
+``tests/core/plot/test_line_beside_fit.py``.
 """
 
 from __future__ import annotations

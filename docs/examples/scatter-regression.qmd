@@ -17,8 +17,9 @@ and then checked against the scatter.
 `sns.residplot(..., lowess=True)` reads the same way: the residuals are the
 points and the lowess curve is the smooth layer.
 A line drawn on the same axes as a fitted curve, with `ax.plot()` or
-`sns.lineplot()`, is not read: the smooth layer replaces the line layers of
-its axes. Draw such a line on its own axes to have it read.
+`sns.lineplot()`, is read as a line layer beside the smooth layer. A line
+whose label names it a fit, such as `ax.plot(x, y, label="linear fit")`, is
+read once, as a smooth layer.
 
 `SCATTER` and `SMOOTH` are in the **stable** set: see
 [Plot Type Stability](../stability.qmd). The volcano and Manhattan plots at
