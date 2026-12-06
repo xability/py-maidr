@@ -7,14 +7,17 @@ and converting them to MAIDR-compatible format configurations.
 
 from __future__ import annotations
 
+import datetime
 import functools
 import json
 import math
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Union
+from zoneinfo import ZoneInfo
 
+import matplotlib
 import matplotlib.dates as mdates
 import numpy as np
 from matplotlib.axes import Axes
@@ -209,7 +212,7 @@ class JSBodyConverter:
     DATE_FALLBACK: str = "return d.toLocaleDateString(undefined,{timeZone:'UTC'})"
 
     @staticmethod
-    def _date_prologue() -> str:
+    def _date_prologue(zone: Union[datetime.tzinfo, str, None] = None) -> str:
         """
         JavaScript that turns the announced value into a ``Date`` named ``d``.
 
@@ -224,16 +227,85 @@ class JSBodyConverter:
         A value that is not a number -- a category name on an axis that also
         carries a date format -- is announced as itself, as upstream's
         ``asFiniteNumber`` does for its own formatters.
+
+        Parameters
+        ----------
+        zone : datetime.tzinfo or str, optional
+            The time zone the axis's ticks are drawn in. Outside UTC, ``d`` is
+            moved to the clock time in that zone, so the UTC getters the
+            bodies read it with name the day and hour the ticks are drawn at.
+            See :meth:`_zone_shift`.
+
+        Returns
+        -------
+        str
+            JavaScript that leaves the ``Date`` in ``d``.
         """
         epoch = np.datetime64(mdates.get_epoch()) - np.datetime64("1970-01-01T00:00:00")
         offset_ms = int(epoch / np.timedelta64(1, "ms"))
         return (
             "var n=Number(value);if(!isFinite(n))return String(value);"
             f"var d=new Date(Math.round({offset_ms}+n*86400000));"
+            + JSBodyConverter._zone_shift(zone)
         )
 
     @staticmethod
-    def date_format_to_js(fmt: Optional[str] = None) -> str:
+    def _zone_shift(zone: Union[datetime.tzinfo, str, None]) -> str:
+        """
+        JavaScript that moves ``d`` to the clock time of a time zone.
+
+        matplotlib keeps a date as a count of days in UTC and writes its tick
+        labels in the zone of the axis: the data's own ``tzinfo`` for a
+        tz-aware index, the ``tz`` given to a date formatter, or
+        ``rcParams['timezone']``. Read in UTC, the points of a
+        ``tz_localize('Asia/Seoul')`` daily index fell on the evening before
+        the day under their ticks.
+
+        A zone with a name is read through ``Intl.DateTimeFormat``, which
+        knows its daylight saving time; a fixed offset is added as it is.
+        The result is a ``Date`` whose UTC fields are that clock time, so
+        the bodies' UTC getters, which never read the reader's own zone,
+        read it unchanged. A name ``Intl`` rejects leaves the date in UTC.
+
+        Parameters
+        ----------
+        zone : datetime.tzinfo or str, optional
+            The zone, as an IANA name or a ``tzinfo``.
+
+        Returns
+        -------
+        str
+            The JavaScript, or ``""`` in UTC and for a zone that is neither
+            named nor at a fixed offset, which stays read in UTC.
+        """
+        name = _zone_name(zone)
+        if name in ("UTC", "Etc/UTC"):
+            return ""
+        if name is not None:
+            # hourCycle h23 writes midnight as 0; hour12:false writes 24. The
+            # zone database has a few names Intl rejects ("Factory",
+            # "posixrules"); for those the date stays in UTC rather than the
+            # body throwing.
+            return (
+                "try{var p={};new Intl.DateTimeFormat('en-US',{timeZone:"
+                f"{json.dumps(name)},hourCycle:'h23',year:'numeric',"
+                "month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',"
+                "second:'numeric'}).formatToParts(d).forEach(function(t)"
+                "{p[t.type]=Number(t.value);});"
+                "var w=new Date(0);w.setUTCFullYear(p.year,p.month-1,p.day);"
+                "w.setUTCHours(p.hour,p.minute,p.second,d.getUTCMilliseconds());"
+                "d=w;}catch(e){}"
+            )
+        offset = _fixed_offset(zone)
+        if not offset:
+            return ""
+        return f"d=new Date(d.getTime()+{round(offset.total_seconds() * 1000)});"
+
+    @staticmethod
+    def date_format_to_js(
+        fmt: Optional[str] = None,
+        zone: Union[datetime.tzinfo, str, None] = None,
+    ) -> str:
         """
         Convert Python strftime format to JavaScript function body.
 
@@ -243,6 +315,9 @@ class JSBodyConverter:
             Python strftime format string (e.g., '%b %d', '%Y-%m-%d'). None,
             or a pattern the converter does not know, falls back to the
             locale's date rendering.
+        zone : datetime.tzinfo or str, optional
+            The time zone the axis's ticks are drawn in; None reads the dates
+            in UTC.
 
         Returns
         -------
@@ -253,7 +328,7 @@ class JSBodyConverter:
         body = JSBodyConverter.STRFTIME_PATTERNS.get(
             fmt or "", JSBodyConverter.DATE_FALLBACK
         )
-        return JSBodyConverter._date_prologue() + body
+        return JSBodyConverter._date_prologue(zone) + body
 
     @staticmethod
     def currency_format_to_js(symbol: str, decimals: int = 2) -> str:
@@ -538,9 +613,13 @@ class FormatConfigBuilder:
         # matplotlib's own date formatters, which a date axis gets unless the
         # caller sets one, are read as the DateFormatter of the resolution
         # the axis is ticked at.
+        # They keep the zone they were given as ``_tz`` and leave None to
+        # ``rcParams['timezone']`` when they draw.
         if isinstance(formatter, (AutoDateFormatter, ConciseDateFormatter)):
+            zone = getattr(formatter, "_tz", None)
             return FormatConfigBuilder._parse_date_formatter(
-                DateFormatter(FormatConfigBuilder._tick_date_pattern(formatter))
+                DateFormatter(FormatConfigBuilder._tick_date_pattern(formatter)),
+                zone if zone is not None else matplotlib.rcParams["timezone"],
             )
 
         # Check for PercentFormatter
@@ -657,14 +736,38 @@ class FormatConfigBuilder:
         return np.diff(plotted[np.isfinite(plotted)])
 
     @staticmethod
-    def _parse_date_formatter(formatter: DateFormatter) -> FormatConfig:
-        """Parse a DateFormatter to FormatConfig with JS function body."""
+    def _parse_date_formatter(
+        formatter: DateFormatter,
+        zone: Union[datetime.tzinfo, str, None] = None,
+    ) -> FormatConfig:
+        """
+        Parse a DateFormatter to FormatConfig with JS function body.
+
+        Parameters
+        ----------
+        formatter : DateFormatter
+            The formatter whose pattern the values are read in.
+        zone : datetime.tzinfo or str, optional
+            The time zone the values are read in. None reads them in the
+            formatter's own ``tz``, which it settled when it was made.
+
+        Returns
+        -------
+        FormatConfig
+            A function body that writes the date as the formatter does.
+        """
         date_format = None
         if hasattr(formatter, "fmt") and formatter.fmt is not None:
             date_format = formatter.fmt
+        if zone is None:
+            zone = getattr(formatter, "tz", None)
 
         # Generate JS function body for date formatting
-        js_body = JSBodyConverter.date_format_to_js(date_format) if date_format else None
+        js_body = (
+            JSBodyConverter.date_format_to_js(date_format, zone)
+            if date_format
+            else None
+        )
 
         # The body reads matplotlib date numbers, which count days.
         if js_body:
@@ -1011,6 +1114,63 @@ class FormatConfigBuilder:
         match = re.search(r"\.(\d+)[fFeE%]", fmt)
         if match:
             return int(match.group(1))
+        return None
+
+
+def _zone_name(zone: Union[datetime.tzinfo, str, None]) -> Optional[str]:
+    """
+    The IANA name of a time zone, where it has one.
+
+    Parameters
+    ----------
+    zone : datetime.tzinfo or str, optional
+        A name, as ``rcParams['timezone']`` holds it, a ``zoneinfo``,
+        ``pytz`` or ``dateutil`` zone, or None.
+
+    Returns
+    -------
+    str or None
+        The name, if the zone database knows it, and None otherwise.
+    """
+    if isinstance(zone, str):
+        name: Optional[str] = zone
+    else:
+        # zoneinfo calls it ``key`` and pytz ``zone``; dateutil keeps only
+        # the file it read the zone from, under the database's directory.
+        name = getattr(zone, "key", None) or getattr(zone, "zone", None)
+        filename = getattr(zone, "_filename", None)
+        if name is None and isinstance(filename, str):
+            name = filename.rsplit("zoneinfo/", 1)[-1]
+    if not isinstance(name, str):
+        return None
+    try:
+        ZoneInfo(name)
+    except (KeyError, ValueError, OSError):  # ZoneInfoNotFoundError is a KeyError
+        return None
+    return name
+
+
+def _fixed_offset(
+    zone: Union[datetime.tzinfo, str, None],
+) -> Optional[datetime.timedelta]:
+    """
+    The offset from UTC of a zone that has one offset all year.
+
+    Parameters
+    ----------
+    zone : datetime.tzinfo or str, optional
+        The zone.
+
+    Returns
+    -------
+    datetime.timedelta or None
+        The offset, or None for a zone whose offset depends on the date.
+    """
+    if not isinstance(zone, datetime.tzinfo):
+        return None
+    try:
+        return zone.utcoffset(None)
+    except (TypeError, ValueError):
         return None
 
 
