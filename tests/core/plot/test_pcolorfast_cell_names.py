@@ -18,6 +18,10 @@ were read the wrong way round too: the order rules of #985 and #989 read
 which end column 0 and row 0 are drawn at from the extent, and the array
 held is the other way round. Both now come from the held edges. The image is
 not outlined -- maidr.js divides an ``<image>`` evenly -- as before.
+
+Where the held edges cannot be read, the cells are named by index, and the
+order comes from the lower and upper ends of the extent rather than from its
+order, since the array is held increasing either way.
 """
 
 from __future__ import annotations
@@ -274,3 +278,99 @@ def test_each_cell_is_drawn_with_its_value_where_it_is_named(draw):
     # Display x grows rightwards and y upwards.
     assert np.all(np.diff(centres[:, :, 0], axis=1) > 0)
     assert np.all(np.diff(centres[:, :, 1], axis=0) < 0)
+
+
+def _drawn_grid(figure, ax, image) -> list:
+    """The values the picture shows, top row first, each row left to right.
+
+    Read from the pixels at the centre of each cell, located from the edges
+    the grid was drawn with, so it says nothing about the order maidr reads.
+    """
+    figure.canvas.draw()
+    pixels = np.asarray(figure.canvas.buffer_rgba())[..., :3] / 255
+    height = pixels.shape[0]
+    values = GRID.ravel()
+    colours = image.cmap(image.norm(values))[:, :3]
+    cells = []
+    for y in (Y[:-1] + Y[1:]) / 2:
+        for x in (X[:-1] + X[1:]) / 2:
+            px, py = ax.transData.transform((x, y))
+            drawn = pixels[int(height - py), int(px)]
+            cells.append((-py, px, values[np.argmin(np.abs(colours - drawn).sum(1))]))
+    cells.sort()
+    columns = len(X) - 1
+    return [
+        [float(value) for _, _, value in cells[start : start + columns]]
+        for start in range(0, len(cells), columns)
+    ]
+
+
+@pytest.mark.parametrize(
+    "draw",
+    [
+        lambda ax: ax.pcolorfast(X, Y, GRID),
+        lambda ax: ax.pcolorfast(X[::-1], Y, GRID),
+        lambda ax: ax.pcolorfast(X, Y[::-1], GRID),
+        lambda ax: ax.pcolorfast(X[::-1], Y[::-1], GRID),
+        lambda ax: (ax.pcolorfast(X, Y, GRID), ax.invert_xaxis(), ax.invert_yaxis()),
+        lambda ax: (
+            ax.pcolorfast(X[::-1], Y[::-1], GRID),
+            ax.invert_xaxis(),
+            ax.invert_yaxis(),
+        ),
+    ],
+    ids=[
+        "upright",
+        "decreasing x",
+        "decreasing y",
+        "decreasing both",
+        "both inverted",
+        "decreasing both, both inverted",
+    ],
+)
+def test_an_image_whose_edges_cannot_be_read_keeps_the_order_drawn(draw):
+    """Without the held edges the order still comes out as drawn.
+
+    The direction used to be read from the extent, which keeps the caller's
+    order while the array is held increasing. Measured before this fix on
+    matplotlib 3.9.4 and 3.11.2: decreasing x, decreasing y, both, and both
+    with the axes inverted came out with the columns, the rows or both the
+    wrong way round. ``PcolorImage.set_data`` sorts the edges increasing and
+    turns the array to match, so row 0 is at the lowest y edge and column 0
+    at the lowest x edge, whichever order the caller gave; the lowest and
+    highest ends of the extent say where those are.
+    """
+    with plt.style.context("default"):
+        figure, ax = plt.subplots()
+        image = draw(ax)
+        image = image[0] if isinstance(image, tuple) else image
+        drawn = _drawn_grid(figure, ax, image)
+    # Drawing needs the edges; reading is what this test is about.
+    del image._Ax
+    del image._Ay
+
+    data = _only(figure)["data"]
+
+    assert data["points"] == drawn
+    # The index names pair each value with its cell of the array.
+    held = np.asarray(image.get_array())
+    assert data["points"] == [
+        [float(held[int(row), int(column)]) for column in data["x"]]
+        for row in data["y"]
+    ]
+
+
+def test_the_held_edges_and_the_extent_give_the_same_order():
+    """With the edges and without, one grid in one order."""
+    figures = []
+    for readable in (True, False):
+        figure, ax = plt.subplots()
+        image = ax.pcolorfast(X[::-1], Y[::-1], GRID)
+        if not readable:
+            del image._Ax
+            del image._Ay
+        figures.append(figure)
+
+    with_edges, without = (_only(figure)["data"] for figure in figures)
+
+    assert with_edges["points"] == without["points"]
