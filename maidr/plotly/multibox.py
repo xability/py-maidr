@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
@@ -16,13 +17,15 @@ from maidr.plotly.box import (
     _precomputed_labels,
     _precomputed_positions,
     _trace_is_horizontal,
+    box_samples,
+    date_axis_format,
     drawn_positions,
     in_drawn_order,
     named_with_trace,
     order_box_rows,
     placed_at,
+    samples_on_dates,
 )
-from maidr.plotly.histogram import as_numeric
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 
 _logger = logging.getLogger(__name__)
@@ -47,6 +50,7 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         traces: list[dict],
         layout: dict,
         layer_positions: list[int] | None = None,
+        axis_traces: list[dict] | None = None,
         **kwargs: str,
     ) -> None:
         super().__init__(traces[0], layout, PlotType.BOX, **kwargs)
@@ -66,6 +70,11 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         self._outlier_counts: list[tuple[int, int]] = []
         self._marks: list[tuple[int, str]] = []
         self._boxes_per_trace: list[int] = []
+        # Whether the samples are dates, and the value axis's format then.
+        self._dates = False
+        self._date_format: dict | None = None
+        # Every drawn trace on the layer's axes, which plotly types them from.
+        self._axis_traces = axis_traces
 
     def _get_selector(self) -> list[dict]:
         """Return one structured selector per box, in the order of the data.
@@ -106,6 +115,14 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         """
         return any(_trace_is_horizontal(trace) for trace in self._traces)
 
+    def _extract_axes_data(self) -> dict:
+        """The axes, the value axis read as dates where the samples are."""
+        axes = super()._extract_axes_data()
+        if self._date_format is not None:
+            value = MaidrKey.X if self._is_horizontal() else MaidrKey.Y
+            axes[value][MaidrKey.FORMAT] = self._date_format
+        return axes
+
     def render(self) -> dict:
         schema = super().render()
         horizontal = self._is_horizontal()
@@ -138,6 +155,7 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         axis_name = self._yaxis_name if self._is_horizontal() else self._xaxis_name
         labels = [label for trace in self._traces for label in placed_at(trace)]
         drawn = drawn_positions(self, axis_name, labels)
+        self._dates = samples_on_dates(self, self._traces, self._axis_traces)
         several = len(self._traces) > 1
         placed: list[tuple] = []
         self._boxes_per_trace = []
@@ -161,6 +179,8 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
             )
             for d in all_boxes
         ]
+        if self._dates and all_boxes:
+            self._date_format = date_axis_format(all_boxes)
         return all_boxes
 
     def _trace_boxes(
@@ -206,7 +226,11 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         if x is not None and y is not None:
             positions, samples = (y, x) if _trace_is_horizontal(trace) else (x, y)
             boxes = self._extract_grouped(
-                positions, samples, quartilemethod=quartilemethod, drawn=drawn
+                positions,
+                samples,
+                quartilemethod=quartilemethod,
+                drawn=drawn,
+                name=name,
             )
             if several:
                 for stats, position, _ in boxes:
@@ -218,11 +242,13 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         if data is None:
             return []
         values = as_list(data)
-        arr = as_numeric(values)
+        arr = box_samples(values, self._dates, name)
+        if arr is None:
+            return []
         stats = _compute_stats(arr, label=name, quartilemethod=quartilemethod)
         if stats is None:
             return []
-        first = first_samples([None] * len(values), values).get(None)
+        first = first_samples([None] * len(values), list(arr)).get(None)
         return [(stats, name or None, box_key(first, 1))]
 
     def _extract_precomputed(self, trace: dict) -> list[tuple]:
@@ -289,6 +315,7 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         samples: Any,
         quartilemethod: str | None = None,
         drawn: list | None = None,
+        name: str = "",
     ) -> list[tuple]:
         """
         Extract one box's stats per position -- see `PlotlyBoxPlot._extract_grouped`.
@@ -306,6 +333,8 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
             The layer's positions in drawn order, from
             :func:`drawn_positions`, or ``None`` to keep the order they first
             appear in.
+        name : str
+            The trace's name, for the warning when its samples are dropped.
 
         Returns
         -------
@@ -313,7 +342,10 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
             ``(stats, position, key)`` for each position, in drawn order.
         """
         position_list = as_list(positions)
-        sample_list = as_list(samples)
+        read = box_samples(as_list(samples), self._dates, name)
+        if read is None:
+            return []
+        sample_list = list(read)
         first = first_samples(position_list, sample_list)
         groups: dict[Any, list] = {cat: [] for cat in dict.fromkeys(position_list)}
         for position, sample in zip(position_list, sample_list):
@@ -324,7 +356,7 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
 
         results = []
         for cat in categories:
-            arr = as_numeric(groups[cat])
+            arr = np.array(groups[cat], dtype=float)
             stats = _compute_stats(arr, label=str(cat), quartilemethod=quartilemethod)
             if stats is not None:
                 results.append((stats, cat, box_key(first.get(cat), 1)))

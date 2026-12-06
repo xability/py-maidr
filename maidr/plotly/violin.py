@@ -13,12 +13,16 @@ its docstring for the measured agreement.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, NamedTuple
 
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
+from maidr.plotly.box import axis_holds_dates, date_axis_format
+from maidr.plotly.date_bins import instants, placed_unread
+from maidr.plotly.histogram import as_numeric
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 from maidr.plotly.violin_stats import ViolinStats, violin_stats
 
@@ -27,6 +31,9 @@ VIOLIN_TRACE_TYPE = "violin"
 
 #: What plotly calls a horizontal violin: values along x, categories up y.
 _HORIZONTAL = "h"
+
+_logger = logging.getLogger(__name__)
+
 
 def is_violin_trace(trace: dict) -> bool:
     """
@@ -97,14 +104,58 @@ def _grouped(labels: list, values: list) -> list[tuple[str, np.ndarray]]:
     return [(key, np.asarray(buckets[key], dtype=float)) for key in order]
 
 
-def _samples(trace: dict) -> list[tuple[str, np.ndarray]]:
+def violins_on_dates(
+    traces: list[dict],
+    layout: dict,
+    axis_names: tuple,
+    axis_traces: list[dict] | None = None,
+) -> bool:
+    """
+    Whether plotly reads the violins' samples on a date axis.
+
+    Parameters
+    ----------
+    traces : list of dict
+        The subplot's violin traces.
+    layout : dict
+        The figure's layout.
+    axis_names : tuple
+        The layout keys of the subplot's x and y axes.
+    axis_traces : list of dict, optional
+        Every drawn trace on the subplot, in the figure's order, which plotly
+        types an axis from; the violin traces where not given.
+
+    Returns
+    -------
+    bool
+        True when the value axis is a date axis to plotly: declared one, or
+        left to plotly and given dates by the first trace with values on it
+        (see :func:`~maidr.plotly.histogram.is_temporal_sample`).
+    """
+    horizontal = traces[0].get("orientation") == _HORIZONTAL
+    axis = layout.get(axis_names[0] if horizontal else axis_names[1])
+    letter = "x" if horizontal else "y"
+    return axis_holds_dates(axis, letter, axis_traces or traces)
+
+
+def _values(trace: dict) -> list:
+    """The trace's samples as it holds them, from its value axis."""
+    horizontal = trace.get("orientation") == _HORIZONTAL
+    return as_list(trace.get("x" if horizontal else "y"))
+
+
+def _samples(trace: dict, dates: bool = False) -> list[tuple[str, np.ndarray]]:
     """Return this trace's violins as ``(label, values)`` pairs.
 
     A violin trace holds several violins when its categories come from an
-    array on the position axis, and one otherwise.
+    array on the position axis, and one otherwise. A sample is a number, or
+    on a date axis the instant plotly places a date at (see
+    :func:`~maidr.plotly.date_bins.instants`); what plotly reads as neither
+    is ``nan``, which the statistics leave out as plotly does.
     """
     horizontal = trace.get("orientation") == _HORIZONTAL
-    values = as_list(trace.get("x" if horizontal else "y"))
+    raw = _values(trace)
+    values = list(instants(raw) if dates else as_numeric(raw))
     positions = as_list(trace.get("y" if horizontal else "x"))
 
     if positions and len(positions) == len(values):
@@ -117,7 +168,9 @@ def _samples(trace: dict) -> list[tuple[str, np.ndarray]]:
     return [(label, np.asarray(values, dtype=float))]
 
 
-def collect_violins(traces: list[dict], prefix: str) -> list[Violin]:
+def collect_violins(
+    traces: list[dict], prefix: str, dates: bool = False
+) -> list[Violin]:
     """
     Flatten a subplot's violin traces into one entry per drawn violin.
 
@@ -129,14 +182,27 @@ def collect_violins(traces: list[dict], prefix: str) -> list[Violin]:
         shape the reader cannot see and move everyone else's group index.
     prefix : str
         The CSS prefix scoping selectors to this subplot.
+    dates : bool
+        Whether the samples are on a date axis, from
+        :func:`violins_on_dates`.
 
     Returns
     -------
     list of Violin
         One entry per violin that has a curve. A sample plotly draws nothing
-        for is skipped.
+        for is skipped. None at all, with a warning, where a sample holds a
+        date plotly places and this does not read (a two-digit year, a
+        number): every violin's place among the drawn ones would be in doubt.
     """
     violins: list[Violin] = []
+    if dates and any(
+        placed_unread(_values(trace), instants(_values(trace))) for trace in traces
+    ):
+        _logger.warning(
+            "maidr: a violin holds a date maidr cannot place as plotly does; "
+            "the violins on its axes are not read."
+        )
+        return []
 
     # Plotly drops the group of a trace it drew nothing for, so only traces
     # that render advance the `nth-child` index. Counting every trace instead
@@ -144,7 +210,7 @@ def collect_violins(traces: list[dict], prefix: str) -> list[Violin]:
     rendered = 0
 
     for trace in traces:
-        samples = _samples(trace)
+        samples = _samples(trace, dates)
         computed = [(label, violin_stats(values)) for label, values in samples]
         if not any(stats is not None for _, stats in computed):
             continue
@@ -211,6 +277,7 @@ class _PlotlyViolinLayer(PlotlyPlot):
         layout: dict,
         plot_type: PlotType,
         violins: list[Violin],
+        dates: bool = False,
         **kwargs: str,
     ) -> None:
         # The first trace stands for the group when the base class needs a
@@ -219,6 +286,30 @@ class _PlotlyViolinLayer(PlotlyPlot):
         super().__init__(traces[0], layout, plot_type, **kwargs)
         self._violins = violins
         self._horizontal = traces[0].get("orientation") == _HORIZONTAL
+        self._dates = dates
+
+    def _extract_axes_data(self) -> dict:
+        """The axes, the value axis read as dates where the samples are.
+
+        Both halves read their values in the format the statistics of the
+        samples call for, so a position on the curve and a quartile are
+        read alike.
+        """
+        axes = super()._extract_axes_data()
+        if self._dates and self._violins:
+            summaries = [
+                {
+                    MaidrKey.MIN.value: v.stats.minimum,
+                    MaidrKey.Q1.value: v.stats.q1,
+                    MaidrKey.Q2.value: v.stats.median,
+                    MaidrKey.Q3.value: v.stats.q3,
+                    MaidrKey.MAX.value: v.stats.maximum,
+                }
+                for v in self._violins
+            ]
+            value = MaidrKey.X if self._horizontal else MaidrKey.Y
+            axes[value][MaidrKey.FORMAT] = date_axis_format(summaries)
+        return axes
 
     def render(self) -> dict:
         """Add ``orientation`` to the base schema."""
@@ -245,9 +336,14 @@ class PlotlyViolinBoxPlot(_PlotlyViolinLayer):
     """The box summary drawn inside a plotly violin."""
 
     def __init__(
-        self, traces: list[dict], layout: dict, violins: list[Violin], **kwargs: str
+        self,
+        traces: list[dict],
+        layout: dict,
+        violins: list[Violin],
+        dates: bool = False,
+        **kwargs: str,
     ) -> None:
-        super().__init__(traces, layout, PlotType.VIOLIN_BOX, violins, **kwargs)
+        super().__init__(traces, layout, PlotType.VIOLIN_BOX, violins, dates, **kwargs)
 
     def _get_selector(self) -> list[dict]:
         """Return one ``BoxSelector`` per violin, or none when no box is drawn.
@@ -332,9 +428,14 @@ class PlotlyViolinKdePlot(_PlotlyViolinLayer):
     """The density curve a plotly violin is drawn from."""
 
     def __init__(
-        self, traces: list[dict], layout: dict, violins: list[Violin], **kwargs: str
+        self,
+        traces: list[dict],
+        layout: dict,
+        violins: list[Violin],
+        dates: bool = False,
+        **kwargs: str,
     ) -> None:
-        super().__init__(traces, layout, PlotType.VIOLIN_KDE, violins, **kwargs)
+        super().__init__(traces, layout, PlotType.VIOLIN_KDE, violins, dates, **kwargs)
 
     def _get_selector(self) -> list[str]:
         return [violin.kde_selector for violin in self._ordered()]
