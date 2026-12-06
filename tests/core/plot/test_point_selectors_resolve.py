@@ -44,6 +44,7 @@ from lxml.cssselect import CSSSelector  # noqa: E402
 
 import maidr  # noqa: E402
 from maidr.core.figure_manager import FigureManager  # noqa: E402
+from tests.core.plot.drawn_css import for_cssselect  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -156,7 +157,7 @@ def test_every_point_layer_selector_resolves_one_marker_per_point(chart):
     for layer in layers:
         selector = layer["selectors"]
         assert isinstance(selector, str)
-        found = CSSSelector(selector)(root)
+        found = CSSSelector(for_cssselect(selector))(root)
         assert len(found) == len(layer["data"]), (
             f"{selector[:80]!r} matched {len(found)} elements for "
             f"{len(layer['data'])} points"
@@ -194,7 +195,7 @@ def test_a_swarm_resolves_to_the_markers_seaborn_packed(chart, value_axis):
     scale = 72 / figure.dpi
     height = figure.get_figheight() * 72
     for layer in layers:
-        found = CSSSelector(layer["selectors"])(root)
+        found = CSSSelector(for_cssselect(layer["selectors"]))(root)
         if value_axis == "y":
             drawn = sorted(height - float(use.get("y")) for use in found)
             values = [point["y"] for point in layer["data"]]
@@ -212,7 +213,7 @@ def test_a_swarm_resolves_to_the_markers_seaborn_packed(chart, value_axis):
     # And across the category axis, the packing spread each group out.
     across = "x" if value_axis == "y" else "y"
     for layer in layers:
-        found = CSSSelector(layer["selectors"])(root)
+        found = CSSSelector(for_cssselect(layer["selectors"]))(root)
         assert len({use.get(across) for use in found}) > 1
 
 
@@ -230,7 +231,7 @@ def test_inline_markers_resolve_to_the_points_they_draw(chart):
     height = figure.get_figheight() * 72
 
     for layer in layers:
-        found = CSSSelector(layer["selectors"])(root)
+        found = CSSSelector(for_cssselect(layer["selectors"]))(root)
         assert found and all(element.tag == "path" for element in found)
 
         centres = []

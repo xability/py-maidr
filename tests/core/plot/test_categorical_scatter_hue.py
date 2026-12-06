@@ -590,6 +590,8 @@ class TestHighlighting:
         from lxml import etree
         from lxml.cssselect import CSSSelector
 
+        from tests.core.plot.drawn_css import for_cssselect
+
         figure, ax = plt.subplots()
         sns.stripplot(data=frame(), x="cat", y="val", hue="hue", ax=ax)
         html = maidr.render(figure)._repr_html_()
@@ -606,7 +608,7 @@ class TestHighlighting:
             selectors = _selector_list(layer["selectors"])
             assert len(selectors) == len(layer["data"])
             for selector in selectors:
-                found = CSSSelector(selector)(root)
+                found = CSSSelector(for_cssselect(selector))(root)
                 assert len(found) == 1
                 matched.append(found[0])
 
