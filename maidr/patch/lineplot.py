@@ -130,8 +130,9 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
     # A call that drew no points is not a layer. `seaborn.utils._default_color`
     # plots a throwaway artist to resolve a default color and removes it
     # again -- the mechanism #373 described for area layers, which
-    # `sns.residplot` reaches here. Measured on one: the returned line is in
-    # data space and carries an empty `get_xydata()`.
+    # `sns.residplot` reached here until it was wrapped (`maidr/patch/regplot.py`
+    # now draws it in the internal context). Measured on one: the returned
+    # line is in data space and carries an empty `get_xydata()`.
     #
     # Registering it produces a layer with no artist of its own, so `_series()`
     # falls back to sweeping the axes and describes whatever else is there. In

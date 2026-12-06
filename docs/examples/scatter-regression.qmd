@@ -14,6 +14,8 @@ when one is set), and the pitch follows y. A regression plot adds a fitted
 line, which py-maidr exposes as a second layer: Page Up and Page Down switch
 between the points and the smooth curve, so the trend can be heard on its own
 and then checked against the scatter.
+`sns.residplot(..., lowess=True)` reads the same way: the residuals are the
+points and the lowess curve is the smooth layer.
 
 `SCATTER` and `SMOOTH` are in the **stable** set: see
 [Plot Type Stability](../stability.qmd). The volcano and Manhattan plots at

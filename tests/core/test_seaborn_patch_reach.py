@@ -86,6 +86,9 @@ PATCHED = [
     ("pointplot", seaborn.categorical),
     ("heatmap", seaborn.matrix),
     ("regplot", seaborn.regression),
+    # Reached by `jointplot(kind="resid")`, which imports it from the
+    # defining module as it does `regplot`.
+    ("residplot", seaborn.regression),
     ("boxplot", seaborn.categorical),
     ("violinplot", seaborn.categorical),
 ]

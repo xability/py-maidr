@@ -239,6 +239,8 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
 * `sns.regplot()`: Regression plot having one x (numerical) and one y (numerical) axis with scatter points and fitted regression line.
 
+* `sns.residplot()`: Residual plot having one x (numerical) and one y (numerical) axis with the residuals as scatter points. With `lowess=True` the lowess curve is read as a smooth layer, as the fitted line of `sns.regplot()` is. The dotted zero line is not read.
+
 ### Plotly
 
 py-maidr ships a [Plotly](https://plotly.com/python/) adapter that builds a
