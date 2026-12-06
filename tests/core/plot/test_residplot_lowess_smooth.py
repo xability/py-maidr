@@ -512,13 +512,16 @@ def test_a_line_drawn_first_is_not_claimed_as_the_fit():
     assert smooth._regression_line is not mine
     assert smooth._regression_line is _added_curve_after(ax, mine)
 
-    # What is emitted follows the per-axes rule in the core, which this patch
-    # does not change: a `smooth` supersedes the `line` layers of its axes
-    # (`Maidr._superseded_line_layers`), so the caller's line is registered
-    # and not rendered -- as beside a `regplot`, pinned in
-    # `tests/core/test_superseded_curve_layers.py`. Before this change the
-    # curve was the second series of that line layer.
-    assert _emitted(fig) == [["point", "smooth"]]
+    # What is emitted follows the per-axes rule in the core
+    # (`Maidr._superseded_line_layers`): a `line` layer is dropped only where
+    # every series it reads is a line a `smooth` on the axes reads. The
+    # caller's line is not the fit, so it is emitted, in registration order --
+    # as beside a `regplot`, pinned in
+    # `tests/core/test_superseded_curve_layers.py`. Until that rule compared
+    # artists, any `smooth` dropped the axes' `line` layers and this emitted
+    # `point, smooth`; before this patch the curve was the second series of
+    # that line layer.
+    assert _emitted(fig) == [["line", "point", "smooth"]]
 
 
 def _added_curve_after(ax, earlier):

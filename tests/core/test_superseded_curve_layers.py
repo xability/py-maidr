@@ -24,6 +24,13 @@ Two things followed, and neither errored:
 The second is the quieter one and only bites when the dropped layer is not
 last, which is why it survived: `selector_ids` was never filtered alongside
 `_plots`, and the two are paired by index in both directions (#378).
+
+Since then the rule compares artists rather than types: a ``line`` layer is
+dropped only when every series it reads is a line a ``smooth`` on the same
+axes reads, and otherwise loses just those series. ``regplot`` no longer
+registers its fit as a ``line`` at all, so the duplicate these tests need is
+made with a line labelled as a fit, which the ``Axes.plot`` patches register
+twice. See ``tests/core/plot/test_line_beside_fit.py``.
 """
 
 from __future__ import annotations
@@ -90,10 +97,13 @@ def test_a_panel_with_no_fit_keeps_its_line() -> None:
 def test_a_fit_still_supersedes_the_line_it_drew() -> None:
     """The behavior that was right, and has to stay right.
 
-    ``regplot`` draws its fit through ``ax.plot``, so the curve arrives twice.
-    Scoping the rule per axes must not stop it firing on the axes it belongs
-    to — otherwise the fitted curve is announced once as a fit and again as
-    though it were data.
+    ``regplot`` used to draw its fit through the patched ``ax.plot``, so the
+    curve arrived twice. It now draws in the internal context and registers
+    only the ``smooth`` (``maidr/patch/regplot.py``), so there is no ``line``
+    to drop; this pins that the fit is still announced once, as a fit, and
+    not again as though it were data. The duplicate that does still arrive
+    twice -- a line labelled as a fit -- is in
+    ``tests/core/plot/test_line_beside_fit.py``.
     """
     fig, ax = plt.subplots()
     sns.regplot(data=_frame(), x="a", y="b", ax=ax)
@@ -127,35 +137,56 @@ def test_dropping_twice_changes_nothing() -> None:
     before the elements are collected, once in ``_flatten_maidr`` — so every
     rule folded into it has to survive being asked again, not just the bar
     rule that arrived with the pass.
+
+    The axes holds both shapes the line rule takes: a ``line`` layer whose
+    one series is a labelled fit (dropped) on the left, and one holding a
+    labelled fit beside a series of the caller's (narrowed to that series)
+    on the right. Narrowing changes the layer rather than the list, so the
+    series it describes are compared as well.
     """
-    fig, ax = plt.subplots()
-    ax.plot([1, 2, 3], [3, 2, 1])
-    sns.regplot(data=_frame(), x="a", y="b", ax=ax)
+    fig, (left, right) = plt.subplots(1, 2)
+    left.plot([1, 2, 3], [1, 2, 3], label="linear fit")
+    sns.regplot(data=_frame(), x="a", y="b", ax=left)
+    right.plot([1, 2, 3], [3, 2, 1], label="revenue")
+    right.plot([1, 2, 3], [1, 2, 3], label="linear fit")
 
     figure_maidr = FigureManager.get_maidr(fig)
     figure_maidr._drop_superseded_layers()
     after_once = (list(figure_maidr.plots), list(figure_maidr.selector_ids))
+    series_once = [
+        list(plot._series())
+        for plot in figure_maidr.plots
+        if plot.type == PlotType.LINE
+    ]
     figure_maidr._drop_superseded_layers()
 
     assert (figure_maidr.plots, figure_maidr.selector_ids) == after_once
+    assert [
+        list(plot._series())
+        for plot in figure_maidr.plots
+        if plot.type == PlotType.LINE
+    ] == series_once
+    assert [len(lines) for lines in series_once] == [1]
+    assert _emitted(fig) == [[["smooth", "point", "smooth"], ["line", "smooth"]]]
 
 
 def test_a_deliberate_line_over_a_fit_is_kept() -> None:
     """A reference line on the same axes as a fit is not the fit's duplicate.
 
-    This is the case the per-axes scoping cannot distinguish and does not try
-    to: both layers are on one axes, so the line is dropped. Pinned rather
-    than left to be discovered — the rule is "a fit supersedes the lines on
-    its axes", and an annotation drawn there is collateral.
-
-    Naming it here means the day it is fixed, this test fails and has to be
-    rewritten, rather than the behavior quietly changing.
+    This pinned the opposite until the rule compared artists: any ``smooth``
+    on an axes dropped every ``line`` layer there, so the caller's line was
+    emitted nowhere. The rule existed because ``regplot`` drew its fit
+    through the patched ``ax.plot``, which registered one curve as both a
+    ``line`` and a ``smooth``. It no longer does -- it draws in the internal
+    context -- so the only ``line`` on this axes is the caller's, which reads
+    a ``Line2D`` the ``smooth`` does not. It is kept, after the two layers
+    ``regplot`` registered, in registration order.
     """
     fig, ax = plt.subplots()
     sns.regplot(data=_frame(), x="a", y="b", ax=ax)
     ax.plot([-2, 2], [0, 0], label="zero")
 
-    assert _emitted(fig) == [[["point", "smooth"]]]
+    assert _emitted(fig) == [[["point", "smooth", "line"]]]
 
 
 def test_one_curve_registered_twice_keeps_one_layer_and_one_id() -> None:
@@ -203,10 +234,14 @@ def test_every_kept_layer_keeps_its_own_selector_id() -> None:
     raised.
 
     The line is drawn *first* here so it is not the last registration —
-    filtering only ``_plots`` is invisible when the drop is at the end.
+    filtering only ``_plots`` is invisible when the drop is at the end. It is
+    labelled as a fit, so the ``Axes.plot`` patches register it as both a
+    ``line`` and a ``smooth`` and the ``line`` is the duplicate dropped; an
+    unlabelled line beside a ``regplot`` is kept since the rule compares
+    artists (``test_a_deliberate_line_over_a_fit_is_kept``).
     """
     fig, ax = plt.subplots()
-    ax.plot([1, 2, 3], [3, 2, 1])
+    ax.plot([1, 2, 3], [3, 2, 1], label="linear fit")
     sns.regplot(data=_frame(), x="a", y="b", ax=ax)
 
     figure_maidr = FigureManager.get_maidr(fig)

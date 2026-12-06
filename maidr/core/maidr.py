@@ -24,6 +24,9 @@ from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.plot import MaidrPlot
 from maidr.core.plot.barplot import BarPlot
 from maidr.core.plot.grouped_barplot import GroupedBarPlot
+from maidr.core.plot.lineplot import MultiLinePlot
+from maidr.core.plot.mplfinance_lineplot import MplfinanceLinePlot
+from maidr.core.plot.regplot import SmoothPlot
 from maidr.util.caller_warning import warn_at_caller
 from maidr.util.figure_lock import figure_lock
 from maidr.util.hover_mode import HoverMode, with_hover_mode
@@ -911,17 +914,40 @@ class Maidr:
     @staticmethod
     def _superseded_line_layers(group: list[MaidrPlot]) -> list[MaidrPlot]:
         """
-        The line layers a fitted curve on the same axes already describes.
+        The line layers whose every line a fitted curve on the axes reads.
 
-        ``regplot`` draws its fit through ``ax.plot``, so one curve registers
-        both a ``LINE`` and a ``SMOOTH``. ``smooth`` is what it is, and the
-        ``line`` is the duplicate.
+        One ``Line2D`` can reach two layers. ``ax.plot(x, y, label="linear
+        fit")`` passes through both patches of ``Axes.plot``: the line patch
+        adds it to the axes' ``line`` layer and the smooth patch, matching
+        the label, registers it as a ``smooth``. ``smooth`` is what it is, so
+        the line is read once, there. A ``line`` layer is dropped when every
+        series it would describe is a line a ``smooth`` on the same axes
+        reads; a ``MultiLinePlot`` that also holds other series keeps them and
+        only stops describing the fit (``MultiLinePlot.leave_out``). A line
+        that is kept is also not given the band a ``smooth`` reads as its
+        interval (``SmoothPlot.band_region``).
 
-        Asked per axes, which is the fix. ``deduplicate_smooth_and_line`` used
-        to ask it of the whole figure -- *any* smooth anywhere, then drop
-        *every* line anywhere -- so a regression line in one panel deleted an
-        unrelated line chart in another, and took that panel's grid column
-        with it, since no surviving layer carried its index (#378).
+        The rule used to compare types rather than artists: any ``smooth`` on
+        the axes dropped every ``line`` layer there. It was written when
+        ``regplot`` drew its fit through the patched ``ax.plot``, so the fit
+        always arrived twice. ``regplot``, ``residplot``, ``kdeplot`` and
+        ``histplot(kde=True)`` now draw in the internal context and register
+        only the ``smooth``, so what the type rule still dropped was the
+        caller's own line: a reference line over a ``regplot``, a
+        ``sns.lineplot`` beside a density, the series drawn before a lowess
+        ``residplot``.
+
+        Asked per axes. ``deduplicate_smooth_and_line`` used to ask it of the
+        whole figure -- *any* smooth anywhere, then drop *every* line
+        anywhere -- so a regression line in one panel deleted an unrelated
+        line chart in another, and took that panel's grid column with it,
+        since no surviving layer carried its index (#378).
+
+        A ``line`` layer of another class is compared by the lines it reads
+        where those are known: ``MplfinanceLinePlot`` reads every line on its
+        axes, and cannot be narrowed, so it is kept unless all of them are
+        fits. ``SegmentLinePlot`` reads a ``LineCollection``, which no
+        ``smooth`` reads, so it is never superseded.
 
         Parameters
         ----------
@@ -931,11 +957,47 @@ class Maidr:
         Returns
         -------
         list of MaidrPlot
-            The line layers this axes' fitted curve supersedes.
+            The line layers with nothing left to describe but fitted curves.
         """
-        if not any(plot.type == PlotType.SMOOTH for plot in group):
+        # Only the line each smooth was handed at registration. A smooth
+        # built without one guesses the first labelled line on the axes when
+        # it is read, which can be the caller's own series, so it supersedes
+        # nothing here: both layers are kept rather than the wrong one
+        # dropped (`SmoothPlot.recorded_line`).
+        smooths = [
+            plot
+            for plot in group
+            if isinstance(plot, SmoothPlot) and plot.recorded_line() is not None
+        ]
+        fits = {plot.recorded_line() for plot in smooths}
+        if not fits:
             return []
-        return [plot for plot in group if plot.type == PlotType.LINE]
+        bands = tuple(
+            region
+            for region in (plot.band_region() for plot in smooths)
+            if region is not None
+        )
+        superseded: list[MaidrPlot] = []
+        # Dispatched on the classes whose lines are known. A `line` layer of
+        # any other class -- one added later included -- is kept: the rule
+        # cannot say it duplicates a fit, and keeping a layer is the safe
+        # side. `SegmentLinePlot` is a `MultiLinePlot` whose series are
+        # stand-ins rebuilt from a `LineCollection`, so none is ever a fit's.
+        for plot in group:
+            if plot.type != PlotType.LINE:
+                continue
+            if isinstance(plot, MultiLinePlot):
+                if not plot.leave_out(fits, bands):
+                    superseded.append(plot)
+            elif isinstance(plot, MplfinanceLinePlot):
+                read = [line for line in plot.ax.get_lines() if line.get_xydata().size]
+                # True for an empty `read` too, and meant: a layer with no
+                # line to read raises `ExtractionError`, fatal to the figure,
+                # and main dropped it beside a smooth as well. The same holds
+                # for a `MultiLinePlot` left with nothing by `leave_out`.
+                if all(line in fits for line in read):
+                    superseded.append(plot)
+        return superseded
 
     def _duplicate_smooth_layers(self) -> list[MaidrPlot]:
         """

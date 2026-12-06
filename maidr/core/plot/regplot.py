@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+from typing import Optional
+
 from matplotlib.axes import Axes
+from matplotlib.collections import PolyCollection
+from matplotlib.lines import Line2D
 from maidr.core.plot.maidr_plot import MaidrPlot, group_name_of
 from maidr.exception.extraction_error import ExtractionError
 import numpy as np
@@ -145,6 +149,77 @@ class SmoothPlot(MaidrPlot):
         xy = resample_curve(np.column_stack(scaled), target=_DEFAULT_MAX_SMOOTH_POINTS)
         return from_scaled_coords(self.ax, xy[:, 0], xy[:, 1])
 
+    def fitted_line(self) -> Optional[Line2D]:
+        """
+        The line this layer reads.
+
+        The line the registering patch handed over, or, when none was, the
+        first labelled line with data on the axes. The second is a guess, and
+        ``Maidr`` does not act on it: it asks :meth:`recorded_line` instead.
+
+        Returns
+        -------
+        Line2D or None
+            The fitted curve, or None when the axes holds no candidate.
+        """
+        if self._regression_line is not None:
+            return self._regression_line
+        return find_regression_line(self.ax)
+
+    def recorded_line(self) -> Optional[Line2D]:
+        """
+        The line the registering patch handed over, if it handed one over.
+
+        Every patch that registers a ``smooth`` hands over the ``Line2D`` it
+        drew (``regplot``, ``residplot``, ``lmplot`` through ``regplot``,
+        ``kdeplot``, ``displot``, ``histplot(kde=True)``, and ``ax.plot`` with
+        a smooth keyword in its label); measured, no seaborn or matplotlib
+        call reaches the :func:`find_regression_line` guess. A layer built
+        without one guesses the first labelled line on the axes, which can be
+        a caller's own series. ``Maidr`` leaves a line out of a ``line``
+        layer only on this answer, so a guess never removes the caller's
+        line: both layers are kept rather than the wrong one dropped.
+
+        The extraction keeps the guess. Taking it out would turn the reading
+        of a layer built without a line into an ``ExtractionError``, which is
+        fatal to the whole figure.
+
+        Returns
+        -------
+        Line2D or None
+            The line handed over at registration, or None.
+        """
+        return self._regression_line
+
+    def band_region(self) -> Optional[PolyCollection]:
+        """
+        The shaded region this layer reads as its curve's interval.
+
+        The region :meth:`_confidence_band_at` finds, asked the same way, at
+        the same thinned positions. ``Maidr`` hands it to the ``line`` layers
+        on this axes as already claimed: a line the caller draws beside a
+        ``regplot`` is otherwise bracketed by the regression's band and
+        announced with its interval. Measured on ``sns.regplot`` of 90
+        observations and ``ax.plot([-2, 2], [0, 0])`` over it: both points of
+        the line carried the fit's ``yMin``/``yMax``.
+
+        Returns
+        -------
+        PolyCollection or None
+            The region, or None when the curve has no band or no recorded
+            line (see :meth:`recorded_line`).
+        """
+        if self._draws_no_band:
+            return None
+        line = self.recorded_line()
+        if line is None:
+            return None
+        xydata = np.asarray(line.get_xydata())
+        if xydata.ndim != 2 or not len(xydata):
+            return None
+        x_data, y_data = self._thin_to_even_steps(xydata[:, 0], xydata[:, 1])
+        return band_edges_at(self.ax, x_data, y_data)[2]
+
     def _extract_plot_data(self) -> list:
         """
         Extract XY data from the regression line for serialization, including SVG coordinates.
@@ -154,11 +229,7 @@ class SmoothPlot(MaidrPlot):
         list
             A list of lists containing dictionaries with X and Y coordinates, and SVG coordinates.
         """
-        regression_line = (
-            self._regression_line
-            if self._regression_line is not None
-            else find_regression_line(self.ax)
-        )
+        regression_line = self.fitted_line()
         if regression_line is None:
             raise ExtractionError(PlotType.SMOOTH, self.ax)
         self._elements.append(regression_line)

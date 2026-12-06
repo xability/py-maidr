@@ -1,4 +1,4 @@
-from typing import List, Optional, Tuple, Union
+from typing import AbstractSet, Any, FrozenSet, List, Optional, Tuple, Union
 
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
@@ -295,6 +295,10 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
     ):
         super().__init__(ax, plot_type)
         self._lines = lines
+        # The lines, and the shaded regions, a `smooth` layer on this axes
+        # reads; see `leave_out`.
+        self._left_out: FrozenSet[Line2D] = frozenset()
+        self._bands_taken: Tuple[Any, ...] = ()
 
     def _series(self) -> List[Line2D]:
         """
@@ -304,12 +308,63 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
         -------
         list[Line2D]
             The lines a patch narrowed the layer to, or every line on the axes
-            when it did not.
+            when it did not, less any :meth:`leave_out` was handed.
         """
         if self._lines is not None:
-            return self._lines
+            lines = self._lines
+        else:
+            lines = [
+                line for line in self.ax.get_lines() if self._is_in_data_space(line)
+            ]
+        if not self._left_out:
+            return lines
+        return [line for line in lines if line not in self._left_out]
 
-        return [line for line in self.ax.get_lines() if self._is_in_data_space(line)]
+    def leave_out(
+        self, lines: AbstractSet[Line2D], bands: Tuple[Any, ...] = ()
+    ) -> List[Line2D]:
+        """
+        Stop describing the given lines, and say which drawn series remain.
+
+        ``ax.plot(x, y, label="linear fit")`` reaches two patches of
+        ``Axes.plot``: the line patch adds the line to this layer, and the
+        smooth patch registers it as a ``smooth`` layer as well, because its
+        label says it is a fit. The ``smooth`` reading is the one to keep, so
+        ``Maidr`` hands the lines its ``smooth`` layers read to this method
+        and the layer stops describing them. A series the caller drew beside
+        the fit, on the same axes, stays in the layer.
+
+        The shaded regions the ``smooth`` layers read as their intervals are
+        held as claimed, so a series kept here is not given the fit's band:
+        a reference line inside a ``regplot``'s confidence band is bracketed
+        by it and was announced with the regression's interval.
+
+        The layer's own list is not changed: on the ``Axes.plot`` path it is
+        the list later ``ax.plot`` calls on the axes still append to. The
+        lines are held apart instead, and the set is replaced on each call
+        rather than added to, so asking twice gives the same answer.
+
+        Parameters
+        ----------
+        lines : set of Line2D
+            The lines another layer on this axes already describes. Compared
+            by identity; ``Line2D`` defines no ``__eq__``.
+        bands : tuple, optional
+            The shaded regions another layer on this axes reads as its
+            interval, compared by identity as ``band_edges_at`` compares the
+            regions it is told are taken.
+
+        Returns
+        -------
+        list of Line2D
+            The series with at least one point this layer still describes. An
+            empty list means every series it had is described elsewhere.
+        """
+        self._left_out = frozenset()
+        self._bands_taken = tuple(bands)
+        drawn = [line for line in self._series() if _drew_something(line)]
+        self._left_out = frozenset(line for line in drawn if line in lines)
+        return [line for line in drawn if line not in self._left_out]
 
     def _is_in_data_space(self, line: Line2D) -> bool:
         """
@@ -548,8 +603,9 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             from_legend = dict(zip(named, legend_labels))
 
         all_lines_data = []
-        # Regions handed to an earlier series, so a band answers for one line.
-        claimed: list = []
+        # Regions handed to an earlier series, so a band answers for one line,
+        # starting from those a fitted curve on this axes reads (`leave_out`).
+        claimed: list = list(self._bands_taken)
 
         # Read once for the layer rather than once per line. Nothing reading
         # the lines changes the ticks, and on a category axis every read lays
