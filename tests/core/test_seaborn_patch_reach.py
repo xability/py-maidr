@@ -126,7 +126,7 @@ def test_both_names_are_wrapped(name, module) -> None:
 
     Everything else in this file goes through a grid, which is a long way
     from the line that installs a patch. This is the check that fails the
-    moment a tenth function is patched at the re-export and not at its
+    moment a function is patched at the re-export and not at its
     defining module -- and that mistake is silent everywhere else, since a
     direct call keeps working.
     """
@@ -291,7 +291,7 @@ def test_a_function_defined_at_the_package_root_is_not_a_gap(monkeypatch) -> Non
     would report a gap that does not exist, and the reader would go looking
     for a module that is already patched.
 
-    None of the eleven functions patched today takes this branch, so it is
+    None of the functions patched today takes this branch, so it is
     driven with a stand-in installed on the seaborn module and removed again
     by ``monkeypatch``.
     """

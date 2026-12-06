@@ -495,8 +495,8 @@ def wrap_seaborn(name: str, wrapper: Callable) -> None:
     if defining == "seaborn":
         # Not a gap, and so not a warning: the function is defined at the
         # package root, which makes ``seaborn.<name>`` the defining binding.
-        # The wrap above is the whole job. None of the eleven functions
-        # patched today take this branch, and reporting a missing second
+        # The wrap above is the whole job. None of the functions patched
+        # through here today take this branch, and reporting a missing second
         # binding for one that does not exist would send a reader looking
         # for something that is not wrong.
         return
