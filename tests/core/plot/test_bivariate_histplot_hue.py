@@ -363,8 +363,12 @@ def test_each_selector_resolves_to_its_own_meshs_cells(hue):
 
 def test_displot_names_its_levels():
     """
-    ``displot`` already emitted one layer per mesh, unnamed. Its ``z`` label
-    is ``HeatPlot``'s default, as it was and as it is without ``hue``.
+    ``displot`` already emitted one layer per mesh, unnamed.
+
+    Its ``z`` label was pinned here as ``HeatPlot``'s default, "Z", because
+    the change that named the levels left it alone. It is the statistic now,
+    as ``histplot`` labels the same cells; see
+    ``tests/core/plot/test_bivariate_displot_z_label.py``.
     """
     grid = sns.displot(CORNERS, x="x", y="y", hue="h", bins=2)
 
@@ -373,16 +377,17 @@ def test_displot_names_its_levels():
     assert [layer["type"] for layer in layers] == ["heat", "heat"]
     assert [layer["name"] for layer in layers] == ["u", "v"]
     assert [layer["data"]["points"] for layer in layers] == [U_COUNTS, V_COUNTS]
-    assert [layer["axes"]["z"] for layer in layers] == [{"label": "Z"}] * 2
+    assert [layer["axes"]["z"] for layer in layers] == [{"label": "count"}] * 2
 
 
-def test_displot_without_hue_is_what_it_was():
+def test_displot_without_hue_gains_no_name():
+    """The ``z`` label asserted here was "Z"; see the test above."""
     grid = sns.displot(CORNERS, x="x", y="y", bins=2)
 
     (layer,) = _layers(grid.figure)
 
     assert layer["data"]["points"] == ALL_COUNTS
-    assert layer["axes"]["z"] == {"label": "Z"}
+    assert layer["axes"]["z"] == {"label": "count"}
     assert "name" not in layer
 
 
