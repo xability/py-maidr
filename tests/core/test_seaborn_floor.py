@@ -95,6 +95,13 @@ PATCHED_INTERNALS = [
         "plot_univariate_histogram",
         Version("0.11"),
     ),
+    # `sns.displot(x=, y=)`: one heat layer per mesh, named per `hue` level.
+    (
+        "seaborn.distributions",
+        "_DistributionPlotter",
+        "plot_bivariate_histogram",
+        Version("0.11"),
+    ),
     (
         "seaborn.distributions",
         "_DistributionPlotter",
@@ -123,6 +130,9 @@ RUNTIME_INTERNALS = [
     ("seaborn.categorical", "_CategoricalPlotter", "orient"),
     ("seaborn.categorical", "_CategoricalPlotter", "var_levels"),
     ("seaborn.categorical", "_CategoricalPlotter", "variables"),
+    # `maidr/util/mesh_names.py::_seaborn_ramp`. Without it nothing raises:
+    # the meshes of a bivariate `histplot(hue=...)` go unnamed.
+    ("seaborn.distributions", "_DistributionPlotter", "_cmap_from_color"),
     # `_DistributionPlotter` reaches the same `ax`/`facets` pair through
     # `plotter_axes`; both are `VectorPlotter`/`FacetGrid` conventions.
     ("seaborn.distributions", "_DistributionPlotter", "iter_data"),

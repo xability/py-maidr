@@ -15,6 +15,7 @@ from matplotlib.image import AxesImage
 
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot import MaidrPlot
+from maidr.core.plot.maidr_plot import group_name_of
 from maidr.exception import ExtractionError
 from maidr.util.mixin import (
     DictMergerMixin,
@@ -54,6 +55,12 @@ class HeatPlot(
             if isinstance(own_grid, (QuadMesh, PolyQuadMesh, AxesImage))
             else None
         )
+        # The hue level this layer's mesh belongs to, when the patch could
+        # name it: a bivariate `histplot(hue=...)` draws one mesh per level.
+        # A string, or a callable resolved at render for a chart whose legend
+        # does not exist yet when the layer registers (a `pairplot`). `None`
+        # for every other heatmap. Opted into here; see `GROUP_NAME`.
+        self._group_name = group_name_of(kwargs)
         # Names a reader of the whole chart gave the rows and columns -- see
         # `name_cells`. Empty unless one did.
         self._given_names: dict[MaidrKey, list[str]] = {}
@@ -81,12 +88,24 @@ class HeatPlot(
         self._schema = {}
 
     def render(self) -> dict:
+        """
+        The base schema, plus the ``z`` label and the group's name if it has one.
+
+        ``name`` is the field maidr.js reads for every layer type and announces
+        as the layer's label, so two heat layers over one grid can be told
+        apart. It is left out when the layer was given none, which is every
+        heatmap that is not one hue level of several. ``title`` names the
+        chart and ``axes.z`` what a cell holds; neither is changed.
+        """
         base_maidr = super().render()
         heat_maidr = {
             MaidrKey.LABELS: {
                 MaidrKey.Z: self._z_label,
             },
         }
+        name = self._group_name() if callable(self._group_name) else self._group_name
+        if name:
+            heat_maidr[MaidrKey.NAME] = name
         return self.merge_dict(base_maidr, heat_maidr)
 
     def _extract_axes_data(self) -> dict:
