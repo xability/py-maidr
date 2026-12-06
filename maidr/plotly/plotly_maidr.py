@@ -36,6 +36,7 @@ from maidr.plotly.violin import (
     PlotlyViolinKdePlot,
     collect_violins,
     is_violin_trace,
+    violins_on_dates,
 )
 from maidr.plotly.plotly_plot_factory import PlotlyPlotFactory
 from maidr.plotly.step_shape import (
@@ -953,6 +954,7 @@ class PlotlyMaidr:
                     layer_positions=[
                         layer_position(group_traces, t) for t in box_traces
                     ],
+                    axis_traces=group_traces,
                     **axis_kwargs,
                 )
                 plot.row_index = row
@@ -972,6 +974,7 @@ class PlotlyMaidr:
                     box_traces[0],
                     layout,
                     layer_position=layer_position(group_traces, box_traces[0]),
+                    axis_traces=group_traces,
                     **axis_kwargs,
                 )
                 plot.row_index = row
@@ -1363,18 +1366,22 @@ class PlotlyMaidr:
             # grouping separately is how that quietly stops being true.
             violin_traces = [t for t in group_traces if is_violin_trace(t)]
             if violin_traces:
+                dates = violins_on_dates(
+                    violin_traces, layout, (xaxis_name, yaxis_name), group_traces
+                )
                 violins = collect_violins(
                     violin_traces,
                     subplot_css_prefix(xaxis_name, yaxis_name),
+                    dates,
                 )
 
                 if violins:
                     for layer in (
                         PlotlyViolinBoxPlot(
-                            violin_traces, layout, violins, **axis_kwargs
+                            violin_traces, layout, violins, dates, **axis_kwargs
                         ),
                         PlotlyViolinKdePlot(
-                            violin_traces, layout, violins, **axis_kwargs
+                            violin_traces, layout, violins, dates, **axis_kwargs
                         ),
                     ):
                         layer.row_index = row

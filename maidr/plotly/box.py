@@ -9,7 +9,8 @@ import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
-from maidr.plotly.histogram import as_numeric
+from maidr.plotly.date_bins import date_options, instants, placed_unread
+from maidr.plotly.histogram import as_numeric, is_temporal_sample
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 from maidr.plotly.violin_stats import QUANTILE_METHOD
 
@@ -357,6 +358,131 @@ def first_samples(positions: list, samples: list) -> dict:
         if math.isfinite(value):
             first[position] = index
     return first
+
+
+def samples_on_dates(
+    plot: PlotlyPlot, traces: list[dict], axis_traces: list[dict] | None = None
+) -> bool:
+    """
+    Whether plotly reads the boxes' samples on a date axis.
+
+    Parameters
+    ----------
+    plot : PlotlyPlot
+        The layer, for its axes and the layout.
+    traces : list[dict]
+        The layer's box traces.
+    axis_traces : list[dict], optional
+        Every drawn trace on the layer's axes, in the figure's order, which
+        plotly types an axis from; the layer's own traces where not given.
+
+    Returns
+    -------
+    bool
+        True when the value axis is a date axis to plotly: declared one, or
+        left to plotly and given dates by the first trace that has values
+        on it (see :func:`~maidr.plotly.histogram.is_temporal_sample`).
+    """
+    horizontal = any(_trace_is_horizontal(trace) for trace in traces)
+    axis = plot._layout.get(plot._xaxis_name if horizontal else plot._yaxis_name)
+    return axis_holds_dates(
+        axis, "x" if horizontal else "y", axis_traces or traces
+    )
+
+
+def axis_holds_dates(axis: Any, letter: str, traces: list[dict]) -> bool:
+    """
+    Whether plotly makes an axis a date axis, as its ``setAutoType`` does.
+
+    Parameters
+    ----------
+    axis : Any
+        The layout's entry for the axis.
+    letter : str
+        ``"x"`` or ``"y"``, which of a trace's arrays the axis reads.
+    traces : list[dict]
+        The drawn traces on the axis, in the figure's order.
+
+    Returns
+    -------
+    bool
+        True for an axis declared a date axis, and for one left to plotly
+        whose first trace with values on it gives dates.
+    """
+    axis_type = axis.get("type") if isinstance(axis, dict) else None
+    first = next((t.get(letter) for t in traces if t.get(letter) is not None), None)
+    return is_temporal_sample(first, axis_type)
+
+
+def box_samples(values: list, dates: bool, label: str) -> np.ndarray | None:
+    """
+    A box's samples as the numbers plotly computes its statistics on.
+
+    On a date axis a sample is the instant plotly places it at: the
+    wall-clock time written in it, as epoch milliseconds in UTC (see
+    :func:`~maidr.plotly.date_bins.instants`). A word or a blank is no
+    sample to plotly there, as a word is none on a numeric axis.
+
+    Parameters
+    ----------
+    values : list
+        The samples as the trace holds them.
+    dates : bool
+        Whether the value axis is a date axis, from :func:`samples_on_dates`.
+    label : str
+        The box's name, for the warning when it is dropped.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        The samples, ``nan`` where plotly reads none; ``None``, with a
+        warning, where a sample is a date plotly places and this does not
+        read (a two-digit year, a number), so the box is dropped rather than
+        summarized without it.
+    """
+    if not dates:
+        return as_numeric(values)
+    sample = instants(values)
+    if placed_unread(values, sample):
+        _logger.warning(
+            "maidr: box %r holds a date maidr cannot place as plotly does; "
+            "dropping it.",
+            label or "<unnamed>",
+        )
+        return None
+    return sample
+
+
+def date_axis_format(boxes: list[dict]) -> dict:
+    """
+    The format of a value axis whose statistics are instants.
+
+    Parameters
+    ----------
+    boxes : list[dict]
+        The boxes' statistics, in epoch milliseconds.
+
+    Returns
+    -------
+    dict
+        A ``date`` format read in UTC, naming the time of day where any
+        statistic has one.
+    """
+    values = [
+        value
+        for box in boxes
+        for key in (
+            MaidrKey.MIN,
+            MaidrKey.Q1,
+            MaidrKey.Q2,
+            MaidrKey.Q3,
+            MaidrKey.MAX,
+            MaidrKey.LOWER_OUTLIER,
+            MaidrKey.UPPER_OUTLIER,
+        )
+        for value in np.atleast_1d(box.get(key.value, []))
+    ]
+    return {"type": "date", "dateOptions": date_options(np.array(values, float))}
 
 
 def placed_at(trace: dict) -> list:
@@ -880,9 +1006,12 @@ class PlotlyBoxPlot(PlotlyPlot):
         layout: dict,
         *,
         layer_position: int = 0,
+        axis_traces: list[dict] | None = None,
         **kwargs: str,
     ) -> None:
         super().__init__(trace, layout, PlotType.BOX, **kwargs)
+        # Every drawn trace on the box's axes, which plotly types them from.
+        self._axis_traces = axis_traces
         # Zero-based position of this trace's group among the boxlayer's
         # children. Defaulted for the factory, which sees one trace and has
         # no idea what shares its layer -- the same reason
@@ -895,6 +1024,10 @@ class PlotlyBoxPlot(PlotlyPlot):
         # `box_key`), in the order of the data.
         self._outlier_counts: list[tuple[int, int]] = []
         self._keys: list[str] = []
+        # Whether the samples are dates, and the value axis's format then.
+        # Set by `_extract_plot_data`, which `render()` runs before the axes.
+        self._dates = False
+        self._date_format: dict | None = None
 
     def _get_selector(self) -> list[dict]:
         """Return structured per-box selectors with split outliers.
@@ -914,6 +1047,14 @@ class PlotlyBoxPlot(PlotlyPlot):
                 self._keys or ["1"], self._outlier_counts or [(0, 0)]
             )
         ]
+
+    def _extract_axes_data(self) -> dict:
+        """The axes, the value axis read as dates where the samples are."""
+        axes = super()._extract_axes_data()
+        if self._date_format is not None:
+            value = MaidrKey.X if self._is_horizontal() else MaidrKey.Y
+            axes[value][MaidrKey.FORMAT] = self._date_format
+        return axes
 
     def _position_axis(self) -> str:
         """The layout key of the axis this trace's boxes stand along."""
@@ -945,6 +1086,7 @@ class PlotlyBoxPlot(PlotlyPlot):
         :func:`drawn_positions`.
         """
         drawn = drawn_positions(self, self._position_axis(), placed_at(self._trace))
+        self._dates = samples_on_dates(self, [self._trace], self._axis_traces)
         # Plotly box traces can have pre-computed stats or raw data
         if _has_precomputed_stats(self._trace):
             boxes = self._extract_precomputed()
@@ -961,6 +1103,8 @@ class PlotlyBoxPlot(PlotlyPlot):
             )
             for d in data
         ]
+        if self._dates and data:
+            self._date_format = date_axis_format(data)
         return data
 
     def _extract_precomputed(self) -> list[tuple]:
@@ -1054,7 +1198,9 @@ class PlotlyBoxPlot(PlotlyPlot):
         if data is not None:
             name = self._trace.get("name", "")
             values = as_list(data)
-            arr = as_numeric(values)
+            arr = box_samples(values, self._dates, name)
+            if arr is None:
+                return []
             stats = _compute_stats(
                 arr,
                 label=name,
@@ -1062,7 +1208,7 @@ class PlotlyBoxPlot(PlotlyPlot):
             )
             if stats is None:
                 return []
-            first = first_samples([None] * len(values), values).get(None)
+            first = first_samples([None] * len(values), list(arr)).get(None)
             return [(stats, name or None, box_key(first, 1))]
 
         return []
@@ -1097,7 +1243,10 @@ class PlotlyBoxPlot(PlotlyPlot):
             ``(stats, position, key)`` for each position, in drawn order.
         """
         positions = as_list(positions)
-        samples = as_list(samples)
+        read = box_samples(as_list(samples), self._dates, self._trace.get("name"))
+        if read is None:
+            return []
+        samples = list(read)
         first = first_samples(positions, samples)
         groups: dict[Any, list] = {cat: [] for cat in dict.fromkeys(positions)}
         for position, sample in zip(positions, samples):
@@ -1108,7 +1257,7 @@ class PlotlyBoxPlot(PlotlyPlot):
 
         results = []
         for cat in categories:
-            arr = as_numeric(groups[cat])
+            arr = np.array(groups[cat], dtype=float)
             stats = _compute_stats(
                 arr,
                 label=str(cat),
