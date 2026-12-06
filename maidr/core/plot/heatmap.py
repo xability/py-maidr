@@ -434,6 +434,16 @@ class HeatPlot(
         announcement to say something consecutive centers already give -- the
         spacing between them *is* the cell width.
 
+        A grid whose cells cannot be located -- a curvilinear mesh, whose
+        columns share no one x, or an image of uneven cells whose edges
+        cannot be read -- is named by each cell's index in the artist's
+        array, ``"0"``, ``"1"``, ..., the names ``imshow`` gives an array's
+        cells by default. That is what the cell is, and it is one name per
+        cell. The axis ticks were handed over instead, which measured as 9 x
+        names for a sheared mesh of 4 columns, so the ``c``-th name belonged
+        to no column; and an even division of the extent would give a
+        coordinate the cell is not at (#993).
+
         Parameters
         ----------
         sm : ScalarMappable or None
@@ -446,8 +456,7 @@ class HeatPlot(
         Returns
         -------
         list of str or None
-            One name per cell, or whatever the axis gave when the cells
-            cannot be located.
+            One name per cell, in the artist's order.
         """
         given = self._given_names.get(key)
         if given is not None and len(given) == count:
@@ -455,7 +464,7 @@ class HeatPlot(
         ticks = self.extract_level(self.ax, key)
         centers = self._cell_centers(sm, key, count)
         if centers is None:
-            return ticks
+            return [str(index) for index in range(count)]
 
         at = self.extract_level_positions(self.ax, key)
         # Both lengths, not just the labels': `zip` stops at the shorter of

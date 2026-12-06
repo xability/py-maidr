@@ -191,10 +191,12 @@ def test_even_grids_are_named_as_before(draw, x, y):
         assert data["y"] == y
 
 
-def test_an_image_whose_edges_cannot_be_read_is_not_named_by_even_centres(mocker):
-    """Without the held edges the cells cannot be located, so they are not
-    named at an even division of the extent, which would be wrong for them;
-    the axis decides, as for a mesh whose cells cannot be located."""
+def test_an_image_whose_edges_cannot_be_read_names_its_cells_by_index():
+    """Without the held edges the cells cannot be located. They are named by
+    their index in the array, one name per cell, as a mesh whose cells
+    cannot be located is -- not at an even division of the extent, which is
+    the defect #993 is about, and not by the axis ticks, which gave 8 x and
+    7 y names for this 3 x 4 grid."""
     figure, ax = plt.subplots()
     image = ax.pcolorfast(X, Y, GRID)
     del image._Ax
@@ -202,9 +204,27 @@ def test_an_image_whose_edges_cannot_be_read_is_not_named_by_even_centres(mocker
 
     data = _only(figure)["data"]
 
-    assert data["x"] != ["0.875", "2.625", "4.375", "6.125"]
-    assert data["y"] != ["5", "3", "1"]
+    assert data["x"] == ["0", "1", "2", "3"]
+    # Top row first as drawn: array row 2 is at the top.
+    assert data["y"] == ["2", "1", "0"]
+    assert len(data["x"]) == GRID.shape[1]
+    assert len(data["y"]) == GRID.shape[0]
     assert data["points"] == GRID[::-1].tolist()
+
+
+def test_matplotlib_still_keeps_the_edges_where_they_are_read():
+    """A canary. ``PcolorImage`` has no public getter for its edges, so
+    ``_held_edges`` reads the private ``_Ax`` and ``_Ay``. Should a future
+    matplotlib rename or drop them, the names would quietly fall back to
+    indices; this test exists so that shows up as a failure instead."""
+    from matplotlib.image import PcolorImage
+
+    figure, ax = plt.subplots()
+    image = ax.pcolorfast(X[::-1], Y[::-1], GRID)
+
+    assert type(image) is PcolorImage
+    assert np.array_equal(image._Ax, np.sort(X))
+    assert np.array_equal(image._Ay, np.sort(Y))
 
 
 @pytest.mark.parametrize(

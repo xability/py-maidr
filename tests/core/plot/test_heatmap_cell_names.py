@@ -254,10 +254,11 @@ def test_a_mesh_whose_columns_do_not_share_an_x_is_not_given_column_names():
     row that happens to come first would give a reader a coordinate that is
     true of one row of the grid and of no other.
 
-    What it falls back to -- the axis ticks -- is the reading #526 is about,
-    and for this one shape it is unchanged: a grid whose cells cannot be
-    located is left exactly as it was rather than given names invented for
-    it.
+    It fell back to the axis ticks, the reading #526 is about: measured, 4
+    x names and 7 y names for this 2 x 3, so no name belonged to its cell.
+    It is now named by each cell's index in the array, one name per cell,
+    as an unlocatable image of uneven cells is (#993) -- what the cell is,
+    not a coordinate it is not at.
     """
     columns, rows = np.meshgrid(np.arange(4.0), np.arange(3.0))
     sheared = columns + 0.3 * rows
@@ -266,7 +267,9 @@ def test_a_mesh_whose_columns_do_not_share_an_x_is_not_given_column_names():
     ax.pcolormesh(sheared, rows, GRID)
     layer = _layer(fig)
 
-    assert len(layer[MaidrKey.DATA][MaidrKey.X]) != 3
+    assert layer[MaidrKey.DATA][MaidrKey.X] == ["0", "1", "2"]
+    # Top row first as drawn (#985): array row 1 is at the top.
+    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["1", "0"]
 
 
 def test_cells_too_close_to_separate_at_six_figures_get_longer_names():
