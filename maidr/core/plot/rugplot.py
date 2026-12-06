@@ -36,6 +36,10 @@ RUG_GROUP = "_maidr_rug_group"
 #: layer per level that read the same collection again each time.
 RUG_READ = "_maidr_rug_read"
 
+#: A tick matplotlib drew, as opposed to the copy maidr.js adds beside it to
+#: outline it; see :meth:`RugPlot._get_selector`.
+DRAWN_TICK = "path:not([data-maidr-owned])"
+
 #: What the layer's constant axis is called when the chart does not say.
 #: A rug's ticks sit in a strip against the frame rather than at a measured
 #: height, so the coordinate across the tick names the strip, not a value.
@@ -328,6 +332,21 @@ class RugPlot(MaidrPlot):
         # collection holds every group's ticks, so it would light the whole
         # rug up for a layer announcing half of it. Numbered by segment,
         # which is what the `<path>` children are written in.
+        #
+        # Counted among the paths matplotlib drew, not among every `<path>`.
+        # maidr.js outlines a tick with a copy of its `<path>` marked
+        # `data-maidr-owned`, placed straight after it in the same `<g>`,
+        # and makes those copies layer by layer. A later group's
+        # `path:nth-of-type(n)` was then resolved in a `<g>` that already
+        # held the earlier group's copies. Measured in Chromium on six ticks
+        # over two groups, `rugplot(hue=)` and `displot(hue=, rug=True)`
+        # alike: the second group announced 1.2, 8.1 and 9 and outlined the
+        # ticks at 2.2, 9 and 3. The first group was right, which is all
+        # `tests/browser/test_rug_highlight.py` walked.
+        #
+        # In the exported SVG, which holds no copy, the two forms name the
+        # same element.
         return [
-            f"g[id='{gid}'] > path:nth-of-type({index + 1})" for index in self._drawn
+            f"g[id='{gid}'] > :nth-child({index + 1} of {DRAWN_TICK})"
+            for index in self._drawn
         ]
