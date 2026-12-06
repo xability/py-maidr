@@ -31,6 +31,7 @@ from . import (  # noqa: E402, F401
     errorbar,
     eventplot,
     fillbetween,
+    filled_density,
     gantt,
     grid_panel,
     heatmap,
