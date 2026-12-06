@@ -194,3 +194,18 @@ def test_a_stack_over_months_reads_as_its_own_traces_bin_it():
     assert layer["type"] == PlotType.STACKED
     assert layer["data"] == alone["data"]
     assert len(layer["data"][0]) > 1
+
+
+def test_a_stack_names_each_bar_by_its_bin_on_the_traces_windows():
+    # The windows of the start-on-the-second case above, stacked: each row
+    # runs over the layer's bins, named by their ranges, and each bar is
+    # named for the bin plotly draws it at.
+    fig = go.Figure(
+        [go.Histogram(x=A, name="a"), go.Histogram(x=B, name="b", xbins={"start": 3.3})]
+    ).update_layout(barmode="stack")
+    (layer,) = _layers(fig)
+
+    names = ["-1.7 through 3.3", "3.3 through 8.3", "8.3 through 13.3"]
+    first, second = layer["data"]
+    assert [(p["x"], p["y"]) for p in first] == list(zip(names, [3, 2, 0]))
+    assert [(p["x"], p["y"]) for p in second] == list(zip(names, [0, 2, 2]))

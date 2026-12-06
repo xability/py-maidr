@@ -10,6 +10,7 @@ from maidr.util.legend_names import legend_of, names_for
 from maidr.util.confidence_band import band_edges_at
 from maidr.util.line_error_bars import intervals_of
 from maidr.util.named_pr_curve import named_pr_curve
+from maidr.util.line_selector import line_selector
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.maidr_plot import MaidrPlot
 from maidr.exception.extraction_error import ExtractionError
@@ -435,7 +436,7 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
                 continue
             gid = line.get_gid()
             if gid:
-                selectors.append(f"g[id='{gid}'] path")
+                selectors.append(line_selector(gid, line))
             else:
                 selectors.append("g[maidr='true'] > path")
 

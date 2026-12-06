@@ -37,6 +37,7 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot.maidr_plot import MaidrPlot
 from maidr.survival import keep_every_vertex
+from maidr.util.line_selector import line_selector
 from maidr.util.named_pr_curve import named_pr_curve
 
 #: Prefix of the columns that carry an aesthetic's value from before its scale
@@ -703,7 +704,7 @@ def _series_layer(
                 # 128 or more as it draws it, which leaves maidr.js fewer
                 # vertices than points to pair them with.
                 keep_every_vertex(lines[0])
-                selectors.append(f"g[id='{_gid(lines[0])}'] path")
+                selectors.append(line_selector(_gid(lines[0]), lines[0]))
             else:
                 highlight = False
 
@@ -1169,7 +1170,7 @@ def _percentile_band(
                 # collection is written as a path, or as a `<use>` of one.
                 selectors=[
                     f"g[id='{poly}'] > path, g[id='{poly}'] > g > use",
-                    f"g[id='{_gid(strokes[0])}'] path",
+                    line_selector(_gid(strokes[0]), strokes[0]),
                 ],
             )
         )

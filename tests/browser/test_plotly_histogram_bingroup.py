@@ -71,9 +71,18 @@ def _js(value: float) -> str:
     return str(int(value)) if value.is_integer() else repr(value)
 
 
+def _centre(position) -> float:
+    """A bar's place along the binned axis: a number, or the centre of the
+    range a stacked bar's bin is named by, ``"0 through 5"``."""
+    if not isinstance(position, str):
+        return position
+    low, high = (_edge(part) for part in position.split(" through "))
+    return (low + high) / 2
+
+
 def _bars(points: list[dict], binned: str, counted: str) -> list[str]:
     return [
-        f"{_js(point[binned])}={_js(point[counted])}"
+        f"{_js(_centre(point[binned]))}={_js(point[counted])}"
         for point in points
         if point[counted]
     ]
@@ -220,6 +229,10 @@ def _cases() -> dict:
         ),
         "one bingroup, an end on the first": _overlay(
             first={"xbins": {"end": 4, "size": 2}}
+        ),
+        "a stack, a start on the second": go.Figure(
+            [go.Histogram(x=_A), go.Histogram(x=_B, xbins={"start": 3.3})],
+            layout={"barmode": "stack"},
         ),
         "one bingroup, the second legend-only": _overlay(
             second={"visible": "legendonly"}
