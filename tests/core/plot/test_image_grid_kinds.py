@@ -97,7 +97,9 @@ def test_a_boolean_mesh_reads_the_same_way():
     fig, ax = plt.subplots()
     ax.pcolormesh(np.array([[True, False], [False, True]]))
 
-    assert _points(fig) == [[[1.0, 0.0], [0.0, 1.0]]]
+    # Top row first as drawn (#985): row 0 is at the bottom of the upright
+    # axis, so it comes last.
+    assert _points(fig) == [[[0.0, 1.0], [1.0, 0.0]]]
 
 
 def test_a_mask_reads_the_same_under_an_explicit_format():

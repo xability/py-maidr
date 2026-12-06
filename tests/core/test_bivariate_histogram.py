@@ -303,7 +303,9 @@ def test_a_second_bivariate_histogram_on_the_same_axes_registers_too() -> None:
     assert (first._own_grid, second._own_grid) == (one, other)
     # The second call swaps the variables, so its grid is the first's
     # transposed over other bins: the two readings cannot be the same grid.
-    assert first.schema["data"]["x"] == second.schema["data"]["y"]
+    # The rows are named top first as drawn (#985), the columns left to
+    # right, so one is the other turned round.
+    assert first.schema["data"]["x"] == second.schema["data"]["y"][::-1]
     assert first.schema["data"]["x"] != second.schema["data"]["x"]
 
 

@@ -114,17 +114,30 @@ def _parses_as_strict_json(fig) -> None:
     ],
 )
 class TestACellWithNoValue:
+    @staticmethod
+    def _in_array_order(fig, ax) -> list[list]:
+        """
+        The emitted grid with ``HOLED``'s row 0 first.
+
+        Rows are emitted top row first as drawn (#985): ``heatmap`` and
+        ``imshow`` draw row 0 at the top of an inverted y axis, the meshes at
+        the bottom of an upright one, whose rows therefore come out turned
+        over.
+        """
+        points = _points(fig)
+        return points if ax.yaxis_inverted() else points[::-1]
+
     def test_it_is_emitted_as_null_rather_than_nan(self, name, draw):
         fig, ax = plt.subplots()
         draw(ax)
 
-        assert _points(fig)[0][1] is None
+        assert self._in_array_order(fig, ax)[0][1] is None
 
     def test_the_measured_cells_are_untouched(self, name, draw):
         fig, ax = plt.subplots()
         draw(ax)
 
-        points = _points(fig)
+        points = self._in_array_order(fig, ax)
 
         assert points[0][0] == 1.0
         assert points[1] == [3.0, 4.0]

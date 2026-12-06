@@ -1819,16 +1819,23 @@ class PlotReader:
         left = x - dw * next((f for k, f in _ANCHOR_X.items() if k in anchor), 0.5)
         bottom = y - dh * next((f for k, f in _ANCHOR_Y.items() if k in anchor), 0.5)
         cell_w, cell_h = dw / width, dh / height
-        # Drawn row r (0 at the bottom) and column c (0 at the left) hold
+        # Row r (0 at the lowest y) and column c (0 at the left) hold
         # array[row_at(r), col_at(c)], whichever corner ``origin`` names.
         row_at = (lambda r: height - 1 - r) if "top" in origin else (lambda r: r)
         col_at = (lambda c: width - 1 - c) if "right" in origin else (lambda c: c)
+        # The rows from the bottom of the plot up. A flipped y range draws the
+        # lowest y at the top: measured on ``af1d01b``, an image under
+        # ``figure(y_range=Range1d(12, 10))`` emitted the row drawn at the
+        # bottom first, so ArrowUp moved down the plot (#985).
+        drawn = list(range(height))
+        if _range_flipped(_y_range_of(self._plot, renderer)):
+            drawn.reverse()
 
         centres_x = [_clean(left + (c + 0.5) * cell_w) for c in range(width)]
-        centres_y = [_clean(bottom + (r + 0.5) * cell_h) for r in range(height)]
+        centres_y = [_clean(bottom + (r + 0.5) * cell_h) for r in drawn]
         bottom_up = [
             [to_native(array[row_at(r), col_at(c)]) for c in range(width)]
-            for r in range(height)
+            for r in drawn
         ]
         grid = [[[cx, cy] for cx in centres_x] for cy in centres_y]
         heat = {
@@ -2324,6 +2331,59 @@ def _factor_key(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return tuple(_factor_key(v) for v in value)
     return to_native(value)
+
+
+def _y_range_of(plot: Any, renderer: Any) -> Any:
+    """
+    The y range a renderer is drawn against: the plot's, or the extra range
+    its ``y_range_name`` names.
+
+    Parameters
+    ----------
+    plot : bokeh.models.Plot
+        The plot the renderer is in.
+    renderer : bokeh.models.GlyphRenderer
+        The renderer.
+
+    Returns
+    -------
+    bokeh.models.Range
+        The range.
+    """
+    name = getattr(renderer, "y_range_name", "default")
+    if name != "default" and name in plot.extra_y_ranges:
+        return plot.extra_y_ranges[name]
+    return plot.y_range
+
+
+def _range_flipped(axis_range: Any) -> bool:
+    """
+    Whether a numeric range draws its larger end at the start of the axis.
+
+    A ``Range1d`` does when its ``start`` is larger than its ``end``; a
+    ``DataRange1d`` when it is ``flipped``, or given such a ``start`` and
+    ``end`` -- the two turn it over each, so both together leave it as it
+    was. A ``FactorRange`` cannot be flipped.
+
+    Parameters
+    ----------
+    axis_range : bokeh.models.Range
+        The range.
+
+    Returns
+    -------
+    bool
+        True when the axis runs from its largest value to its smallest.
+    """
+    start = getattr(axis_range, "start", None)
+    end = getattr(axis_range, "end", None)
+    given = (
+        isinstance(start, Number)
+        and isinstance(end, Number)
+        and not isinstance(start, bool)
+        and start > end
+    )
+    return bool(getattr(axis_range, "flipped", False)) != given
 
 
 def _factors(factor_range: Any, seen: list) -> list:

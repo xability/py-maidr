@@ -99,8 +99,10 @@ def test_hist2d_extracts_the_bin_counts_as_a_grid():
 
     points = _plots(fig)[0]._extract_plot_data()["points"]
 
-    # `hist2d` counts are indexed [x, y]; the drawn mesh is [y, x].
-    assert points == counts.T.tolist()
+    # `hist2d` counts are indexed [x, y]; the drawn mesh is [y, x], its row 0
+    # at the bottom of the upright y axis. Rows are emitted top first as
+    # drawn (#985), so the last row of `counts.T` comes first.
+    assert points == counts.T[::-1].tolist()
 
 
 def test_hist2d_supports_highlighting():
