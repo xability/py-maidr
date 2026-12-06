@@ -34,6 +34,7 @@ _HORIZONTAL = "h"
 
 _logger = logging.getLogger(__name__)
 
+
 def is_violin_trace(trace: dict) -> bool:
     """
     Return whether *trace* is a plotly violin.

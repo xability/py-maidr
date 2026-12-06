@@ -385,9 +385,7 @@ def samples_on_dates(
     """
     horizontal = any(_trace_is_horizontal(trace) for trace in traces)
     axis = plot._layout.get(plot._xaxis_name if horizontal else plot._yaxis_name)
-    return axis_holds_dates(
-        axis, "x" if horizontal else "y", axis_traces or traces
-    )
+    return axis_holds_dates(axis, "x" if horizontal else "y", axis_traces or traces)
 
 
 def axis_holds_dates(axis: Any, letter: str, traces: list[dict]) -> bool:
