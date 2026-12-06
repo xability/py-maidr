@@ -55,9 +55,42 @@ def test_a_hidden_trace_takes_no_place():
         ]
     )
 
-    assert [selector for _, selector in _selectors(fig)][0] == (
-        f"{PREFIX}:nth-of-type(1) .point > path"
+    # The visible bar is the first group and the histogram the second: the
+    # hidden bar shifts neither.
+    assert _selectors(fig) == [
+        ("bar", f"{PREFIX}:nth-of-type(1) .point > path"),
+        ("hist", f"{PREFIX}:nth-of-type(2) .point > path"),
+    ]
+
+
+def test_overlaid_histograms_each_name_their_own_group():
+    # #1027: one histogram layer per colour, overlaid.
+    fig = go.Figure(
+        [go.Histogram(x=[1.1, 2.5], name="a"), go.Histogram(x=[3.3, 4.1], name="b")]
+    ).update_layout(barmode="overlay")
+
+    assert [selector for _, selector in _selectors(fig)] == [
+        f"{PREFIX}:nth-of-type(1) .point > path",
+        f"{PREFIX}:nth-of-type(2) .point > path",
+    ]
+
+
+def test_a_stack_of_bars_after_a_histogram_names_its_own_groups():
+    fig = go.Figure(
+        [
+            go.Histogram(x=[1.1, 2.5]),
+            go.Bar(x=[1, 2], y=[1, 2]),
+            go.Bar(x=[1, 2], y=[2, 1]),
+        ]
+    ).update_layout(barmode="stack")
+    stack = next(
+        selector for kind, selector in _selectors(fig) if kind == "stacked_bar"
     )
+
+    assert stack == [
+        [f"{PREFIX}:nth-of-type(2) .point:nth-of-type({i}) > path" for i in (1, 2)],
+        [f"{PREFIX}:nth-of-type(3) .point:nth-of-type({i}) > path" for i in (1, 2)],
+    ]
 
 
 @pytest.mark.parametrize(

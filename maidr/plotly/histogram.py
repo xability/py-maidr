@@ -16,6 +16,7 @@ from maidr.plotly.date_bins import (
     more_dates,
     placed_unread,
 )
+from maidr.plotly.bar import trace_bars
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 
 
@@ -693,8 +694,6 @@ class PlotlyHistogramPlot(PlotlyPlot):
         return schema
 
     def _get_selector(self) -> str:
-        from maidr.plotly.bar import trace_bars
-
         group = trace_bars(self._subplot_css_prefix(), self.trace_group)
         return f"{group} .point > path"
 

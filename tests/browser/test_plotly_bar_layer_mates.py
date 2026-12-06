@@ -1,13 +1,16 @@
-"""A bar or histogram beside another bar trace is outlined on its own bars (#1033).
+"""A bar or histogram beside another bar trace is outlined on its own bars.
 
 Plotly draws every bar and histogram trace of a subplot into one
-``g.barlayer``. A layer read from one trace named every trace's bars there,
-so maidr.js found more bars than points, outlined none, and warned that the
-selectors resolved to nothing. Each such layer now names its own trace's
-group.
+``g.barlayer``. A layer read from one trace named every trace's bars there:
+beside another such trace, maidr.js found more bars than points, outlined
+none, and warned that the selectors resolved to nothing (#1033, #1027); a
+stack of bars after a histogram had its first series outlined on the
+histogram's bars. Each such layer now names its own trace's group.
 
-These walk each layer of a few such figures and hold each outline to the
-bar plotly drew for the trace and the position announced.
+Each layer is walked from its first point to its last, and at every step
+the outline must be the bar plotly drew for that layer's trace at that
+place: the drawn bars of the trace, read from plotly's own ``__data__`` and
+ordered across the axis, are what the walk is held to.
 
 plotly.js is linked from ``cdn.plot.ly``; the page is handed the copy the
 installed ``plotly`` package ships instead, so nothing here needs a network.
@@ -31,11 +34,18 @@ import maidr  # noqa: E402
 #: The plotly.js the installed package ships.
 _PLOTLY_JS = Path(plotly.__file__).parent / "package_data" / "plotly.min.js"
 
-#: Where the core writes what it announces for the current point.
-_TEXT = "#maidr-text-container"
+#: The bars plotly drew for the trace named, as (trace, position), in the
+#: order they stand across the axis.
+_DRAWN = """(name) => [...document.querySelectorAll(".barlayer .trace.bars")]
+  .filter((group) => group.__data__[0].trace.name === name)
+  .flatMap((group) => [...group.querySelectorAll(".point")]
+    .filter((point) => point.querySelector("path"))
+    .map((point) => [name, point.__data__.p]))
+  .sort((a, b) => a[1] - b[1])"""
 
-#: The bar plotly drew under each visible outline: its trace's name and its
-#: position, found by the screen box it shares with the outline.
+#: The bar plotly drew under each visible outline, as (trace, position),
+#: found by the screen box it shares with the outline; null for an outline
+#: on no bar.
 _OUTLINED = """() => {
   const outlines = [...document.querySelectorAll("svg [data-maidr-owned]")]
     .filter((e) => getComputedStyle(e).visibility !== "hidden"
@@ -47,7 +57,7 @@ _OUTLINED = """() => {
   return outlines.map((outline) => {
     const bar = bars.find((candidate) => same(box(candidate), box(outline)));
     if (!bar) return null;
-    return {name: bar.closest(".trace").__data__[0].trace.name, at: bar.parentNode.__data__.p};
+    return [bar.closest(".trace").__data__[0].trace.name, bar.parentNode.__data__.p];
   });
 }"""
 
@@ -57,23 +67,26 @@ _UNRESOLVED = "resolved to no element this layer can highlight"
 A = [1.1, 1.2, 2.5, 6.5]
 B = [2.2, 3.3, 3.4, 4.1]
 BAR = {"x": [1, 3], "y": [1, 2], "name": "bar"}
+#: The same bins for both overlaid histograms, so each trace is binned as
+#: plotly bins it whatever plotly makes of a bin group.
+BINS = {"start": 0, "end": 8, "size": 2}
 
-#: Each figure, and what each layer is announced and outlined at as it is
-#: walked with Right twice: (name, position) per step, layer by layer.
+#: Each figure, and the trace whose bars each layer, in the order the
+#: layers are read, is walked along (a stack is walked along its first).
 FIGURES = {
     "a bar before a stack of histograms": (
         lambda: go.Figure(
             [go.Bar(**BAR), go.Histogram(x=A, name="a"), go.Histogram(x=B, name="b")]
         ).update_layout(barmode="stack"),
-        [[("a", 1), ("a", 3)], [("bar", 1), ("bar", 3)]],
+        ["a", "bar"],
     ),
     "a bar before a histogram": (
         lambda: go.Figure([go.Bar(**BAR), go.Histogram(x=A, name="a")]),
-        [[("bar", 1), ("bar", 3)], [("a", 2.5), ("a", 7.5)]],
+        ["bar", "a"],
     ),
     "a histogram before a bar": (
         lambda: go.Figure([go.Histogram(x=A, name="a"), go.Bar(**BAR)]),
-        [[("a", 2.5), ("a", 7.5)], [("bar", 3), None]],
+        ["a", "bar"],
     ),
     "two bars overlaid": (
         lambda: go.Figure(
@@ -82,7 +95,29 @@ FIGURES = {
                 go.Bar(x=[1, 3], y=[2, 1], name="q"),
             ]
         ).update_layout(barmode="overlay"),
-        [[("p", 1), ("p", 3)], [("q", 3), None]],
+        ["p", "q"],
+    ),
+    # #1027: one histogram layer per trace, overlaid.
+    "two histograms overlaid": (
+        lambda: go.Figure(
+            [
+                go.Histogram(x=A, name="a", xbins=BINS),
+                go.Histogram(x=B, name="b", xbins=BINS),
+            ]
+        ).update_layout(barmode="overlay"),
+        ["a", "b"],
+    ),
+    # A stack of bars after a histogram: its first series was outlined on
+    # the histogram's bars.
+    "a histogram before a stack of bars": (
+        lambda: go.Figure(
+            [
+                go.Histogram(x=[1.1, 2.5], name="h"),
+                go.Bar(x=[1, 2], y=[1, 2], name="p"),
+                go.Bar(x=[1, 2], y=[2, 1], name="q"),
+            ]
+        ).update_layout(barmode="stack"),
+        ["p", "h"],
     ),
 }
 
@@ -113,34 +148,38 @@ def _open(browser, fig, tmp_path: Path):
     return page, errors, warnings
 
 
-def _step(page, key: str) -> list:
-    page.keyboard.press(key)
-    page.wait_for_timeout(300)
-    return page.evaluate(_OUTLINED)
+def _press(page, key: str, times: int = 1) -> None:
+    for _ in range(times):
+        page.keyboard.press(key)
+        page.wait_for_timeout(250)
+
+
+def _walk(page, count: int) -> list:
+    """The outlines from the layer's first point to its last."""
+    _press(page, "ArrowLeft", count + 1)
+    # Left from the first point says there is no more; Right then Left puts
+    # the walk on the first point, outlined.
+    _press(page, "ArrowRight")
+    _press(page, "ArrowLeft")
+    seen = [page.evaluate(_OUTLINED)]
+    for _ in range(count - 1):
+        _press(page, "ArrowRight")
+        seen.append(page.evaluate(_OUTLINED))
+    return seen
 
 
 @pytest.mark.parametrize("name", sorted(FIGURES))
 def test_each_layer_is_outlined_on_its_own_bars(browser, tmp_path, name):
-    build, expected = FIGURES[name]
+    build, traces = FIGURES[name]
     page, errors, warnings = _open(browser, build(), tmp_path)
     try:
-        first = [_step(page, "ArrowRight"), _step(page, "ArrowRight")]
-        # The second layer starts where the first left off; one step back
-        # and one on reads its bars from the same place every time.
-        page.keyboard.press("PageUp")
-        page.wait_for_timeout(300)
-        second = [page.evaluate(_OUTLINED), _step(page, "ArrowRight")]
-        seen = [
-            [None if not step else (step[0]["name"], step[0]["at"]) for step in layer]
-            for layer in (first, second)
-        ]
-        want = [[step for step in layer] for layer in expected]
-        # The last step of a layer with nothing further keeps its outline.
-        for layer_seen, layer_want in zip(seen, want):
-            for got, wanted in zip(layer_seen, layer_want):
-                if wanted is not None:
-                    assert got == wanted, (seen, want)
-        assert all(len(step) <= 1 for layer in (first, second) for step in layer)
+        for layer, trace in enumerate(traces):
+            if layer:
+                _press(page, "PageUp")
+            drawn = [list(bar) for bar in page.evaluate(_DRAWN, trace)]
+            assert drawn, (name, trace)
+            seen = _walk(page, len(drawn))
+            assert seen == [[bar] for bar in drawn], (name, trace, seen, drawn)
         assert not [w for w in warnings if _UNRESOLVED in w], warnings
         assert not errors, errors
     finally:

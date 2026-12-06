@@ -781,7 +781,13 @@ class PlotlyMaidr:
                 from maidr.plotly.grouped_bar import PlotlyGroupedBarPlot
 
                 plot = PlotlyGroupedBarPlot(
-                    bar_traces, layout, _combined_type(), **axis_kwargs
+                    bar_traces,
+                    layout,
+                    _combined_type(),
+                    layer_positions=[
+                        layer_position(group_traces, t) for t in bar_traces
+                    ],
+                    **axis_kwargs,
                 )
                 plot.row_index = row
                 plot.col_index = col
