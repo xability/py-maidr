@@ -41,6 +41,7 @@ from maidr.patch.common import (
     resolve_orientation,
     wrap_seaborn,
 )
+from maidr.patch.violin_observations import register_inner_observations
 from maidr.util.mixin.extractor_mixin import LevelExtractorMixin
 
 if TYPE_CHECKING:
@@ -358,6 +359,22 @@ def sns_categorical_violins(
                 for collection in panel_ax.collections
                 if collection not in before_polys.get(id(panel_ax), set())
             ],
+        )
+
+        # The observations `inner="point"` and `inner="stick"` draw inside
+        # each violin, registered after the density so they follow it in the
+        # schema. A no-op for every other `inner`.
+        register_inner_observations(
+            panel_ax,
+            panel,
+            instance,
+            inner,
+            [
+                collection
+                for collection in panel_ax.collections
+                if collection not in before_polys.get(id(panel_ax), set())
+            ],
+            split=bool(_argument("split", wrapped, args, kwargs)),
         )
 
     return drawn

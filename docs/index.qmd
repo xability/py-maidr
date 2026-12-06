@@ -235,6 +235,8 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
     * Note: With `inner="quart"`, the three quartile lines are read in place of the inner box: the 25%, 50% and 75% values are the lines' own, and the minimum and maximum are the group's smallest and largest value, which the chart does not mark.
 
+    * Note: With `inner="point"` or `inner="stick"`, the observations drawn inside each violin are read as a layer of points per violin, after the KDE layer, and there is no box layer.
+
 * `sns.heatmap()`: Heatmap having one x (categorical) and one y (categorical) and z (numerical) axis.
 
 * `sns.scatterplot()`: Scatter plot having one x (numerical) and one y (numerical) axis.
