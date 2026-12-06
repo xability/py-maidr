@@ -133,9 +133,13 @@ class TestJointBinning:
         # Guards the assertion above against passing for the wrong reason: on
         # its own the narrow sample really does get a much finer grid, so the
         # joint grid is doing work rather than coinciding.
+        #
+        # Counted over the bins with something in them: every series of the
+        # group runs over the same bins, the other sample's included (#1006).
         alone = only_layer(px.histogram(pd.DataFrame({"v": NARROW}), x="v"))
         grouped = only_layer(px.histogram(frame(), x="v", color="h"))
-        assert len(alone["data"]) > len(grouped["data"][0])
+        held = [point for point in grouped["data"][0] if point["y"]]
+        assert len([point for point in alone["data"] if point["y"]]) > len(held)
 
     def test_every_series_is_binned_on_the_same_edges(self):
         layer = only_layer(stacked(SMALL_A, SMALL_B))
@@ -151,10 +155,13 @@ class TestJointBinning:
     def test_a_trace_with_nothing_in_it_keeps_its_place(self):
         # The series' names have to stay paired with their data, so an empty
         # trace holds its slot rather than shifting every later series' name
-        # onto the wrong values.
+        # onto the wrong values. It counts nothing at each of the group's
+        # bins, and draws no bar at any (#1006).
         layer = only_layer(stacked(SMALL_A, []))
         assert len(layer["data"]) == 2
-        assert layer["data"][1] == []
+        assert len(layer["data"][1]) == len(layer["data"][0])
+        assert {point["y"] for point in layer["data"][1]} == {0}
+        assert all(cell is None for cell in layer["selectors"][1])
 
 
 class TestTheGroupCountsTheWayASingleTraceDoes:
@@ -187,7 +194,9 @@ class TestTheGroupCountsTheWayASingleTraceDoes:
         first, second = only_layer(figure)["data"]
 
         assert [point["y"] for point in first] == [1, 2, 2]
-        assert [point["y"] for point in second] == [1, 1]
+        # The second trace draws no bar at the third bin; it counts nothing
+        # there (#1006).
+        assert [point["y"] for point in second] == [1, 1, 0]
 
     def test_an_aggregating_histfunc_agrees_with_the_count(self):
         """The path that was already right, asserted beside the one that was not.
@@ -299,8 +308,9 @@ class TestBarnormValuesStayRaw:
         first = [point["y"] for point in layer["data"][0]]
         # Plotly draws 100 and 25 for these; the counts were 4 and 1. This
         # test previously asserted the counts, to pin the divergence until
-        # #409 was taken.
-        assert first == [100.0, 25.0]
+        # #409 was taken. The third bin is the second trace's alone, where
+        # the first draws no bar and holds no share (#1006).
+        assert first == [100.0, 25.0, 0.0]
 
     def test_the_type_still_reports_the_normalization(self):
         layer = only_layer(stacked(SMALL_A, SMALL_B, barnorm="percent"))
