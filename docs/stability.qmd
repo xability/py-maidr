@@ -41,7 +41,7 @@ mark their own docs the same way.
 | `LINE` | `line` | `ax.plot`, `sns.lineplot` |
 | `PIE` | `pie` | `ax.pie` |
 | `SCATTER` | `point` | `ax.scatter`, `sns.scatterplot` |
-| `SMOOTH` | `smooth` | `sns.regplot`, `sns.lmplot` |
+| `SMOOTH` | `smooth` | `sns.regplot`, `sns.lmplot`, `sns.residplot(lowess=True)` |
 | `STACKED` | `stacked_bar` | stacked bars |
 | `STEP` | `step` | `ax.step` |
 | `VIOLIN_BOX` | `violin_box` | `sns.violinplot` |

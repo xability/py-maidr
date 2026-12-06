@@ -16,6 +16,7 @@ from maidr.core.enum import PlotType
 from maidr.core.enum.smooth_keywords import SMOOTH_KEYWORDS
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.maidr_plot import GROUP_NAME
+from maidr.core.plot.regplot import DRAWS_NO_BAND
 from maidr.core.plot.scatterplot import DRAWN_POINTS, _rgba
 from maidr.patch.common import (
     MAX_INTERVAL_VERTICES,
@@ -24,6 +25,7 @@ from maidr.patch.common import (
     prospective_axes,
     wrap_seaborn,
 )
+from maidr.patch.scatterplot import scatter as _scatter_patch
 from maidr.util.legend_names import name_for, own_label
 
 
@@ -332,6 +334,151 @@ def regplot(wrapped, instance, args, kwargs) -> Axes:
     return drawn
 
 
+def _residual_curves(axes: Axes, added_lines: list[Line2D]) -> list[Line2D]:
+    """
+    The fitted curves among the lines a ``residplot`` call drew.
+
+    ``seaborn.residplot`` (0.13.2) adds up to two lines to the axes: the
+    dotted zero line, ``ax.axhline(0, ls=":", c=".2")``, on every call, and
+    the fit of the residuals when ``lowess=True``. The color probe
+    ``_RegressionPlotter.plot`` draws, ``ax.plot([], [])``, is removed before
+    the call returns and is not among them.
+
+    The zero line is told apart by its transform, the test
+    ``MultiLinePlot._is_in_data_space`` uses: ``axhline`` blends the axes
+    transform on x with the data transform on y, so its x values are 0 and 1
+    whatever the data. A line positioned by anything other than the axes'
+    data transform is left out for the same reason -- its coordinates are not
+    values of the chart -- which also declines a curve the caller moved with
+    ``line_kws={"transform": ...}``.
+
+    Parameters
+    ----------
+    axes : Axes
+        The axes the call drew on.
+    added_lines : list of Line2D
+        The lines on the axes that were not there before the call.
+
+    Returns
+    -------
+    list of Line2D
+        The lines in data space that have at least one vertex.
+    """
+    return [
+        line
+        for line in added_lines
+        if line.get_transform() is axes.transData
+        and np.asarray(line.get_xydata()).size > 0
+    ]
+
+
+def residplot(wrapped, instance, args, kwargs) -> Axes:
+    """
+    Register ``seaborn.residplot`` as the layers it drew.
+
+    ``residplot`` was not wrapped, so the matplotlib patches read it: the
+    residual scatter through ``Axes.scatter`` and, with ``lowess=True``, the
+    fitted curve through ``Axes.plot``, which types every line ``line``.
+    Measured on seaborn 0.13.2 with 90 observations::
+
+        regplot(lowess=True)     point (90), smooth (1 x 30)
+        residplot(lowess=True)   point (90), line (1 x 90)
+
+    The same fit of the same kind, read as a fit in one and as a data series
+    in the other. The ``line`` also carried the curve at the 90 observed x
+    values lowess returns, so its steps bunched where the sample did. And a
+    ``regplot`` on the same axes dropped it altogether, because a ``smooth``
+    supersedes the ``line`` layers of its axes
+    (``Maidr._superseded_line_layers``).
+
+    Read here rather than by a rule inside the ``Axes.plot`` patch, because
+    only this call knows the line is a fit: seaborn gives the curve no label
+    for ``_looks_smooth`` to match, and by the time ``Axes.plot`` runs nothing
+    on the line says who drew it. The lines and collections on the axes are
+    snapshotted before the draw, as ``regplot`` does, and the draw runs in the
+    internal context so that neither matplotlib patch registers it a second
+    time.
+
+    What is registered:
+
+    * the residual scatter, by the ``Axes.scatter`` patch itself, handed the
+      collection this call drew. That is the patch that read it before, so
+      its data, axes, selectors and name are produced by the same code;
+    * each fitted curve the call drew, as a ``smooth`` layer through
+      ``_register_curves`` -- the registration ``regplot`` uses, so it is
+      thinned to the same 30 evenly spaced points and named from the legend
+      the same way. It is registered as having no band
+      (``DRAWS_NO_BAND``): ``residplot`` fits with ``ci=None``, so a shaded
+      region that brackets the curve belongs to another call.
+
+    The zero line is not registered (see :func:`_residual_curves`), so a call
+    without ``lowess=True`` is one ``point`` layer, as before. The curve is
+    whatever seaborn drew: with ``order=2, lowess=True`` seaborn 0.13.2 draws
+    the order-2 polynomial fit of the residuals rather than a lowess, and
+    that fit is what is read.
+
+    Parameters
+    ----------
+    wrapped : Callable
+        The original ``seaborn.residplot``.
+    instance : Any
+        Unused; seaborn's plotting functions are module level.
+    args, kwargs
+        The caller's arguments, passed through untouched.
+
+    Returns
+    -------
+    Axes
+        Whatever seaborn returned.
+    """
+    if ContextManager.is_internal_context():
+        return _draw_quietly(wrapped, args, kwargs)
+
+    # The artists themselves rather than their ids, as in `regplot` above.
+    target = prospective_axes(kwargs)
+    before_lines = set(target.lines) if target is not None else set()
+    before_collections = set(target.collections) if target is not None else set()
+
+    with ContextManager.set_internal_context():
+        axes = _draw_quietly(wrapped, args, kwargs)
+
+    if not isinstance(axes, Axes):
+        return axes
+
+    points = next(
+        (
+            collection
+            for collection in axes.collections
+            if isinstance(collection, PathCollection)
+            and collection not in before_collections
+        ),
+        None,
+    )
+    if points is not None:
+        # The `Axes.scatter` patch, given a draw that hands back the
+        # collection already drawn. It declines an empty collection, splits a
+        # legend-named hue and names the layer from the collection's label
+        # exactly as it did when it saw seaborn's own `ax.scatter` call.
+        _scatter_patch(lambda *a, **k: points, axes, (), {})
+
+    curves = _residual_curves(
+        axes, [line for line in axes.lines if line not in before_lines]
+    )
+    # `residplot` fits with `ci=None` and shades nothing, so the curve is
+    # registered as having no band rather than left to find a neighbouring
+    # `regplot`'s on the same axes.
+    _register_curves(
+        axes,
+        curves,
+        instance,
+        (),
+        {DRAWS_NO_BAND: True},
+        _group_named(axes, _group_color(None, curves)),
+    )
+
+    return axes
+
+
 def _looks_smooth(label: str) -> bool:
     """
     Whether a line's label says it is a fitted curve.
@@ -420,3 +567,4 @@ def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn function.
     wrap_seaborn("regplot", regplot)
+    wrap_seaborn("residplot", residplot)

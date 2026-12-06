@@ -19,6 +19,16 @@ from maidr.util.svg_utils import (
 #: Default maximum number of output points per smooth curve.
 _DEFAULT_MAX_SMOOTH_POINTS = 30
 
+#: The keyword a patch sets to say the call that drew this curve shaded no
+#: interval around it, so none is looked for. Without it the layer asks every
+#: shaded region on the axes whether it brackets the curve, which is right
+#: for a ``regplot`` and its own band and wrong for a curve drawn without
+#: one beside another call's band: ``sns.residplot`` fits with ``ci=None``,
+#: and measured over a ``regplot`` of twelve observations on the same axes
+#: its lowess curve was given the regression's interval in 18 of 80 charts.
+#: Named once and imported at both ends, as ``DRAWN_POINTS`` is.
+DRAWS_NO_BAND = "_maidr_draws_no_band"
+
 
 
 class SmoothPlot(MaidrPlot):
@@ -56,6 +66,7 @@ class SmoothPlot(MaidrPlot):
         self._regression_line = kwargs.get("regression_line", None)
         self._poly_gid = kwargs.get("poly_gid", None)
         self._is_polycollection = kwargs.get("is_polycollection", False)
+        self._draws_no_band = bool(kwargs.get(DRAWS_NO_BAND, False))
 
     def render(self) -> dict:
         """
@@ -201,5 +212,8 @@ class SmoothPlot(MaidrPlot):
             Lower and upper bounds at each x, or ``(None, None)`` when the
             chart draws no band (``ci=None``).
         """
+        if self._draws_no_band:
+            # The patch knows its call shaded nothing; see `DRAWS_NO_BAND`.
+            return None, None
         lower, upper, _ = band_edges_at(self.ax, x_data, y_data)
         return lower, upper
