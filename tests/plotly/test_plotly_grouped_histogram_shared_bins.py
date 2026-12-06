@@ -60,8 +60,18 @@ def test_every_trace_has_a_cell_at_every_bin(barmode, plot_type):
 
     assert layer["type"] is plot_type
     assert _rows(layer) == [
-        [("0 – 2", 2), ("2 – 4", 1), ("4 – 6", 0), ("6 – 8", 1)],
-        [("0 – 2", 0), ("2 – 4", 3), ("4 – 6", 1), ("6 – 8", 0)],
+        [
+            ("0 through 2", 2),
+            ("2 through 4", 1),
+            ("4 through 6", 0),
+            ("6 through 8", 1),
+        ],
+        [
+            ("0 through 2", 0),
+            ("2 through 4", 3),
+            ("4 through 6", 1),
+            ("6 through 8", 0),
+        ],
     ]
     assert layer["selectors"] == [
         [_cell(1, 1), _cell(1, 2), _cell(1, 3), _cell(1, 4)],
@@ -80,8 +90,18 @@ def test_a_bin_with_no_answer_is_a_gap():
     (layer,) = _layers(fig)
 
     assert _rows(layer) == [
-        [("0 – 2", 1.5), ("2 – 4", 3), ("4 – 6", None), ("6 – 8", 4)],
-        [("0 – 2", None), ("2 – 4", 2), ("4 – 6", 4), ("6 – 8", None)],
+        [
+            ("0 through 2", 1.5),
+            ("2 through 4", 3),
+            ("4 through 6", None),
+            ("6 through 8", 4),
+        ],
+        [
+            ("0 through 2", None),
+            ("2 through 4", 2),
+            ("4 through 6", 4),
+            ("6 through 8", None),
+        ],
     ]
     assert layer["selectors"] == [
         [_cell(1, 1), _cell(1, 2), None, _cell(1, 3)],
@@ -96,8 +116,18 @@ def test_a_stack_on_its_side_is_padded_alike():
     (layer,) = _layers(fig)
 
     assert [[(p["y"], p["x"]) for p in series] for series in layer["data"]] == [
-        [("0 – 2", 2), ("2 – 4", 1), ("4 – 6", 0), ("6 – 8", 1)],
-        [("0 – 2", 0), ("2 – 4", 3), ("4 – 6", 1), ("6 – 8", 0)],
+        [
+            ("0 through 2", 2),
+            ("2 through 4", 1),
+            ("4 through 6", 0),
+            ("6 through 8", 1),
+        ],
+        [
+            ("0 through 2", 0),
+            ("2 through 4", 3),
+            ("4 through 6", 1),
+            ("6 through 8", 0),
+        ],
     ]
 
 
@@ -109,8 +139,18 @@ def test_shares_are_taken_over_the_same_bins():
 
     assert layer["type"] is PlotType.NORMALIZED
     assert _rows(layer) == [
-        [("0 – 2", 100), ("2 – 4", 25), ("4 – 6", 0), ("6 – 8", 100)],
-        [("0 – 2", 0), ("2 – 4", 75), ("4 – 6", 100), ("6 – 8", 0)],
+        [
+            ("0 through 2", 100),
+            ("2 through 4", 25),
+            ("4 through 6", 0),
+            ("6 through 8", 100),
+        ],
+        [
+            ("0 through 2", 0),
+            ("2 through 4", 75),
+            ("4 through 6", 100),
+            ("6 through 8", 0),
+        ],
     ]
 
 

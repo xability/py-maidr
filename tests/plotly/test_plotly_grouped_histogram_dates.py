@@ -35,7 +35,12 @@ B = ["2024-01-01 09:50", "2024-01-01 10:15", "2024-01-01 10:45"]
 #: Plotly's hour bins for A and B together, as each bar names its bin
 #: (#1007), and each trace's counts. Every trace runs over the group's
 #: bins, B with nothing at the two it draws no bar at (#1006).
-BINS_A = ["08:00 – 09:00", "09:00 – 10:00", "10:00 – 11:00", "11:00 – 12:00"]
+BINS_A = [
+    "08:00 through 09:00",
+    "09:00 through 10:00",
+    "10:00 through 11:00",
+    "11:00 through 12:00",
+]
 COUNTS_A = [2, 1, 0, 1]
 BINS_B = BINS_A
 COUNTS_B = [0, 1, 2, 0]
@@ -48,9 +53,9 @@ def _layers(fig) -> list[dict]:
 
 def _span(label: str) -> str:
     """A bin of 2024-01-01, named as the bar names it, as its two clock times."""
-    low, high = label.split(" – ")
+    low, high = label.split(" through ")
     assert low.startswith("2024-01-01 ") and high.startswith("2024-01-01 "), label
-    return f"{low[-5:]} – {high[-5:]}"
+    return f"{low[-5:]} through {high[-5:]}"
 
 
 def _read(series: list[dict], at: str, count: str) -> tuple[list, list]:
@@ -126,8 +131,14 @@ def test_the_same_bins_on_every_trace_are_read():
     (layer,) = _layers(fig)
 
     first, second = layer["data"]
-    assert _read(first, "x", "y") == (["08:00 – 10:00", "10:00 – 12:00"], [3, 1])
-    assert _read(second, "x", "y") == (["08:00 – 10:00", "10:00 – 12:00"], [1, 2])
+    assert _read(first, "x", "y") == (
+        ["08:00 through 10:00", "10:00 through 12:00"],
+        [3, 1],
+    )
+    assert _read(second, "x", "y") == (
+        ["08:00 through 10:00", "10:00 through 12:00"],
+        [1, 2],
+    )
 
 
 def test_a_number_among_the_dates_declines_the_group():

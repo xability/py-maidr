@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import math
 from typing import Any
 
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
+from maidr.plotly.bin_names import date_edge_names, edge_name
 from maidr.plotly.date_bins import (
-    ONE_DAY,
-    ONE_MIN,
     date_bin_assignment,
     date_bin_edges,
     instants,
@@ -30,12 +28,6 @@ from maidr.plotly.plotly_plot import as_list
 #: what a sighted reader takes off the axis. r-maidr settled the same question
 #: the same way for `geom_bin_2d` (xability/r-maidr#136).
 _RANGE_SEPARATOR = " – "
-
-#: How many significant figures a bin edge is named to. Plotly's automatic
-#: widths are 1/2/5x10ⁿ, so an edge is usually short already; this only keeps
-#: an explicit ``size`` of 0.1 from reaching the reader as
-#: ``0.30000000000000004``.
-_EDGE_FIGURES = 6
 
 #: What the cells hold, said plainly, when the author named no color bar.
 #: ``histnorm`` decides the units when it is set -- measured, a ``histfunc``
@@ -205,36 +197,10 @@ def _bin_labels(edges: np.ndarray, dates: bool) -> list[str]:
     """Name each bin of one axis by the range it covers."""
     if not dates:
         return [_bin_label(edges, index) for index in range(len(edges) - 1)]
-    named = _date_edges(edges)
+    named = date_edge_names(edges)
     return [
         f"{named[index]}{_RANGE_SEPARATOR}{named[index + 1]}"
         for index in range(len(edges) - 1)
-    ]
-
-
-def _date_edges(edges: np.ndarray) -> list[str]:
-    """Write bin edges of dates as the wall-clock times plotly draws them at.
-
-    ISO dates, ``2024-01-02``, where every edge is a midnight; with the
-    hour and minute, ``2024-01-02 06:00``, where one is not; and with the
-    seconds, or the milliseconds, where an edge needs them. Every edge of an
-    axis is written to the same precision, so a range reads evenly.
-    """
-    if all(float(edge) % ONE_DAY == 0 for edge in edges):
-        unit = "D"
-    elif all(float(edge) % ONE_MIN == 0 for edge in edges):
-        unit = "m"
-    elif all(float(edge) % 1000 == 0 for edge in edges):
-        unit = "s"
-    else:
-        unit = "ms"
-    return [
-        str(
-            np.datetime_as_string(
-                np.datetime64(round(float(edge) * 1000), "us"), unit=unit
-            )
-        ).replace("T", " ")
-        for edge in edges
     ]
 
 
@@ -580,14 +546,6 @@ def _as_payload(
 def _bin_label(edges: np.ndarray, index: int) -> str:
     """Name one bin by the range it covers."""
     return (
-        f"{_edge(edges[index])}{_RANGE_SEPARATOR}{_edge(edges[index + 1])}"
+        f"{edge_name(edges[index])}{_RANGE_SEPARATOR}{edge_name(edges[index + 1])}"
     )
 
-
-def _edge(value: Any) -> str:
-    """Write one edge without the floating-point tail an exact width leaves."""
-    number = float(value)
-    if not math.isfinite(number):
-        return str(value)
-    rounded = float(f"{number:.{_EDGE_FIGURES}g}")
-    return str(int(rounded)) if rounded == int(rounded) else str(rounded)

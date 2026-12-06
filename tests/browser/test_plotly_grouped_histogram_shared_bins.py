@@ -102,10 +102,10 @@ def _step(page, key: str) -> str:
 def _read(spoken: str) -> tuple[float, str, str]:
     """The bin's centre, the value and the series, from one announcement.
 
-    A bar names its bin as ``low – high`` (#1007).
+    A bar names its bin as ``low through high`` (#1007).
     """
     found = re.fullmatch(
-        r"X is ([\d.]+) – ([\d.]+), Y is ([^,]+), Series is (\w+)", spoken
+        r"X is ([\d.]+) through ([\d.]+), Y is ([^,]+), Series is (\w+)", spoken
     )
     assert found, spoken
     low, high = float(found.group(1)), float(found.group(2))

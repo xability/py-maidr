@@ -172,7 +172,7 @@ class TestAGroupOverDates:
 
         assert layer["type"] == PlotType.STACKED.value
         # Each bar names its bin by its two dates (#1007).
-        low, high = layer["data"][0][0]["x"].split(" – ")
+        low, high = layer["data"][0][0]["x"].split(" through ")
         assert np.datetime64(low) < np.datetime64(high)
 
     def test_a_numeric_sample_is_unaffected(self):

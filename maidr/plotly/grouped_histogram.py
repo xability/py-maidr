@@ -32,10 +32,14 @@ from maidr.plotly.histogram import (
     is_temporal_sample,
     paired_arrays,
 )
-from maidr.plotly.histogram2d import _RANGE_SEPARATOR, _date_edges, _edge
+from maidr.plotly.bin_names import date_edge_names, edge_name
 from maidr.plotly.plotly_plot import PlotlyPlot
 
 _logger = logging.getLogger(__name__)
+
+#: What a bar's bin is named with between its two edges: the word maidr.js
+#: reads a single histogram's bin with.
+_THROUGH = " through "
 
 
 def is_histogram_trace(trace: dict) -> bool:
@@ -80,8 +84,8 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
 
     Emits the same ``list[list[dict]]`` shape as
     :class:`~maidr.plotly.grouped_bar.PlotlyGroupedBarPlot`: one inner list per
-    trace, each item carrying ``x`` (the bin center), ``z`` (the trace's name)
-    and ``y`` (its value). The plot type decides how the core reads them, and
+    trace, each item carrying ``x`` (the bin's range, ``0 through 2``), ``z``
+    (the trace's name) and ``y`` (its value). The plot type decides how the core reads them, and
     is worked out from ``barmode``/``barnorm`` by
     :meth:`~maidr.plotly.plotly_maidr.PlotlyMaidr._extract_plots`, the same way
     it is for bars.
@@ -135,9 +139,9 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         the *bin's position* instead of its count, which is a number belonging
         to nothing (#482).
 
-        Swapped here rather than in `_extract_plot_data` because `_normalized`
-        matches bins across series by their center, and it reads that center
-        from ``x``. Doing it at the emit boundary keeps every internal step
+        Swapped here rather than in `_extract_plot_data` so that every step
+        there is written against the one arrangement. Doing it at the emit
+        boundary keeps every internal step
         written against the one arrangement and leaves this the only place
         that knows about the other -- and it takes the swap and the key from
         one ``self._horizontal`` answer, so the two cannot drift apart again.
@@ -325,7 +329,11 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         drop_empty = histfunc in _UNDEFINED_WHEN_EMPTY and not histnorm
         widths = np.diff(edges)
 
+        # Each point's bin, by its index in the grid, kept beside the points
+        # from where the bins are counted: the steps below match bins across
+        # the series and name them by it.
         data: list[list[dict]] = []
+        bins: list[list[int]] = []
         for trace, sample, other in zip(self._traces, samples, values):
             # Counted off the assignment rather than `np.histogram`, which
             # closes its final bin where the assignment does not: a value on
@@ -340,6 +348,7 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 # A trace with nothing in the grid still holds a place in the
                 # group, so the series' names stay paired with their data.
                 data.append([])
+                bins.append([])
                 continue
 
             if other is None or histfunc == "count":
@@ -356,29 +365,33 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             fill = str(trace.get("name", ""))
 
             series: list[dict] = []
+            held: list[int] = []
             for index in range(first, last + 1):
                 if drop_empty and not present[index]:
                     continue
-                low = float(edges[index])
-                high = float(edges[index + 1])
                 value = float(bar_values[index])
                 series.append(
                     {
-                        MaidrKey.X.value: (low + high) / 2,
                         MaidrKey.Z.value: fill,
                         MaidrKey.Y.value: (
                             int(value) if value == int(value) else value
                         ),
                     }
                 )
+                held.append(index)
             data.append(series)
+            bins.append(held)
 
-        data = self._aligned(data, edges, drop_empty)
-        return self._named_by_range(self._normalized(data), edges, dates)
+        data, bins = self._aligned(data, bins, drop_empty)
+        data = self._normalized(data, bins)
+        return self._named_by_range(data, bins, edges, dates)
 
     @staticmethod
     def _named_by_range(
-        data: list[list[dict]], edges: np.ndarray, dates: bool
+        data: list[list[dict]],
+        bins: list[list[int]],
+        edges: np.ndarray,
+        dates: bool,
     ) -> list[list[dict]]:
         """Name each bar's bin by the range it covers, not by its centre.
 
@@ -386,29 +399,40 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         plotly's own hover names it so: ``(0 - 1.9, 2)`` for the first bar
         of a group binned in width 2. Read at its centre it was ``X is 1``,
         one value, with nothing to say how wide the bin is. A single
-        histogram is read as its range (``xMin``/``xMax``); a stacked or
-        grouped layer has no such fields, and its ``x`` may be text, as a
-        grouped bar's category is. So the bin is named as a
-        ``histogram2d``'s are (see :mod:`maidr.plotly.histogram2d`):
-        ``0 – 2``, or ISO dates, ``2024-01-01 08:00 – 2024-01-01 09:00``.
+        histogram is read by maidr.js from its ``xMin``/``xMax`` as ``0
+        through 2``; a stacked or grouped layer has no such fields, and its
+        ``x`` may be text, as a grouped bar's category is. So the bin is
+        written in the same words: ``0 through 2``, or ISO dates,
+        ``2024-01-01 08:00 through 2024-01-01 09:00``, the edges written as
+        a ``histogram2d``'s are (see :mod:`maidr.plotly.bin_names`). Not
+        with a dash: at a screen reader's default punctuation level
+        ``0 – 2`` is often spoken ``0 2``.
 
-        Done last, after :meth:`_normalized`, which matches bins across the
-        series by their centre.
+        Parameters
+        ----------
+        data : list of list of dict
+            The rows, their points without an ``x`` yet.
+        bins : list of list of int
+            Each point's bin, by its index in the grid.
+        edges : numpy.ndarray
+            The layer's bin edges.
+        dates : bool
+            Whether the edges are dates.
+
+        Returns
+        -------
+        list of list of dict
+            *data*, each point given its ``x``.
         """
-        centres = (edges[:-1] + edges[1:]) / 2
-        index_of = {float(centre): index for index, centre in enumerate(centres)}
-        names = _date_edges(edges) if dates else [_edge(edge) for edge in edges]
-        for series in data:
-            for point in series:
-                index = index_of[float(point[MaidrKey.X.value])]
-                point[MaidrKey.X.value] = (
-                    f"{names[index]}{_RANGE_SEPARATOR}{names[index + 1]}"
-                )
+        names = date_edge_names(edges) if dates else [edge_name(e) for e in edges]
+        for series, held in zip(data, bins):
+            for point, index in zip(series, held):
+                point[MaidrKey.X.value] = f"{names[index]}{_THROUGH}{names[index + 1]}"
         return data
 
     def _aligned(
-        self, data: list[list[dict]], edges: np.ndarray, drop_empty: bool
-    ) -> list[list[dict]]:
+        self, data: list[list[dict]], bins: list[list[int]], drop_empty: bool
+    ) -> tuple[list[list[dict]], list[list[int]]]:
         """Give every trace a cell at every bin of the layer.
 
         Plotly draws each trace's bars from its own first bin with something
@@ -430,37 +454,31 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         ----------
         data : list of list of dict
             Each trace's drawn bars, in bin order.
-        edges : numpy.ndarray
-            The layer's bin edges.
+        bins : list of list of int
+            Each bar's bin, by its index in the grid.
         drop_empty : bool
             Whether an empty bin has no answer under the layer's
             ``histfunc``.
 
         Returns
         -------
-        list of list of dict
-            The rows, padded; *data* unchanged where every trace draws a bar
-            at every bin between the first and the last.
+        tuple
+            The rows and each cell's bin; both unchanged where every trace
+            draws a bar at every bin between the first and the last.
         """
-        centres = (edges[:-1] + edges[1:]) / 2
-        index_of = {float(centre): index for index, centre in enumerate(centres)}
-        drawn = [
-            [index_of[float(point[MaidrKey.X.value])] for point in series]
-            for series in data
-        ]
-        held = [index for row in drawn for index in row]
+        held = [index for row in bins for index in row]
         if not held:
             self._drawn = None
-            return data
+            return data, bins
         span = list(range(min(held), max(held) + 1))
-        self._padded = not all(row == span for row in drawn)
+        self._padded = not all(row == span for row in bins)
         if not self._padded:
-            self._drawn = [list(range(len(row))) for row in drawn]
-            return data
+            self._drawn = [list(range(len(row))) for row in bins]
+            return data, bins
 
         rows: list[list[dict]] = []
         self._drawn = []
-        for trace, series, row in zip(self._traces, data, drawn):
+        for trace, series, row in zip(self._traces, data, bins):
             at = {index: place for place, index in enumerate(row)}
             fill = str(trace.get("name", ""))
             cells: list[dict] = []
@@ -471,25 +489,20 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                     if place is not None
                     else (None if drop_empty else 0)
                 )
-                cells.append(
-                    {
-                        MaidrKey.X.value: float(centres[index]),
-                        MaidrKey.Z.value: fill,
-                        MaidrKey.Y.value: value,
-                    }
-                )
+                cells.append({MaidrKey.Z.value: fill, MaidrKey.Y.value: value})
             rows.append(cells)
             self._drawn.append([at.get(index) for index in span])
-        return rows
+        return rows, [span for _ in rows]
 
-    def _normalized(self, data: list[list[dict]]) -> list[list[dict]]:
+    def _normalized(
+        self, data: list[list[dict]], bins: list[list[int]]
+    ) -> list[list[dict]]:
         """Rescale each bin to a common total when ``barnorm`` says to.
 
         Applied to the bar values rather than the raw counts, so it composes
         with ``histnorm`` in plotly's own order -- ``histnorm`` first, then
-        the stack rescaled. Bins are matched by center, which is shared: the
-        group already bins on one grid, so two series' bars at the same
-        position carry the same center.
+        the stack rescaled. Bins are matched by their index in the group's
+        one grid.
 
         The bar path does the same thing through the same helper; see
         :mod:`maidr.plotly.barnorm` for why the two must move together.
@@ -499,8 +512,8 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             return data
 
         pairs = [
-            [(point[MaidrKey.X.value], point[MaidrKey.Y.value]) for point in series]
-            for series in data
+            [(index, point[MaidrKey.Y.value]) for point, index in zip(series, held)]
+            for series, held in zip(data, bins)
         ]
         shares = stack_shares(pairs, self._layout.get("barmode"), scale)
         for series, series_shares in zip(data, shares):

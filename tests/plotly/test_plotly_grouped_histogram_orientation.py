@@ -42,7 +42,7 @@ SECOND = [10] * 3 + [50] * 5
 
 BIN_CENTER = 9.5
 #: The same bin as a stacked or grouped layer names it (#1007).
-BIN_RANGE = "-0.5 – 19.5"
+BIN_RANGE = "-0.5 through 19.5"
 FIRST_COUNT = 6
 
 
@@ -119,7 +119,7 @@ class TestItAgreesWithTheSingleHistogram:
         low = single[f"{category_field}Min"]
         high = single[f"{category_field}Max"]
         assert single[category_field] == BIN_CENTER
-        assert grouped[category_field] == BIN_RANGE == f"{low} – {high}"
+        assert grouped[category_field] == BIN_RANGE == f"{low} through {high}"
 
 
 class TestTheOtherFieldsSurvive:
