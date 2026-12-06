@@ -18,13 +18,11 @@ by layer: type, order, name, orientation, `axes`, the bins and the curve's
 points. Only the SVG coordinates and the selector ids are left out, since
 they depend on the figure's size and on a random id.
 
-What is declined is what `histplot` declines, and is pinned here too:
-
-* Over an outline (`element="step"` or `"poly"`, filled or not) `histplot`
-  registers the histogram and no curve; `displot` does the same.
-* `element="poly", fill=False, kde=True` is read by neither: the outline and
-  the density are both plain `Line2D`s that differ only in vertex count
-  (`_drew_outline_lines` in `maidr/patch/histogram.py`).
+When this was written, a curve over an outline (`element="step"` or
+`"poly"`) was read by neither spelling, and that was pinned here as a decline
+kept in step with `histplot`. Both spellings now read it; the tests below
+were changed to say so, and `tests/core/plot/test_outlined_histogram_kde.py`
+holds the reading itself.
 """
 
 from __future__ import annotations
@@ -379,7 +377,7 @@ def test_each_curve_in_a_grid_carries_the_name_of_the_bars_in_its_color():
 
 
 # ---------------------------------------------------------------------------
-# What is declined, in step with `histplot`.
+# Over an outline, in step with `histplot`.
 # ---------------------------------------------------------------------------
 
 
@@ -393,38 +391,37 @@ def test_each_curve_in_a_grid_carries_the_name_of_the_bars_in_its_color():
     ],
     ids=["step", "poly", "step unfilled", "step unfilled hue"],
 )
-def test_a_curve_over_an_outline_is_read_by_neither_spelling(outline):
-    """`histplot` registers the overlay only where it drew bars.
+def test_a_curve_over_an_outline_is_read_by_both_spellings(outline):
+    """`histplot` used to register the overlay only where it drew bars.
 
-    Over an outline it registers the histogram and no curve. `displot` is
-    kept to the same reading rather than made to read more than the
-    axes-level spelling of the same chart does.
+    Over an outline both spellings registered the histogram and no curve,
+    and this test pinned `displot` to that. `histplot` now reads the curve
+    over an outline, so `displot` does too: the rule was that the two agree,
+    and it still is.
     """
     data = frame()
     grid = sns.displot(data, x="x", kde=True, **outline)
     (figure_level,) = read(grid.figure)
     axes_level = histplot(data, x="x", kde=True, **outline)
 
-    # The density is drawn in both; it is the layer that is absent.
-    assert any(
-        not str(line.get_drawstyle()).startswith("steps") for line in grid.ax.lines
-    )
-    assert {layer["type"] for layer in figure_level} == {"hist"}
+    assert {layer["type"] for layer in figure_level} == {"hist", "smooth"}
     assert figure_level == axes_level
 
 
-def test_an_unfilled_poly_under_a_density_is_read_by_neither_spelling():
-    """The decline `_drew_outline_lines` records, unchanged.
+def test_an_unfilled_poly_under_a_density_is_read_by_both_spellings():
+    """The decline `_drew_outline_lines` records, no longer the last word.
 
     The outline and the density are both `drawstyle="default"` lines, so
-    neither can be told from the other and nothing is registered.
+    nothing on them tells one from the other, and nothing was registered.
+    The density is now identified by the support seaborn evaluated it at
+    (`_densities_by_support`), which leaves the other line as the outline.
     """
     grid = sns.displot(frame(), x="x", element="poly", fill=False, kde=True)
-    assert registered(grid.figure) == []
+    assert registered(grid.figure) == ["hist", "smooth"]
 
     fig, ax = plt.subplots()
     sns.histplot(frame(), x="x", element="poly", fill=False, kde=True, ax=ax)
-    assert registered(fig) == []
+    assert registered(fig) == ["hist", "smooth"]
 
 
 @pytest.mark.parametrize("kwargs", [dict(), dict(kde=False)], ids=["default", "False"])
