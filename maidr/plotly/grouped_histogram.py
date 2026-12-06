@@ -32,14 +32,10 @@ from maidr.plotly.histogram import (
     is_temporal_sample,
     paired_arrays,
 )
-from maidr.plotly.bin_names import date_edge_names, edge_name
+from maidr.plotly.bin_names import date_edge_names, edge_name, range_name
 from maidr.plotly.plotly_plot import PlotlyPlot
 
 _logger = logging.getLogger(__name__)
-
-#: What a bar's bin is named with between its two edges: the word maidr.js
-#: reads a single histogram's bin with.
-_THROUGH = " through "
 
 
 def is_histogram_trace(trace: dict) -> bool:
@@ -427,7 +423,7 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         names = date_edge_names(edges) if dates else [edge_name(e) for e in edges]
         for series, held in zip(data, bins):
             for point, index in zip(series, held):
-                point[MaidrKey.X.value] = f"{names[index]}{_THROUGH}{names[index + 1]}"
+                point[MaidrKey.X.value] = range_name(names[index], names[index + 1])
         return data
 
     def _aligned(

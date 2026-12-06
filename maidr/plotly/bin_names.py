@@ -15,6 +15,12 @@ import numpy as np
 
 from maidr.plotly.date_bins import ONE_DAY, ONE_MIN
 
+#: What a bin is named with between its two edges: the word maidr.js reads a
+#: single histogram's bin with, ``0 through 2``. Not a dash: at a screen
+#: reader's default punctuation level ``0 – 2`` is often spoken ``0 2``, and
+#: ``-3 – -2`` as "minus 3 minus 2".
+RANGE_WORD = " through "
+
 #: How many significant figures a bin edge is named to. Plotly's automatic
 #: widths are 1/2/5x10ⁿ, so an edge is usually short already; this only keeps
 #: an explicit ``size`` of 0.1 from reaching the reader as
@@ -80,3 +86,20 @@ def date_edge_names(edges: np.ndarray) -> list[str]:
         ).replace("T", " ")
         for edge in edges
     ]
+
+
+def range_name(low: str, high: str) -> str:
+    """
+    Name a bin by its two edges, as written.
+
+    Parameters
+    ----------
+    low, high : str
+        The bin's edges, from :func:`edge_name` or :func:`date_edge_names`.
+
+    Returns
+    -------
+    str
+        ``low through high``.
+    """
+    return f"{low}{RANGE_WORD}{high}"

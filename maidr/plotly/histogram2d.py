@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
-from maidr.plotly.bin_names import date_edge_names, edge_name
+from maidr.plotly.bin_names import date_edge_names, edge_name, range_name
 from maidr.plotly.date_bins import (
     date_bin_assignment,
     date_bin_edges,
@@ -21,13 +21,12 @@ from maidr.plotly.histogram import (
 )
 from maidr.plotly.plotly_plot import as_list
 
-#: What separates a bin's two edges when it is named.
-#:
 #: A bin's label is its coordinate *range*, not its index or its center: "a
 #: count of 4" says nothing without "between -2.2 and -1.1", and the range is
 #: what a sighted reader takes off the axis. r-maidr settled the same question
-#: the same way for `geom_bin_2d` (xability/r-maidr#136).
-_RANGE_SEPARATOR = " – "
+#: the same way for `geom_bin_2d` (xability/r-maidr#136). It is written as
+#: :func:`~maidr.plotly.bin_names.range_name` writes it, ``-3 through -2``
+#: (#1024).
 
 #: What the cells hold, said plainly, when the author named no color bar.
 #: ``histnorm`` decides the units when it is set -- measured, a ``histfunc``
@@ -199,8 +198,7 @@ def _bin_labels(edges: np.ndarray, dates: bool) -> list[str]:
         return [_bin_label(edges, index) for index in range(len(edges) - 1)]
     named = date_edge_names(edges)
     return [
-        f"{named[index]}{_RANGE_SEPARATOR}{named[index + 1]}"
-        for index in range(len(edges) - 1)
+        range_name(named[index], named[index + 1]) for index in range(len(edges) - 1)
     ]
 
 
@@ -515,8 +513,10 @@ def _normalized(
     scaled = scaled.reshape(held.shape)
 
     return [
-        [None if cells[row][column] is None else float(scaled[row][column])
-         for column in range(columns)]
+        [
+            None if cells[row][column] is None else float(scaled[row][column])
+            for column in range(columns)
+        ]
         for row in range(rows)
     ]
 
@@ -545,7 +545,4 @@ def _as_payload(
 
 def _bin_label(edges: np.ndarray, index: int) -> str:
     """Name one bin by the range it covers."""
-    return (
-        f"{edge_name(edges[index])}{_RANGE_SEPARATOR}{edge_name(edges[index + 1])}"
-    )
-
+    return range_name(edge_name(edges[index]), edge_name(edges[index + 1]))
