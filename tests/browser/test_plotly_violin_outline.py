@@ -467,3 +467,74 @@ def test_a_redraw_moves_the_marks_or_takes_them_away(browser, redraw):
         assert result["markers"] == []
         assert len(result["warned"]) == 1
         assert "drawn again" in result["warned"][0]
+
+
+#: A two-sided stand-in violin whose last position (the fifth, point 4 of
+#: its values) has no width: both its edges stand at the centre. It is
+#: placed, given one maidr.js-style marker per point, and drawn again with
+#: its value axis twice as tall, so each point's new place is the old place
+#: of the point above it. Answers every marker's place after the redraw,
+#: and every point's place drawn afresh, each sorted.
+_TIPPED_REDRAW = """([script]) => {
+  eval(script + "; window.maidrPlaceViolins = maidrPlaceViolins;");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const group = document.createElementNS(ns, "g");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("class", "violin");
+  group.appendChild(path);
+  svg.appendChild(group);
+  document.body.appendChild(svg);
+  const values = [1, 2, 3, 4, 5];
+  const widths = [0.1, 0.1, 0.1, 0.1, 0];
+  path.__data__ = {pos: 0, posDensityScale: 2,
+    density: values.map((t, i) => ({t, v: widths[i]}))};
+  group.__data__ = [{trace: {xaxis: "x", yaxis: "y", side: "both"},
+    t: {posLetter: "x", valLetter: "y", bPos: 0, bdPos: 1}}];
+  let tall = 100;
+  const across = {c2l: (v) => v, l2p: (v) => 100 * v};
+  const along = {c2l: (v) => v, l2p: (v) => tall * v};
+  const handlers = [];
+  const gd = {_fullLayout: {_plots: {xy: {xaxis: across, yaxis: along}}},
+    on: (name, f) => handlers.push([name, f])};
+  const curve = values.flatMap((y, i) => [0, 1].map(() => ({x: "a", y, density: widths[i]})));
+  const schema = {subplots: [[{layers: [{type: "violin_kde",
+    selectors: ["g > path.violin"], data: [curve]}]}]]};
+  window.maidrPlaceViolins(svg, schema, gd);
+  for (const point of curve) {
+    const marker = document.createElementNS(ns, "circle");
+    marker.setAttribute("cx", String(point.svg_x));
+    marker.setAttribute("cy", String(point.svg_y));
+    marker.setAttribute("data-maidr-owned", "");
+    group.appendChild(marker);
+  }
+  tall = 200;
+  handlers.filter(([name]) => name === "plotly_afterplot").forEach(([, f]) => f());
+  const sort = (list) => list.map((p) => p.join(",")).sort();
+  const fresh = values.flatMap((t, i) => [1, -1].map((s) => [100 * s * widths[i] / 2, 200 * t]));
+  return {
+    markers: sort([...svg.querySelectorAll("circle")].map((c) => [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))])),
+    fresh: sort(fresh),
+    listeners: handlers.length,
+  };
+}"""
+
+
+def test_a_redraw_moves_each_mark_once_to_its_own_place(browser):
+    """No mark is moved twice, nor onto another point's edge.
+
+    Each point's new place here is the old place of the point above it, and
+    the tip's two edges share one place. Moved point by point, a mark moved
+    to a place another point still had to be found at was found there again
+    and moved on.
+    """
+    from maidr.plotly.violin import PLACE_VIOLINS_JS
+
+    page = browser.new_page()
+    try:
+        result = page.evaluate(_TIPPED_REDRAW, [PLACE_VIOLINS_JS])
+    finally:
+        page.close()
+
+    assert result["markers"] == result["fresh"]
+    assert result["listeners"] == 1

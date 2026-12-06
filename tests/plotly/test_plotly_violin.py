@@ -191,7 +191,9 @@ def test_several_traces_share_one_pair_of_layers() -> None:
     the violins came from — the grouping the matplotlib path produces per
     axes, and the one the browser-side adapter uses.
     """
-    figure = go.Figure([go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")])
+    figure = go.Figure(
+        [go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")]
+    )
 
     layers = _layers(figure)
 
@@ -223,7 +225,9 @@ def test_the_two_layers_describe_the_violins_in_the_same_order() -> None:
     box = _of_type(figure_with_boxes, PlotType.VIOLIN_BOX)
     kde = _of_type(figure_with_boxes, PlotType.VIOLIN_KDE)
 
-    assert [row["z"] for row in box["data"]] == [curve[0]["x"] for curve in kde["data"]]
+    assert [row["z"] for row in box["data"]] == [
+        curve[0]["x"] for curve in kde["data"]
+    ]
     assert [selector["min"] for selector in box["selectors"]] == [
         selector.replace("path.violin", "path.box") for selector in kde["selectors"]
     ]
@@ -384,7 +388,9 @@ def test_separate_traces_take_separate_groups() -> None:
     the inner one moves. Confusing the two would put every violin of the
     second trace on the first trace's shape.
     """
-    figure = go.Figure([go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")])
+    figure = go.Figure(
+        [go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")]
+    )
 
     kde = _of_type(figure, PlotType.VIOLIN_KDE)
 

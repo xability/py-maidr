@@ -99,9 +99,13 @@ PLACE_VIOLINS_JS = r"""
             console.warn('maidr: a violin\'s density curve does not match the '
                 + 'one plotly drew; it is read but not outlined.');
         }
-        if (placed.length && gd.on) {
+        // One listener for the chart, however often this runs; it moves
+        // the curves placed last.
+        gd.__maidrViolins = placed;
+        if (placed.length && gd.on && !gd.__maidrViolinsWatched) {
+            gd.__maidrViolinsWatched = true;
             gd.on('plotly_afterplot', function() {
-                maidrReplaceViolins(svg, gd, placed);
+                maidrReplaceViolins(svg, gd, gd.__maidrViolins);
             });
         }
     }
@@ -115,42 +119,64 @@ PLACE_VIOLINS_JS = r"""
 
     // After plotly draws again -- a responsive figure's resize -- the
     // markers maidr.js made at each point are moved to where the point now
-    // is. A marker is found by the place it was put at. A curve that can no
-    // longer be placed loses its markers, and the page warns once.
+    // is. A marker is found by the place it was put at, and every marker is
+    // found before any is moved: a point's new place can be another point's
+    // old one, and a marker moved there first would be found again. Points
+    // that shared a place (a tip's two edges) move their markers together,
+    // where they share the new place too. A curve that can no longer be
+    // placed loses its markers, and the page warns once; so do markers at a
+    // place shared by points that no longer share one.
     var maidrRedrawWarned = false;
     function maidrReplaceViolins(svg, gd, placed) {
         var plots = gd._fullLayout && gd._fullLayout._plots;
+        // The svg's, not only the path's group: the marker shown for the
+        // point being read is a copy maidr.js puts elsewhere.
+        var markers = Array.prototype.slice.call(
+            svg.querySelectorAll('circle[data-maidr-owned]'));
+        var at = {};
+        for (var m = 0; m < markers.length; m++) {
+            var key = Number(markers[m].getAttribute('cx')) + ','
+                + Number(markers[m].getAttribute('cy'));
+            (at[key] = at[key] || []).push(markers[m]);
+        }
+        var moves = [];
+        var dropped = [];
+        var doubtful = false;
         for (var i = 0; i < placed.length; i++) {
             var curve = placed[i].curve;
             var path = svg.querySelector(placed[i].selector);
             var places = path && plots
                 ? maidrViolinPlaces(path, curve, plots) : null;
-            // The svg's, not only the path's group: the marker shown for the
-            // point being read is a copy maidr.js puts elsewhere.
-            var markers = svg.querySelectorAll('circle[data-maidr-owned]');
+            var to = {};
             for (var p = 0; p < curve.length; p++) {
-                var old = curve[p];
-                for (var m = 0; m < markers.length; m++) {
-                    var marker = markers[m];
-                    if (Number(marker.getAttribute('cx')) !== old.svg_x
-                        || Number(marker.getAttribute('cy')) !== old.svg_y) {
-                        continue;
-                    }
-                    if (places) {
-                        marker.setAttribute('cx', String(places[p][0]));
-                        marker.setAttribute('cy', String(places[p][1]));
-                    } else if (marker.parentNode) {
-                        marker.parentNode.removeChild(marker);
-                    }
+                var from = curve[p].svg_x + ',' + curve[p].svg_y;
+                var next = places ? places[p][0] + ',' + places[p][1] : null;
+                to[from] = from in to && to[from] !== next ? undefined : next;
+            }
+            for (var from in to) {
+                var found = at[from] || [];
+                if (to[from]) {
+                    moves.push([found, to[from].split(',')]);
+                } else {
+                    dropped = dropped.concat(found);
+                    doubtful = true;
                 }
             }
-            if (places) {
-                maidrWritePlaces(curve, places);
-            } else if (!maidrRedrawWarned) {
-                maidrRedrawWarned = true;
-                console.warn('maidr: a violin was drawn again in a way maidr '
-                    + 'cannot place; its density curve is read but not outlined.');
+            if (places) maidrWritePlaces(curve, places);
+        }
+        for (var k = 0; k < moves.length; k++) {
+            for (var n = 0; n < moves[k][0].length; n++) {
+                moves[k][0][n].setAttribute('cx', moves[k][1][0]);
+                moves[k][0][n].setAttribute('cy', moves[k][1][1]);
             }
+        }
+        for (var d = 0; d < dropped.length; d++) {
+            if (dropped[d].parentNode) dropped[d].parentNode.removeChild(dropped[d]);
+        }
+        if (doubtful && !maidrRedrawWarned) {
+            maidrRedrawWarned = true;
+            console.warn('maidr: a violin was drawn again in a way maidr '
+                + 'cannot place; its density curve is read but not outlined.');
         }
     }
 
