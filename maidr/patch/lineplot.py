@@ -10,6 +10,7 @@ import numpy as np
 import wrapt
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
+from matplotlib.container import ErrorbarContainer
 from matplotlib.lines import Line2D
 
 from maidr.core.enum import PlotType
@@ -18,6 +19,7 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.prebuilt import PrebuiltPlot
 from maidr.util.confidence_band import edges_of
+from maidr.util.line_error_bars import series_lines
 from maidr.util.step_utils import is_step_layer
 
 #: The attribute the accumulated series live on. A layer describes the lines
@@ -260,6 +262,9 @@ def seaborn_line(wrapped, instance, args, kwargs) -> Any:
     confidence interval, several series -- is the line it always was, and so
     is a call that did not draw exactly one line and one band.
 
+    ``err_style="bars"`` draws error bars in place of the band, and is read
+    by :func:`_seaborn_line_with_error_bars` whatever the estimator.
+
     Parameters
     ----------
     wrapped : Callable
@@ -274,6 +279,9 @@ def seaborn_line(wrapped, instance, args, kwargs) -> Any:
     Any
         Whatever ``seaborn.lineplot`` returned.
     """
+    if _draws_error_bars(kwargs) and not ContextManager.is_internal_context():
+        return _seaborn_line_with_error_bars(wrapped, instance, args, kwargs)
+
     width = _median_percentile_width(kwargs)
     if (
         width is None
@@ -306,6 +314,69 @@ def seaborn_line(wrapped, instance, args, kwargs) -> Any:
         _register_lines(ax, lines, plot, instance, args, kwargs)
     else:
         FigureManager.add_plot(band)
+    return plot
+
+
+def _draws_error_bars(kwargs: dict) -> bool:
+    """Whether a ``seaborn.lineplot`` call asks for ``err_style="bars"``."""
+    style = kwargs.get("err_style")
+    return isinstance(style, str) and style == "bars"
+
+
+def _seaborn_line_with_error_bars(wrapped, instance, args, kwargs) -> Any:
+    """
+    Draw a ``seaborn.lineplot(err_style="bars")`` and register its lines.
+
+    seaborn draws each estimate line and then calls ``ax.errorbar`` for its
+    intervals. That call adds a data line with the estimate's coordinates
+    and no stroke, and with ``capsize`` two cap lines, all ``Line2D``.
+    Measured before this path existed, on a frame with three observations
+    per x::
+
+        sns.lineplot(df, x="t", y="y", err_style="bars")
+        -> one line layer, the same 30-point series twice, no yMin/yMax
+        ... err_kws={"capsize": 3}
+        -> the same series four times
+
+    Only the estimate lines are registered here. Each is paired with the
+    bars drawn for it (:func:`maidr.util.line_error_bars.series_lines`), and
+    the line layer reads those bars as each point's ``yMin``/``yMax``, as it
+    reads a band. ``ax.errorbar`` runs under the internal context, so no
+    ``error_bar`` layer is registered beside the line.
+
+    Parameters
+    ----------
+    wrapped : Callable
+        ``seaborn.lineplot``.
+    instance : Any
+        Unused; a module-level function.
+    args, kwargs : Any
+        As passed by the caller.
+
+    Returns
+    -------
+    Any
+        Whatever ``seaborn.lineplot`` returned.
+    """
+    target = kwargs.get("ax")
+    if not isinstance(target, Axes):
+        target = plt.gca()
+    lines_before = {id(drawn) for drawn in target.get_lines()}
+    containers_before = {id(drawn) for drawn in target.containers}
+    with ContextManager.set_internal_context():
+        plot = _draw_quietly(wrapped, args, kwargs)
+
+    ax = FigureManager.get_axes(plot) or target
+    drawn = [line for line in ax.get_lines() if id(line) not in lines_before]
+    containers = [
+        container
+        for container in ax.containers
+        if id(container) not in containers_before
+        and isinstance(container, ErrorbarContainer)
+    ]
+    # The lines with no points are the ones seaborn adds for a legend.
+    lines = [line for line in series_lines(drawn, containers) if line.get_xydata().size]
+    _register_lines(ax, lines, plot, instance, args, kwargs)
     return plot
 
 
