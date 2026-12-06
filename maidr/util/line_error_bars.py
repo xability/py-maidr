@@ -32,6 +32,12 @@ It is the ``yMin``/``yMax`` a shaded band gives a line's points
 Bars along x are not read. ``orient="y"`` draws them with ``xerr``, and a
 line point has no ``xMin``/``xMax``; the band case declines the same chart
 for the same reason (``fill_betweenx``, #601).
+
+A limit bar is not read either. ``err_kws={"lolims": True}`` draws only the
+half of each bar above the estimate, ending in a caret, to say the estimate
+is a lower limit. Measured, its segment runs from ``y`` to ``y + err``, so
+reading it would give the point an interval from its own value up, where
+the statistic seaborn computed reaches below it.
 """
 
 from __future__ import annotations
@@ -40,9 +46,10 @@ import numpy as np
 from matplotlib.collections import LineCollection
 from matplotlib.container import ErrorbarContainer
 from matplotlib.lines import Line2D
+from matplotlib.markers import CARETDOWNBASE, CARETUPBASE
 
 #: Attribute :func:`series_lines` sets on an estimate line: the
-#: ``LineCollection`` of the error bars drawn for it.
+#: ``ErrorbarContainer`` of the error bars drawn for it.
 #:
 #: Kept on the artist rather than handed to the layer, because a line layer
 #: is one per axes and holds its lines by reference: a second ``lineplot``
@@ -122,7 +129,7 @@ def series_lines(drawn: list, containers: list) -> list:
         ):
             continue
         claimed.add(id(owner))
-        setattr(owner, ERROR_BARS, bars)
+        setattr(owner, ERROR_BARS, container)
 
     return [line for line in drawn if id(line) not in not_series]
 
@@ -142,10 +149,25 @@ def error_bars_of(line: Line2D) -> LineCollection | None:
         The collection :func:`series_lines` recorded, or None for a line
         with no error bars, or whose bars were since removed from the axes.
     """
-    bars = getattr(line, ERROR_BARS, None)
+    container = getattr(line, ERROR_BARS, None)
+    bars = None if container is None else _bars_along_y(container)
     if bars is None or bars.axes is None or bars.axes is not line.axes:
         return None
     return bars
+
+
+def _limit_positions(container: ErrorbarContainer) -> set:
+    """
+    The x positions at which a container draws a limit bar along y.
+
+    matplotlib marks one with a cap line whose marker is a caret, up or
+    down, at the bar's far end; an ordinary cap's marker is ``"_"``.
+    """
+    positions: set = set()
+    for cap in container.lines[1]:
+        if cap.get_marker() in (CARETUPBASE, CARETDOWNBASE):
+            positions.update(np.asarray(cap.get_xdata(), dtype=float).tolist())
+    return positions
 
 
 def _bounds_by_position(bars: LineCollection) -> dict:
@@ -190,7 +212,7 @@ def intervals_of(line: Line2D) -> list | None:
         None when the line has no error bars. Otherwise one entry per
         sample with a finite x, in order, which are the samples a line layer
         emits: ``(low, high)`` where a bar is drawn at the sample's x and
-        contains its y, else None.
+        contains its y, else None. A limit bar is None too.
     """
     bars = error_bars_of(line)
     if bars is None:
@@ -200,9 +222,14 @@ def intervals_of(line: Line2D) -> list | None:
         return []
     samples = samples[np.isfinite(samples[:, 0])]
     bounds = _bounds_by_position(bars)
+    limits = _limit_positions(getattr(line, ERROR_BARS))
     intervals: list = []
     for position, value in samples.tolist():
-        interval = bounds.get(position)
+        # Looked up by exact equality: seaborn hands `ax.plot` and
+        # `ax.errorbar` the same column, so the line's x and its bars' x
+        # are the same floats after the same unit conversion, on a date or
+        # a log axis as on a plain one.
+        interval = None if position in limits else bounds.get(position)
         # A bar is drawn from `y - err` to `y + err` with `err >= 0`, so it
         # contains its own estimate exactly; one that does not is not this
         # sample's.

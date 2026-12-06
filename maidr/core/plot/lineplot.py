@@ -236,6 +236,10 @@ def _attach_error_bars(line: Line2D, line_data: List[dict]) -> bool:
     intervals = intervals_of(line)
     if intervals is None:
         return False
+    # One entry per emitted point for a `Line2D`: both sides keep the samples
+    # with a finite x. Checked all the same, since pairing by index past a
+    # mismatch would give a point its neighbour's bar. Declined silently, as
+    # a band that is not read is.
     if len(intervals) != len(line_data):
         return True
     for point, interval in zip(line_data, intervals):

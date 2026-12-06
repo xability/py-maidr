@@ -458,6 +458,114 @@ def test_a_category_axis_keeps_its_names_and_gets_the_bars():
     ]
 
 
+def _dated(data: pd.DataFrame) -> pd.DataFrame:
+    """The frame with its x as timestamps 37 hours apart."""
+    start = pd.Timestamp("2024-01-01 09:30")
+    return data.assign(t=start + pd.to_timedelta(data["t"] * 37, unit="h"))
+
+
+def _spread_over_decades(data: pd.DataFrame) -> pd.DataFrame:
+    """The frame with its x spread over three decades, none a round number."""
+    return data.assign(t=1.37 * 10.0 ** (data["t"] / 3.0 - 1.0))
+
+
+def _log_before(ax) -> None:
+    ax.set_xscale("log")
+
+
+def _log_after(ax) -> None:
+    plt.xscale("log")
+
+
+#: An x axis seaborn or matplotlib converts: the frame, and what is done to
+#: the axes before and after the call.
+CONVERTED_AXES = {
+    "datetime": (_dated, None, None),
+    "log scale set before": (_spread_over_decades, _log_before, None),
+    "log scale set after": (_spread_over_decades, None, _log_after),
+}
+
+
+@pytest.mark.parametrize("axis", list(CONVERTED_AXES))
+def test_every_bar_is_paired_on_a_converted_x_axis(axis):
+    # A bar is looked up at its point's x by exact equality. seaborn hands
+    # `ax.plot` and `ax.errorbar` the same column, so both go through the
+    # same conversion: a date becomes the same day number, and on an axes
+    # already log-scaled seaborn's round trip through log10 gives both the
+    # same float (0.13699999999999998 for 0.137, measured).
+    prepare, before, after = CONVERTED_AXES[axis]
+    data = prepare(frame())
+    readings = {}
+    for style in ("band", "bars"):
+        fig, ax = plt.subplots()
+        if before is not None:
+            before(ax)
+        sns.lineplot(data=data, x="t", y="y", err_style=style, errorbar="sd", ax=ax)
+        if after is not None:
+            after(ax)
+        (readings[style],) = only_layer(fig)["data"]
+        if style == "bars":
+            bars = drawn_bars(ax)
+
+    assert len(bars) == POSITIONS
+    assert [interval(point) for point in readings["bars"]] == [
+        bars[point["x"]] for point in readings["bars"]
+    ]
+    assert len(readings["bars"]) == len(readings["band"]) == POSITIONS
+    for drawn, shaded in zip(readings["bars"], readings["band"]):
+        assert (drawn["x"], drawn["y"]) == (shaded["x"], shaded["y"])
+        assert interval(shaded) is not None
+        assert interval(drawn) == pytest.approx(interval(shaded), rel=1e-9)
+
+
+# --- Bars that are not the interval -------------------------------------------
+
+
+@pytest.mark.parametrize("limit", ["lolims", "uplims"])
+def test_a_limit_bar_is_not_read_as_an_interval(limit):
+    # `lolims` draws the half of each bar above the estimate, ending in a
+    # caret: the estimate is a lower limit. Its segment runs from y to
+    # y + err, so read as an interval it would start at the point's own
+    # value, where the deviation seaborn computed reaches below it.
+    fig, ax = draw(err_style="bars", errorbar="sd", err_kws={limit: True})
+    (series,) = only_layer(fig)["data"]
+    ends = drawn_bars(ax)
+    assert all(point["y"] in ends[point["x"]] for point in series)
+
+    assert kinds(fig) == ["line"]
+    assert len(series) == POSITIONS
+    assert all(interval(point) is None for point in series)
+    assert len(only_layer(fig)["selectors"]) == 1
+
+
+def test_only_the_points_drawn_as_limits_lose_their_interval():
+    limited = [index % 3 == 0 for index in range(POSITIONS)]
+    fig, ax = draw(
+        err_style="bars", errorbar="sd", err_kws={"lolims": limited, "capsize": 3}
+    )
+
+    bars = drawn_bars(ax)
+    (series,) = only_layer(fig)["data"]
+    assert [interval(point) for point in series] == [
+        None if is_limit else bars[point["x"]]
+        for point, is_limit in zip(series, limited)
+    ]
+
+
+def test_bars_drawn_with_no_data_line_are_not_paired():
+    # `fmt="none"` leaves the container without its data line, which is
+    # what a container is checked against before a line is given its bars.
+    fig, ax = draw(err_style="bars", errorbar="sd", err_kws={"fmt": "none"})
+    assert ax.containers[0].lines[0] is None
+    assert len(drawn_bars(ax)) == POSITIONS
+
+    layer = only_layer(fig)
+    assert kinds(fig) == ["line"]
+    assert [len(series) for series in layer["data"]] == [POSITIONS]
+    assert len(layer["selectors"]) == 1
+    assert all(interval(point) is None for point in layer["data"][0])
+
+
 def test_a_step_line_with_bars_is_a_step_layer_as_with_a_band():
     # The errorbar's data line is not a step line, so while it counted as a
     # series the layer was not piecewise-constant and registered as `line`.
