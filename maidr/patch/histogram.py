@@ -15,6 +15,7 @@ import uuid
 from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
+from maidr.core.plot.heatmap import DRAWN_GRID
 from maidr.core.plot.histogram import DRAWN_BARS
 from maidr.core.plot.maidr_plot import GROUP_NAME
 from maidr.core.plot.outlined_histogram import OUTLINE_HORIZONTAL, OUTLINE_LINE
@@ -34,6 +35,7 @@ from maidr.patch.kdeplot import (
     _names_for_panel,
     deferred_names,
 )
+from maidr.util.mesh_names import mesh_names
 
 
 @wrapt.patch_function_wrapper(Axes, "hist")
@@ -669,6 +671,77 @@ def _drew_mesh(ax: Axes | None, before: list) -> bool:
     return any(id(mesh) not in seen for mesh in _meshes_of(ax))
 
 
+def _new_meshes(ax: Axes | None, before: list) -> list:
+    """
+    The meshes a call just added to an axes, in draw order.
+
+    Compared by identity against the snapshot, which holds the artists
+    themselves; see ``_containers_of`` for why not their ids.
+
+    Parameters
+    ----------
+    ax : Axes or None
+        The axes drawn on.
+    before : list
+        The meshes the axes held before the call, by reference.
+
+    Returns
+    -------
+    list
+        The meshes this call added, possibly none.
+    """
+    return [mesh for mesh in _meshes_of(ax) if not any(mesh is seen for seen in before)]
+
+
+def _register_meshes(
+    ax: Axes | None, before: list, faceted: bool = False, **optional: Any
+) -> None:
+    """
+    Register one ``heat`` layer per mesh this call drew on one axes.
+
+    A bivariate ``histplot`` draws one ``QuadMesh`` of joint counts, and with
+    ``hue=`` one per level, all on the same bins. Measured on seaborn 0.13.2
+    for two levels over an 8 x 8 grid::
+
+        ax.collections   [QuadMesh (25 bins filled), QuadMesh (31 bins filled)]
+
+    One layer used to be registered for the call, without saying which mesh
+    it was for, so ``HeatPlot`` searched the axes and read the first mesh on
+    it: the first level's 25 counts were announced as the chart and the
+    second level's 31 were not read. The same search made a second bivariate
+    ``histplot`` on one axes read the first call's mesh, and a ``histplot``
+    drawn over an ``ax.pcolormesh`` read that mesh.
+
+    Each layer is now handed its own mesh, so it reads that mesh's counts and
+    its selector names that mesh's cells. A call that drew one mesh reads as
+    it did.
+
+    Each layer carries its level's name where the legend gives one; see
+    :func:`~maidr.util.mesh_names.mesh_names`. Resolved at render, because a
+    ``pairplot`` builds its legend after every panel is drawn.
+
+    Parameters
+    ----------
+    ax : Axes or None
+        The axes the call drew on.
+    before : list
+        The meshes that were on it beforehand, which are not this call's.
+    faceted : bool
+        Whether this panel is one of several; see
+        :func:`~maidr.util.legend_names.names_for_panel`.
+    **optional
+        ``HeatPlot``'s own keywords, given to every layer: ``z_label``, what
+        a cell holds, for ``axes.z``; and ``fmt``. Left out, a layer keeps
+        ``HeatPlot``'s defaults.
+    """
+    drawn = _new_meshes(ax, before)
+    names = deferred_names(lambda: mesh_names(ax, drawn, faceted), len(drawn))
+    for mesh, name in zip(drawn, names):
+        FigureManager.create_maidr(
+            ax, PlotType.HEAT, **optional, **{DRAWN_GRID: mesh, GROUP_NAME: name}
+        )
+
+
 def sns_hist(wrapped, instance, args, kwargs) -> Axes:
     """
     Patch seaborn.histplot to register HIST and (if kde=True) SMOOTH layers for MAIDR.
@@ -717,9 +790,10 @@ def sns_hist(wrapped, instance, args, kwargs) -> Axes:
             # and a reader hearing "count" for a density has been told the
             # wrong thing about every cell. `HexbinPlot` labels its own `z`
             # the same way and for the same reason.
-            FigureManager.create_maidr(
-                axes, PlotType.HEAT, z_label=str(kwargs.get("stat", "count"))
-            )
+            #
+            # One layer per mesh, each handed its own: a `hue` draws one per
+            # level. See `_register_meshes`.
+            _register_meshes(axes, meshes, z_label=str(kwargs.get("stat", "count")))
         return drawn
 
     # Register the histogram as HIST as before, naming the container this
@@ -1069,6 +1143,62 @@ def sns_distribution_hist(wrapped, instance, args, kwargs) -> Any:
     return drawn
 
 
+def sns_distribution_hist2d(wrapped, instance, args, kwargs) -> Any:
+    """
+    Register the meshes a bivariate ``seaborn.displot`` draws, a layer each.
+
+    ``displot(x=, y=)`` drives ``_DistributionPlotter.plot_bivariate_histogram``
+    without going through ``histplot``, so its meshes were registered by the
+    ``Axes.pcolormesh`` patch alone, one ``heat`` layer per mesh. That patch
+    hands each layer its own mesh, so the counts were right; what it cannot
+    know is that the meshes of one panel are the levels of a ``hue``.
+    Measured on seaborn 0.13.2::
+
+        displot(x=, y=, hue="h")   heat, heat   neither named
+
+    Two layers over one grid with nothing to tell them apart. Registered from
+    here instead, each mesh is named from the legend the plotter builds
+    before it returns -- a figure legend, on the ``FacetGrid`` -- the way
+    :func:`_register_meshes` names ``histplot``'s.
+
+    ``histplot`` drives the same method. Its own patch runs first and sets
+    the internal context, so this one declines and no mesh registers twice.
+
+    ``axes.z`` is left at ``HeatPlot``'s default, which is what the
+    ``pcolormesh`` patch gave these layers: a ``displot`` without ``hue``
+    reads exactly as it did. ``histplot`` labels the same cells with its
+    ``stat``; the two spellings differed in that before this patch and still
+    do.
+    """
+    if ContextManager.is_internal_context():
+        return _draw_quietly(wrapped, args, kwargs)
+
+    # MAIDR's two heatmap keywords. `displot` forwards what it does not know
+    # to `Axes.pcolormesh`, whose patch took them out before the draw -- so
+    # `displot(x=, y=, z_label="n")` labelled `axes.z`, measured. That patch
+    # declines inside the context set below, and the mesh would then be
+    # handed a keyword it raises on, so they are taken out here and given to
+    # the layers as before.
+    optional = {key: kwargs.pop(key) for key in ("z_label", "fmt") if key in kwargs}
+
+    # Snapshot per axes before the call, as `sns_distribution_hist` does and
+    # for the reason it gives: a mesh already on a panel is not this call's.
+    panels = plotter_axes(instance)
+    faceted = len(panels) > 1
+    before = {id(ax): _meshes_of(ax) for ax in panels}
+
+    # The context also keeps the inner `pcolormesh` calls from registering,
+    # which is what makes this the one registration for each mesh.
+    with ContextManager.set_internal_context():
+        drawn = _draw_quietly(wrapped, args, kwargs)
+
+    # Panel by panel in grid order, and mesh by mesh in draw order within one.
+    for ax in plotter_axes(instance):
+        _register_meshes(ax, before.get(id(ax), []), faceted, **optional)
+
+    return drawn
+
+
 @wrapt.when_imported("seaborn")
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
@@ -1083,4 +1213,11 @@ def _patch_seaborn(_seaborn: Any) -> None:
         "seaborn.distributions",
         "_DistributionPlotter.plot_univariate_histogram",
         sns_distribution_hist,
+    )
+
+    # The bivariate method beside it, for the same reason.
+    wrapt.wrap_function_wrapper(
+        "seaborn.distributions",
+        "_DistributionPlotter.plot_bivariate_histogram",
+        sns_distribution_hist2d,
     )

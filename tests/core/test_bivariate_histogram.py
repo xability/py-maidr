@@ -282,11 +282,13 @@ def test_a_second_bivariate_histogram_on_the_same_axes_registers_too() -> None:
     own `QuadMesh`, so the ownership check must let the second through rather
     than treat the first one's mesh as already accounting for it.
 
-    Only the layer count is asserted. Both layers currently read their values
-    from the *first* mesh, because `HeatPlot` resolves its artist from the
-    axes at extraction time rather than being bound to the one it was
-    registered for -- a separate defect (#527) which reproduces on two plain
-    `ax.pcolormesh` calls and which this change neither causes nor fixes.
+    Each layer reads the mesh its own call drew. Both used to read the
+    *first* mesh, and this test asserted the layer count alone and said so:
+    `sns_hist` registered its layer without naming the artist, so `HeatPlot`
+    searched the axes at extraction time. #527 bound the layers of two plain
+    `ax.pcolormesh` calls to their own artists; the registration here now
+    hands its mesh over the same way, which is also what lets a `hue` read
+    one layer per level (`tests/core/plot/test_bivariate_histplot_hue.py`).
     """
     frame = _frame()
     fig, ax = plt.subplots()
@@ -295,6 +297,14 @@ def test_a_second_bivariate_histogram_on_the_same_axes_registers_too() -> None:
     sns.histplot(data=frame, x="w", y="v", ax=ax)
 
     assert _layers(fig) == [PlotType.HEAT, PlotType.HEAT]
+
+    first, second = FigureManager.get_maidr(fig).plots
+    one, other = ax.collections
+    assert (first._own_grid, second._own_grid) == (one, other)
+    # The second call swaps the variables, so its grid is the first's
+    # transposed over other bins: the two readings cannot be the same grid.
+    assert first.schema["data"]["x"] == second.schema["data"]["y"]
+    assert first.schema["data"]["x"] != second.schema["data"]["x"]
 
 
 def test_the_joint_panel_says_what_its_cells_hold() -> None:
