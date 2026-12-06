@@ -481,25 +481,25 @@ def test_a_line_seaborn_objects_draws_through_polyfit_is_a_line():
     assert _emitted(fig) == [["point", "line"]]
 
 
-# --------------------------------------------------------------------------
-# What is declined
-# --------------------------------------------------------------------------
-
-
-def test_a_line_histplot_claims_as_its_density_is_read_as_one():
-    # `histplot(kde=True)` registers every line on its axes as a density
-    # curve, the caller's earlier line included (`maidr/patch/histogram.py`
-    # takes `axes.get_lines()` rather than the lines it drew). That line is
-    # then both a `line` and a `smooth` holding one `Line2D`, so it is read
-    # once, as the `smooth`, as before. Fixing which lines the histogram
-    # claims belongs to that patch, not to this rule; pinned so the change
-    # there shows up here.
+def test_a_line_drawn_before_a_histplot_kde_is_kept():
+    # This pinned `hist, smooth, smooth` until the histogram patch read only
+    # the lines its own call drew. It registered every line on the axes as a
+    # density curve, the caller's earlier line included, so that line was
+    # both a `line` and a `smooth` holding one `Line2D` and was read once, as
+    # a density. The patch now takes the lines it added against a snapshot
+    # (`tests/core/plot/test_histplot_kde_own_lines.py`), so the line is the
+    # caller's alone and this rule keeps it.
     fig, ax = plt.subplots()
     ax.plot([0, 0], [0, 10], label="mean")
     sns.histplot(_frame(), x="x", kde=True, ax=ax)
 
-    assert _registered(fig) == ["line", "hist", "smooth", "smooth"]
-    assert _emitted(fig) == [["hist", "smooth", "smooth"]]
+    assert _registered(fig) == ["line", "hist", "smooth"]
+    assert _emitted(fig) == [["line", "hist", "smooth"]]
+
+
+# --------------------------------------------------------------------------
+# A line layer of another class
+# --------------------------------------------------------------------------
 
 
 def _mplfinance_layer(ax) -> MplfinanceLinePlot:

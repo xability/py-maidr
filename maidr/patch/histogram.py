@@ -936,7 +936,16 @@ def sns_hist(wrapped, instance, args, kwargs) -> Axes:
             # the same way the bars beneath it are -- otherwise a chart with
             # both would announce two named histograms and two anonymous
             # curves over the same axis (#558).
-            curves = [line for line in axes.get_lines() if isinstance(line, Line2D)]
+            #
+            # Only the lines this call drew, against the snapshot taken before
+            # the draw, as `displot` reads its panels (`_drew_density_lines`).
+            # Over bars the plotter reaches `Axes.plot` for the densities and
+            # nothing else, so every line it added is one. The sweep this
+            # replaces took every line on the axes: a caller's `ax.plot` or
+            # `ax.axvline` drawn first was registered as a density curve, and
+            # so were a `regplot` fit and an earlier `histplot(kde=True)`'s
+            # curves, each read a second time.
+            curves = _drew_density_lines(axes, lines)
             for line, name in zip(curves, _curve_names(axes, curves)):
                 if line.get_gid() is None:
                     gid = f"maidr-{uuid.uuid4()}"
