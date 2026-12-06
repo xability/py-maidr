@@ -14,6 +14,7 @@ rather than how the caller happened to spell it; see
 
 from __future__ import annotations
 
+import functools
 import uuid
 from typing import TYPE_CHECKING, Any, Callable, Collection
 
@@ -41,6 +42,7 @@ from maidr.patch.common import (
     resolve_orientation,
     wrap_seaborn,
 )
+from maidr.patch.violin_body_names import body_names
 from maidr.patch.violin_observations import register_inner_observations
 from maidr.util.mixin.extractor_mixin import LevelExtractorMixin
 
@@ -359,6 +361,9 @@ def sns_categorical_violins(
                 for collection in panel_ax.collections
                 if collection not in before_polys.get(id(panel_ax), set())
             ],
+            # Each body named after the group it was drawn for, rather than
+            # after the category axis; see `violin_body_names`.
+            names=functools.partial(body_names, panel_ax, panel, instance),
         )
 
         # The observations `inner="point"` and `inner="stick"` draw inside
@@ -450,7 +455,10 @@ def mpl_violinplot(wrapped: Callable, instance: Axes, args: tuple, kwargs: dict)
 # Layer registration helpers
 # ======================================================================
 def _register_kde_layer(
-    plot_ax: Axes, orientation: str, drawn: Collection[Any]
+    plot_ax: Axes,
+    orientation: str,
+    drawn: Collection[Any],
+    names: Callable[[list[Any]], list[str] | None] | None = None,
 ) -> None:
     """
     Register the density curves *this call* drew as a VIOLIN_KDE layer.
@@ -482,6 +490,10 @@ def _register_kde_layer(
         ``"vert"`` or ``"horz"``.
     drawn : Collection
         The collections this call added, by identity.
+    names : Callable, optional
+        Given the bodies the layer reads, in order, returns one name per
+        body, or ``None`` to leave the layer naming them from the category
+        axis. Only the seaborn path passes one.
     """
     own = {id(collection) for collection in drawn}
     kde_polys = [
@@ -494,11 +506,13 @@ def _register_kde_layer(
 
     kde_lines: list[Line2D] = []
     poly_gids: list[str] = []
+    read: list[Any] = []
 
     for poly in kde_polys:
         paths = poly.get_paths()
         if not paths:
             continue
+        read.append(poly)
         boundary = np.asarray(paths[0].vertices)
         line = Line2D(boundary[:, 0], boundary[:, 1])
         line.axes = plot_ax
@@ -524,6 +538,7 @@ def _register_kde_layer(
         poly_gids=poly_gids,
         x_levels=x_levels,
         orientation=orientation,
+        group_names=names(read) if names is not None else None,
     )
 
 
