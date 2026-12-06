@@ -1824,7 +1824,7 @@ class PlotReader:
         row_at = (lambda r: height - 1 - r) if "top" in origin else (lambda r: r)
         col_at = (lambda c: width - 1 - c) if "right" in origin else (lambda c: c)
         # The rows from the bottom of the plot up. A flipped y range draws the
-        # lowest y at the top: measured on ``af1d01b``, an image under
+        # lowest y at the top: measured before #985, an image under
         # ``figure(y_range=Range1d(12, 10))`` emitted the row drawn at the
         # bottom first, so ArrowUp moved down the plot (#985).
         drawn = list(range(height))
