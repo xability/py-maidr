@@ -22,9 +22,12 @@ caller who asks matplotlib for bands has asked for a different chart than
 one who asks seaborn for a density, and reading that chart is not decided
 here.
 
-The layers carry no group name under ``hue``, because the unfilled layers
-carry none: measured, ``kdeplot(x=, y=, hue=)`` emits two ``contour`` layers
-with no ``name``.
+Under ``hue`` seaborn draws a set per level. Which level a set is, is not
+decided here either: the patch that owns the call hands
+:func:`register_filled` the naming, and ``maidr/patch/kdeplot.py`` hands it
+the one it uses for the unfilled sets, so the two spellings are named alike.
+``_DistributionPlotter.plot_bivariate_density``, which ``displot`` drives, is
+patched there too.
 """
 
 from __future__ import annotations
@@ -38,10 +41,10 @@ import wrapt
 from matplotlib.axes import Axes
 from matplotlib.contour import ContourSet
 
-from maidr.core.context_manager import ContextManager
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.contour import tag
 from maidr.core.plot.filled_density import FilledDensityPlot, read_field
+from maidr.core.plot.maidr_plot import GROUP_NAME
 
 #: The ``contourf`` calls of the seaborn density being drawn, or ``None``
 #: when none is. A context variable for the reason
@@ -132,7 +135,7 @@ def _snapshot(value: Any) -> Any:
         return value
 
 
-def register_filled(calls: list) -> None:
+def register_filled(calls: list, name_sets: Any = None) -> None:
     """
     Register each filled density a call drew as a CONTOUR layer.
 
@@ -145,7 +148,14 @@ def register_filled(calls: list) -> None:
     ----------
     calls : list
         What :func:`recording` collected.
+    name_sets : callable, optional
+        Names the sets the call drew on one axes: takes the axes and those
+        sets, in draw order, and returns one name per set -- a string, a
+        zero-argument callable resolved at render, or ``None``. The patch
+        that owns the call decides it (``maidr/patch/kdeplot.py`` names the
+        levels of a ``hue``). Left out, the layers carry no name.
     """
+    read = []
     for drawn, args, kwargs in calls:
         ax = getattr(drawn, "axes", None)
         if ax is None or ax.get_figure() is None or not drawn.filled:
@@ -157,47 +167,26 @@ def register_filled(calls: list) -> None:
         # it would be a row a reader can land on and be told nothing about.
         if not any(len(path.vertices) for path in field.curves):
             continue
+        read.append((ax, drawn, field))
+
+    # Named per axes, among the sets that are read: a name tells a layer
+    # from the others on its panel.
+    names: dict = {}
+    if name_sets is not None:
+        panels: dict = {}
+        for ax, drawn, _ in read:
+            panels.setdefault(id(ax), (ax, []))[1].append(drawn)
+        for ax, sets in panels.values():
+            for drawn, name in zip(sets, name_sets(ax, sets)):
+                names[id(drawn)] = name
+
+    for ax, drawn, field in read:
         tag(drawn)
-        FigureManager.add_plot(FilledDensityPlot(ax, drawn, field))
-
-
-def sns_bivariate_density(wrapped, instance, args, kwargs) -> Any:
-    """
-    Register the filled panels ``seaborn.displot(kind="kde")`` draws.
-
-    ``displot`` does not call ``kdeplot``; it drives
-    ``_DistributionPlotter.plot_bivariate_density`` itself. Measured, its
-    unfilled panels already read, because nothing sets the internal context
-    on that path and the ``Axes.contour`` patch registers each set. That is
-    left exactly as it is: this draws without setting the context, and adds
-    only the filled sets, which ``Axes.contour`` never sees::
-
-        sns.displot(df, x="x", y="y", kind="kde")             -> contour
-        sns.displot(df, x="x", y="y", kind="kde", fill=True)  -> nothing
-
-    ``kdeplot`` sets the internal context around its own call and registers
-    what it recorded itself, so this declines when it is the one driving and
-    no set registers twice.
-    """
-    if ContextManager.is_internal_context():
-        return wrapped(*args, **kwargs)
-
-    with recording() as calls:
-        drawn = wrapped(*args, **kwargs)
-    register_filled(calls)
-    return drawn
+        FigureManager.add_plot(
+            FilledDensityPlot(ax, drawn, field, **{GROUP_NAME: names.get(id(drawn))})
+        )
 
 
 # Recorded, not read: see the module docstring. `tricontourf` and `tripcolor`
 # are not touched at all.
 wrapt.wrap_function_wrapper(Axes, "contourf", _record_contourf)
-
-
-@wrapt.when_imported("seaborn")
-def _patch_seaborn(_seaborn: Any) -> None:
-    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
-    wrapt.wrap_function_wrapper(
-        "seaborn.distributions",
-        "_DistributionPlotter.plot_bivariate_density",
-        sns_bivariate_density,
-    )
