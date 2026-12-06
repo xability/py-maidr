@@ -12,6 +12,7 @@ from maidr.core.enum.plot_type import PlotType
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.util.resample_utils import resample_curve
 from maidr.util.confidence_band import band_edges_at
+from maidr.util.line_selector import line_selector
 from maidr.util.regression_line_utils import find_regression_line
 from maidr.util.svg_utils import (
     data_to_svg_coords,
@@ -67,6 +68,7 @@ class SmoothPlot(MaidrPlot):
         self._group_name = group_name_of(kwargs)
         super().__init__(ax, PlotType.SMOOTH)
         self._smooth_gid = None
+        self._smooth_line: Optional[Line2D] = None
         self._regression_line = kwargs.get("regression_line", None)
         self._poly_gid = kwargs.get("poly_gid", None)
         self._is_polycollection = kwargs.get("is_polycollection", False)
@@ -101,7 +103,7 @@ class SmoothPlot(MaidrPlot):
             gid = self._poly_gid
             return [f"g[id='{gid}'] > path, g[id='{gid}'] > g > use"]
         if self._smooth_gid:
-            return [f"g[id='{self._smooth_gid}'] path"]
+            return [line_selector(self._smooth_gid, self._smooth_line)]
         return ["g[id^='maidr-'] path"]
 
     def _thin_to_even_steps(
@@ -234,6 +236,7 @@ class SmoothPlot(MaidrPlot):
             raise ExtractionError(PlotType.SMOOTH, self.ax)
         self._elements.append(regression_line)
         self._smooth_gid = regression_line.get_gid()
+        self._smooth_line = regression_line
         xydata = np.asarray(regression_line.get_xydata())
         x_data, y_data = xydata[:, 0], xydata[:, 1]
 

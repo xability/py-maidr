@@ -162,8 +162,8 @@ def test_two_classifiers_on_one_axes_are_two_curves_of_one_chart():
     assert types(fig) == [PlotType.PR_CURVE]
     assert [curve[0][MaidrKey.Z] for curve in schema[MaidrKey.DATA]] == ["a", "b"]
     assert schema[MaidrKey.SELECTOR] == [
-        f"g[id='{first.line_.get_gid()}'] path",
-        f"g[id='{second.line_.get_gid()}'] path",
+        f"g[id='{first.line_.get_gid()}'] > path",
+        f"g[id='{second.line_.get_gid()}'] > path",
     ]
 
 

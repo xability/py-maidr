@@ -8,6 +8,7 @@ from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.maidr_plot import MaidrPlot
 from maidr.exception.extraction_error import ExtractionError
+from maidr.util.line_selector import line_selector
 from maidr.util.mixin.extractor_mixin import LineExtractorMixin
 from maidr.util.mplfinance_utils import MplfinanceDataExtractor
 import uuid
@@ -41,7 +42,7 @@ class MplfinanceLinePlot(MaidrPlot, LineExtractorMixin):
                 continue
             gid = line.get_gid()
             if gid:
-                selectors.append(f"g[id='{gid}'] path")
+                selectors.append(line_selector(gid, line))
             else:
                 selectors.append("g[maidr='true'] > path")
 

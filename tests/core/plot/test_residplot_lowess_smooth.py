@@ -387,7 +387,7 @@ def test_the_selectors_resolve_to_the_drawn_markers_and_curve(line_kws):
 
     # One path, outside <defs>, with the curve's 90 vertices and its ends.
     (selector,) = smooth["selectors"]
-    assert selector == f"g[id='{curve.get_gid()}'] path"
+    assert selector == f"g[id='{curve.get_gid()}'] > path"
     (path,) = CSSSelector(selector)(root)
     assert not any(ancestor.tag == "defs" for ancestor in path.iterancestors())
     numbers = [float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", path.get("d"))]
