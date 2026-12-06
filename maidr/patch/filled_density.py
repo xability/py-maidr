@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 import numpy as np
 import wrapt
@@ -135,7 +135,9 @@ def _snapshot(value: Any) -> Any:
         return value
 
 
-def register_filled(calls: list, name_sets: Any = None) -> None:
+def register_filled(
+    calls: list, name_sets: Callable[[Axes, list], list] | None = None
+) -> None:
     """
     Register each filled density a call drew as a CONTOUR layer.
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from functools import partial
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import wrapt
@@ -127,7 +127,7 @@ def _register_field(ax: Axes | None, before: list, faceted: bool = False) -> Non
         )
 
 
-def _set_names(faceted: bool = False):
+def _set_names(faceted: bool = False) -> Callable[[Axes, list], list]:
     """
     The naming of the contour sets one bivariate density drew on one axes.
 
