@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import math
 import re
+import warnings
+from datetime import datetime
 from typing import Any
 
 import numpy as np
@@ -25,18 +27,56 @@ from maidr.plotly.plotly_plot import PlotlyPlot, as_list, axis_title, paired_axe
 from maidr.util.schedule_axis import schedule_format, schedule_unit
 
 
-#: The end of a date string that names its zone: ``Z``, ``+02:00``, ``-0530``.
-_NAMES_A_ZONE = re.compile(r"(?:[zZ]|[+-]\d{2}:?\d{2})$")
+#: A date string whose time is followed by a zone: ``Z``, ``+02``, ``+02:00``
+#: or ``-0530``. Plotly.js takes a zone only after the minutes, and so does
+#: this, which also keeps the ``-15`` of ``2024-01-15`` from reading as one.
+_NAMES_A_ZONE = re.compile(
+    r"^(?P<wall>.*[ Tt]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)"
+    r"(?:[zZ]|[+-]\d{2}(?::?\d{2})?)\s*$",
+    re.DOTALL,
+)
+
+
+def _wall_clock(value: Any) -> Any:
+    """
+    A date as plotly.js places it: the time written in it, without its zone.
+
+    Plotly.js has no time zones. A date string that names one -- ``...Z``,
+    ``...+02:00`` -- is drawn at the wall-clock time written before the zone,
+    and the zone is dropped: ``2024-01-02T09:00:00+02:00`` sits at nine on
+    the axis, in every reader's zone. A ``datetime`` or ``pandas.Timestamp``
+    that carries a zone is serialized as such a string, so it is drawn at its
+    own wall-clock time too. Converting either to UTC, as numpy does, would
+    announce seven for a bar drawn at nine.
+
+    Parameters
+    ----------
+    value : Any
+        One entry of a trace's ``base``.
+
+    Returns
+    -------
+    Any
+        The entry without its zone; anything that names none is returned as
+        it is.
+    """
+    if isinstance(value, datetime) and value.tzinfo is not None:
+        return value.replace(tzinfo=None)
+    if isinstance(value, str):
+        zoned = _NAMES_A_ZONE.match(value)
+        if zoned:
+            return zoned.group("wall")
+    return value
 
 
 def _instants(dates: list) -> list[float] | None:
     """
     The epoch milliseconds of each date, read as plotly reads one.
 
-    Plotly places a date that names no time zone at that wall-clock time on
-    its axis, whatever zone the reader is in. Read as UTC here and written
-    back in UTC by the axis's format, the wall clock comes back as it was
-    given.
+    Plotly places a date at the wall-clock time written in it, whatever zone
+    the reader is in and whatever zone the date names (see
+    :func:`_wall_clock`). Read as UTC here and written back in UTC by the
+    axis's format, the wall clock comes back as it was given.
 
     Parameters
     ----------
@@ -50,13 +90,15 @@ def _instants(dates: list) -> list[float] | None:
     """
     if not dates:
         return None
-    # A date that names a zone is left to the bar reader: numpy reads one
-    # with a deprecation warning or not at all, depending on its version.
-    if any(isinstance(value, str) and _NAMES_A_ZONE.search(value) for value in dates):
-        return None
+    walls = [_wall_clock(value) for value in dates]
     try:
-        parsed = np.array(dates, dtype="datetime64[ms]")
-    except (TypeError, ValueError):
+        # What still names a zone here is spelled as plotly.js reads no date
+        # (``2024-01-15T09Z``). Numpy would convert it to UTC with a warning,
+        # so the warning is an error and the trace stays a bar chart.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            parsed = np.array(walls, dtype="datetime64[ms]")
+    except (TypeError, ValueError, Warning):
         return None
     if np.isnat(parsed).any():
         return None

@@ -1077,7 +1077,10 @@ the y axis is a lane, Left and Right move along a lane in the order its tasks
 start, Up and Down move between lanes as they are drawn, and every task is
 announced with its start, its end and its length. The length is in days when
 every task starts and ends on a whole day, and in hours otherwise. With
-`color=`, each task is also named by its trace. `GANTT` is **experimental**:
+`color=`, each task is also named by its trace. Plotly draws a start that
+names a time zone (`2024-01-02T09:00:00+02:00`, or a `datetime` that carries
+one) at the time written in it and ignores the zone, so that time is the one
+announced. `GANTT` is **experimental**:
 see [Plot Type Stability](stability.qmd).
 
 ```{python}

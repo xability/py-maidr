@@ -8,11 +8,18 @@ January was announced as a bar of 259,200,000 with no start and no end.
 It is read as one ``gantt`` layer: a lane per category of the ``y`` axis,
 each interval with its two ends, counted in days when every end is a whole
 day and in hours otherwise.
+
+Plotly.js has no time zones: a start that names one is drawn at the
+wall-clock time written in it. Such a start used to be left to the bar
+reader, and a ``datetime`` carrying a zone was converted to UTC, hours from
+where its bar is drawn. Both are read at the time written in them.
 """
 
 from __future__ import annotations
 
 import json
+import warnings
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -153,19 +160,101 @@ def test_stacked_timelines_are_still_one_schedule():
         go.Figure(
             go.Bar(x=[3, 4], y=["a", "b"], base="2024-01-01", orientation="h")
         ).update_xaxes(type="date"),
-        # Starts that name a time zone, which are not read as a schedule.
+        # A zone straight after the hour, which plotly.js reads as no date.
         go.Figure(
             go.Bar(
                 x=[3, 4],
                 y=["a", "b"],
-                base=["2024-01-01T09:00:00Z", "2024-01-02T09:00:00+02:00"],
+                base=["2024-01-01T09Z", "2024-01-02T09Z"],
                 orientation="h",
             )
         ).update_xaxes(type="date"),
         # An ordinary bar chart over dates.
         px.bar(PLAN, x="start", y=[1, 2, 3]),
     ],
-    ids=["numeric base", "one base", "zoned starts", "bars over dates"],
+    ids=["numeric base", "one base", "zone after the hour", "bars over dates"],
 )
 def test_other_bars_stay_bars(fig):
     assert [layer["type"] for layer in _layers(fig)] == [PlotType.BAR.value]
+
+
+#: Hours since the epoch of 09:00 on 1 January 2024.
+NINE = JAN_1 * 24 + 9
+HOUR_MS = 3_600_000
+PLUS_2 = timezone(timedelta(hours=2))
+
+
+def _bars_from(base: list, hours: tuple[float, float] = (3, 4)) -> go.Figure:
+    """Two horizontal bars on a date axis, each from its own start."""
+    return go.Figure(
+        go.Bar(
+            x=[hours[0] * HOUR_MS, hours[1] * HOUR_MS],
+            y=["a", "b"],
+            base=base,
+            orientation="h",
+        )
+    ).update_xaxes(type="date")
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        ["2024-01-01T09:00:00Z", "2024-01-02T09:00:00+02:00"],
+        ["2024-01-01 09:00z", "2024-01-02T09:00:00.000-0530"],
+        ["2024-01-01T09:00+00", "2024-01-02T09:00:00"],
+        [
+            datetime(2024, 1, 1, 9, tzinfo=timezone.utc),
+            datetime(2024, 1, 2, 9, tzinfo=PLUS_2),
+        ],
+        [
+            pd.Timestamp("2024-01-01 09:00", tz="UTC"),
+            pd.Timestamp("2024-01-02 09:00", tz="Asia/Seoul"),
+        ],
+    ],
+    ids=["Z and +02:00", "z and -0530", "+00 and none", "datetimes", "Timestamps"],
+)
+def test_a_start_that_names_a_zone_is_read_at_the_time_written_in_it(base):
+    # Plotly.js drops the zone and draws both bars from nine o'clock, so
+    # nine is what the schedule says, whatever the offsets are.
+    with warnings.catch_warnings():
+        # numpy converts a zoned date to UTC and warns that it did.
+        warnings.simplefilter("error")
+        (layer,) = _layers(_bars_from(base))
+
+    assert layer["type"] == PlotType.GANTT.value
+    assert layer["data"]["unit"] == "hours"
+    assert layer["data"]["points"] == [
+        [{"x": "a", "start": NINE, "end": NINE + 3}],
+        [{"x": "b", "start": NINE + 24, "end": NINE + 28}],
+    ]
+
+
+def test_whole_days_in_their_own_zones_are_counted_in_days():
+    # Midnight in Seoul and midnight in Chicago are both drawn at midnight.
+    base = [
+        pd.Timestamp("2024-01-01", tz="Asia/Seoul"),
+        pd.Timestamp("2024-01-03", tz="America/Chicago"),
+    ]
+    (layer,) = _layers(_bars_from(base, hours=(72, 48)))
+
+    assert layer["data"]["unit"] == "days"
+    assert layer["data"]["points"] == [
+        [{"x": "a", "start": JAN_1, "end": JAN_1 + 3}],
+        [{"x": "b", "start": JAN_1 + 2, "end": JAN_1 + 4}],
+    ]
+
+
+def test_columns_in_a_zone_are_read_on_the_clock_of_that_zone():
+    # A meeting from nine to twelve in Berlin is drawn from nine to twelve.
+    berlin = DAY.assign(
+        start=DAY["start"].dt.tz_localize("Europe/Berlin"),
+        end=DAY["end"].dt.tz_localize("Europe/Berlin"),
+    )
+    (layer,) = _layers(_timeline(berlin))
+    nine = 473697  # hours since the epoch of 2024-01-15 09:00
+
+    assert layer["type"] == PlotType.GANTT.value
+    assert layer["data"]["points"] == [
+        [{"x": "Standup", "start": nine, "end": nine + 3}],
+        [{"x": "Review", "start": nine + 4, "end": nine + 6.5}],
+    ]
