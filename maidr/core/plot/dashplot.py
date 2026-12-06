@@ -12,6 +12,7 @@ from matplotlib.collections import LineCollection
 
 from maidr.core.plot.scatterplot import ScatterPlot
 from maidr.exception import ExtractionError
+from maidr.util.drawn_selector import nth_drawn
 
 #: The keyword the drawn collection is handed over under.
 DRAWN_DASHES = "dashes"
@@ -149,10 +150,11 @@ class DashPlot(ScatterPlot):
             gid = f"maidr-{uuid.uuid4()}"
             self._collection.set_gid(gid)
 
-        return [
-            f"g[id='{gid}'] > path:nth-of-type({position + 1})"
-            for position in self._drawn
-        ]
+        # Counted among the paths matplotlib drew: a color split makes a
+        # layer per group over one collection, and maidr.js puts the first
+        # group's copies beside its ticks before the second group's
+        # selectors are resolved (see `nth_drawn`).
+        return [nth_drawn(f"g[id='{gid}']", position + 1) for position in self._drawn]
 
 
 def _middle(segment) -> tuple[float, float] | None:
