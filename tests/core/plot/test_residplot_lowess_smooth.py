@@ -47,6 +47,7 @@ import maidr  # noqa: E402  # activates patches
 from maidr.core.enum.plot_type import PlotType  # noqa: E402
 from maidr.core.figure_manager import FigureManager  # noqa: E402
 from maidr.core.plot.regplot import _DEFAULT_MAX_SMOOTH_POINTS  # noqa: E402
+from maidr.patch.scatterplot import scatter as scatter_patch  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -187,6 +188,36 @@ def test_order_two_with_lowess_reads_the_curve_seaborn_drew():
     assert np.allclose(curve.get_ydata(), 0.0, atol=1e-9)
 
 
+def test_seaborn_draws_the_zero_line_outside_data_space():
+    # The wrapper tells the zero line from a fit by its transform alone. This
+    # pins what that rests on: seaborn draws the zero line with `axhline`,
+    # so it is the one line a plain `residplot` adds and it is not positioned
+    # by the data transform. A seaborn that draws it another way fails here,
+    # and `test_a_residplot_without_lowess_is_one_point_layer` fails with it.
+    ax = sns.residplot(_frame(), x="x", y="y")
+    (zero,) = ax.lines
+
+    assert zero.get_transform() is not ax.transData
+    assert list(zero.get_xdata()) == [0, 1]
+    assert list(zero.get_ydata()) == [0, 0]
+
+
+def test_a_two_observation_fit_is_read_though_it_is_flat_at_zero():
+    # Why the zero line is not also recognized by its shape. The residuals of
+    # a line through two observations are zero, so the lowess seaborn draws
+    # over them is a two-vertex segment at y = 0 from the first x to the
+    # last -- measured, y = [2.2e-16, 0.0] -- which is the shape of a zero
+    # line drawn in data space. A shape test would decline this fit.
+    ax = sns.residplot(x=np.array([0.0, 1.0]), y=np.array([1.0, 3.0]), lowess=True)
+    curve = _added_curve(ax)
+    ((_, smooth),) = _panels(ax.figure)
+
+    assert list(curve.get_xdata()) == [0.0, 1.0]
+    assert np.allclose(curve.get_ydata(), 0.0, atol=1e-12)
+    assert smooth["type"].value == "smooth"
+    assert [x for x, _ in _xy(smooth)] == [0.0, 1.0]
+
+
 # --------------------------------------------------------------------------
 # The smooth is built as regplot(lowess=True)'s is
 # --------------------------------------------------------------------------
@@ -260,6 +291,47 @@ def test_the_scatter_reads_as_the_same_points_drawn_by_ax_scatter(lowess):
     assert strip.sub("ID", scatter["selectors"]) == strip.sub(
         "ID", expected["selectors"]
     )
+
+
+def test_the_scatter_patch_reads_a_collection_handed_to_it_by_hand():
+    # The wrapper calls the `Axes.scatter` patch itself, as
+    # `scatter(wrapped, instance, args, kwargs)` with a `wrapped` that returns
+    # the collection already drawn and the axes as `instance`. This pins that
+    # contract apart from `residplot`: the four parameters by name, and that
+    # the layer reads the collection `wrapped` returned rather than the first
+    # one on the axes.
+    assert list(inspect.signature(scatter_patch).parameters) == [
+        "wrapped",
+        "instance",
+        "args",
+        "kwargs",
+    ]
+
+    from maidr.core.context_manager import ContextManager
+
+    fig, ax = plt.subplots()
+    with ContextManager.set_internal_context():
+        ax.scatter([1, 2, 3], [1, 2, 3])
+        second = ax.scatter([4, 5], [6, 7])
+    scatter_patch(lambda *a, **k: second, ax, (), {})
+    (plot,) = _registered(fig)
+
+    assert plot.type is PlotType.SCATTER
+    assert plot.ax is ax
+    assert _xy(plot.schema) == [(4.0, 6.0), (5.0, 7.0)]
+
+
+def test_reading_the_scatter_adds_no_axes_to_another_current_figure():
+    # The scatter patch is handed the axes as `instance`. Handed anything
+    # else it asks pyplot for the current axes, which creates one on a
+    # current figure that has none (#755).
+    fig, ax = plt.subplots()
+    current = plt.figure()
+    sns.residplot(_frame(), x="x", y="y", lowess=True, ax=ax)
+
+    assert plt.gcf() is current
+    assert current.axes == []
+    assert _emitted(fig) == [["point", "smooth"]]
 
 
 def test_scatter_kws_reach_the_scatter_and_change_no_layer():
