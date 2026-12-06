@@ -355,7 +355,7 @@ def _register(
     ax: Axes | None,
     drawn,
     before: list,
-    groups_of: Callable[..., list | None] = _hue_groups,
+    groups_of: Callable[[Axes, LineCollection, int], list | None] = _hue_groups,
 ):
     """
     Register a layer for each rug the call drew, split by hue where it has one.
@@ -421,6 +421,31 @@ def _register(
     return drawn
 
 
+def _a_reader_is_waiting() -> bool:
+    """
+    Whether a reader has cleared the hue record and not yet put it back.
+
+    :func:`rug` and :func:`sns_distribution_rug` both ``set`` the record to
+    ``None`` before their draw and ``reset`` it after. Between the two the
+    variable is present in the current context; outside them it is absent,
+    because ``reset`` on a variable that was unset removes it again
+    (measured: ``var in copy_context()`` is False, True after ``set(None)``,
+    False after the ``reset``). The value cannot tell the two apart, since
+    the cleared record and the default are both ``None``.
+
+    Asked by the plotter-level wrapper when another patch is driving. A
+    record made with no reader waiting would stay set after the call: measured
+    before this check, ``displot(hue=..., rug=True)`` inside an internal
+    context left ``'categorical'`` behind.
+
+    Returns
+    -------
+    bool
+        True between a reader's ``set`` and its ``reset``.
+    """
+    return _HUE_MAP_TYPE in contextvars.copy_context()
+
+
 def sns_distribution_rug(wrapped, instance, args, kwargs) -> Any:
     """
     Register the rugs ``seaborn.displot(rug=True)`` draws.
@@ -442,7 +467,9 @@ def sns_distribution_rug(wrapped, instance, args, kwargs) -> Any:
 
     ``rugplot`` sets the internal context around its own call, so this
     declines when ``rugplot`` is the one driving and only records the hue
-    mapping for it, which is all the wrapper here did before. That keeps
+    mapping for it, which is all the wrapper here did before. Under an
+    internal context with no reader waiting (:func:`_a_reader_is_waiting`)
+    it records nothing, so nothing is left set. That keeps
     ``rugplot``, ``JointGrid.plot_marginals(sns.rugplot)`` and
     ``FacetGrid.map(sns.rugplot, ...)`` at one layer per rug.
 
@@ -487,9 +514,10 @@ def sns_distribution_rug(wrapped, instance, args, kwargs) -> Any:
     if ContextManager.is_internal_context():
         # Another patch is driving and owns the registration. When that is
         # `rug`, it reads the mapping recorded here once its call returns,
-        # and resets it. Under any other internal context the record is left
-        # set, as it was before this wrapper; nothing reads it without
-        # clearing it first, here and in `rug`.
+        # and resets it. Under any other internal context nothing will read
+        # the record or reset it, so none is made.
+        if not _a_reader_is_waiting():
+            return wrapped(*args, **kwargs)
         return _note_hue_map(wrapped, instance, args, kwargs)
 
     panels = plotter_axes(instance)

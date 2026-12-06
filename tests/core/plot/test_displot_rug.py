@@ -24,6 +24,7 @@ does, and its selectors resolve to the ticks drawn at the values it announces.
 
 from __future__ import annotations
 
+import contextvars
 import re
 import warnings
 
@@ -309,6 +310,23 @@ class TestHue:
 
         assert _types(grid.figure) == ["hist"] * 3 + ["rug"] * 3
 
+    def test_a_group_counts_its_ticks_among_the_drawn_paths(self):
+        # maidr.js adds a copy of each tick beside it, marked
+        # `data-maidr-owned`; a count over every `<path>` shifts once an
+        # earlier group's copies are in the `<g>`.
+        grid = sns.displot(frame(), x="x", hue="g", rug=True)
+
+        for schema in _rugs(grid.figure):
+            assert len(schema["selectors"]) == len(schema["data"])
+            assert all(
+                re.fullmatch(
+                    r"g\[id='maidr-[0-9a-f-]+'\] > "
+                    r":nth-child\(\d+ of path:not\(\[data-maidr-owned\]\)\)",
+                    selector,
+                )
+                for selector in schema["selectors"]
+            )
+
     def test_both_margins_split(self):
         grid = sns.displot(frame(), x="x", y="y", hue="h", rug=True)
 
@@ -513,6 +531,30 @@ class TestTheHueMappingIsReset:
         assert _HUE_MAP_TYPE.get() is None
         assert not ContextManager.is_internal_context()
 
+    def test_under_another_patch_s_context_nothing_is_recorded(self):
+        # No reader is waiting for the record there, so none is made.
+        # Measured before: `'categorical'` left set after this call. Run in
+        # an empty context, so the answer does not depend on what an earlier
+        # test left in this one.
+        def draw():
+            with ContextManager.set_internal_context():
+                sns.displot(frame(), x="x", hue="g", rug=True)
+            return _HUE_MAP_TYPE.get(), _HUE_MAP_TYPE in contextvars.copy_context()
+
+        assert contextvars.Context().run(draw) == (None, False)
+
+    def test_rugplot_is_still_handed_the_record(self):
+        # `rugplot` is a reader: it clears the record, the plotter-level
+        # wrapper fills it in under `rugplot`'s internal context, and the
+        # split that depends on it is made. Nothing is left set afterwards.
+        def draw():
+            fig, ax = plt.subplots()
+            sns.rugplot(frame(), x="x", hue="g", ax=ax)
+            names = [schema["name"] for schema in _rugs(fig)]
+            return names, _HUE_MAP_TYPE in contextvars.copy_context()
+
+        assert contextvars.Context().run(draw) == (["a", "b", "c"], False)
+
     def test_one_rug_is_not_read_against_another_s_mapping(self):
         # A categorical hue, then none: the second rug has one color and is
         # one layer whatever the first recorded.
@@ -555,6 +597,19 @@ def _matched(root, schema: dict) -> list:
     selectors = schema["selectors"]
     if isinstance(selectors, str):
         selectors = [selectors]
+    # A grouped rug counts its ticks among the paths matplotlib drew, leaving
+    # out the copies maidr.js adds in the page. `cssselect` does not parse
+    # `:nth-child(n of S)`, and the exported SVG holds no copy, where
+    # `path:nth-of-type(n)` names the same element. The page itself is
+    # checked by `tests/browser/test_displot_rug_highlight.py`.
+    selectors = [
+        re.sub(
+            r":nth-child\((\d+) of path:not\(\[data-maidr-owned\]\)\)",
+            r"path:nth-of-type(\1)",
+            selector,
+        )
+        for selector in selectors
+    ]
     return [
         element for selector in selectors for element in CSSSelector(selector)(root)
     ]
