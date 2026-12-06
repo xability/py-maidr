@@ -221,11 +221,20 @@ def test_an_image_whose_edges_cannot_be_read_is_not_named_by_even_centres(mocker
 def test_each_cell_is_drawn_with_its_value_where_it_is_named(draw):
     """Checked against the pixels: at the point a cell's names give, the
     picture has that cell's colour, and the cells run left to right and top
-    to bottom on the page."""
-    figure, ax = plt.subplots()
-    image = draw(ax)
-    image = image[0] if isinstance(image, tuple) else image
-    figure.canvas.draw()
+    to bottom on the page.
+
+    Drawn under matplotlib's default style, not whatever the process has set:
+    a style with ``axes.grid`` on strokes grid lines across the picture, and
+    a line at a tick that is also a cell's centre (x = 2 here) is the pixel
+    read. ``mplfinance.plot``, run earlier in the suite by the candlestick
+    tests, leaves its style in ``rcParams`` -- white grid lines and the
+    ``Greys`` colour map -- and the white line read as the lightest cell.
+    """
+    with plt.style.context("default"):
+        figure, ax = plt.subplots()
+        image = draw(ax)
+        image = image[0] if isinstance(image, tuple) else image
+        figure.canvas.draw()
     data = _only(figure)["data"]
     pixels = np.asarray(figure.canvas.buffer_rgba())[..., :3] / 255
     height = pixels.shape[0]
