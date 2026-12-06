@@ -646,6 +646,10 @@ class PlotlyHistogramPlot(PlotlyPlot):
     def __init__(self, trace: dict, layout: dict, **kwargs: str) -> None:
         super().__init__(trace, layout, PlotType.HIST, **kwargs)
         self._binned = binned_axis(trace)
+        # This trace's one-based place among the subplot's `.trace.bars`
+        # groups, set where another trace draws into the same `barlayer`;
+        # see `maidr.plotly.bar.trace_bars`.
+        self.trace_group: int | None = None
         # How the bins of a sample of dates are read back as dates. Set by
         # `_extract_plot_data`, which `render()` runs before the axes.
         self._date_options: dict[str, Any] | None = None
@@ -689,7 +693,10 @@ class PlotlyHistogramPlot(PlotlyPlot):
         return schema
 
     def _get_selector(self) -> str:
-        return f"{self._subplot_css_prefix()}.barlayer .trace.bars .point > path"
+        from maidr.plotly.bar import trace_bars
+
+        group = trace_bars(self._subplot_css_prefix(), self.trace_group)
+        return f"{group} .point > path"
 
     @staticmethod
     def _bin_assignment(arr: np.ndarray, bin_edges: np.ndarray) -> np.ndarray:
