@@ -46,7 +46,8 @@ _logger = logging.getLogger(__name__)
 #: written here, onto the payload, from the drawn chart.
 #:
 #: Each point goes where plotly puts the vertex of the outline it drew for
-#: that point (``plot.js`` of plotly.js's violin): the value mapped onto the
+#: that point (``traces/violin/plot.js``, read and measured against
+#: plotly.js 3.5.0, the copy plotly 6.7.0 ships): the value mapped onto the
 #: value axis, and the violin's centre moved by the density over the
 #: violin's scale along the other. The side is the one plotly draws first:
 #: the right of an upright violin, the top of one on its side, or the one
