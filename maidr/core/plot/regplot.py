@@ -154,10 +154,8 @@ class SmoothPlot(MaidrPlot):
         The line this layer reads.
 
         The line the registering patch handed over, or, when none was, the
-        first labelled line with data on the axes. Asked by the extraction
-        below and by ``Maidr``, which leaves this line out of any ``line``
-        layer on the same axes, so the two cannot disagree about which line
-        the fit is.
+        first labelled line with data on the axes. The second is a guess, and
+        ``Maidr`` does not act on it: it asks :meth:`recorded_line` instead.
 
         Returns
         -------
@@ -167,6 +165,31 @@ class SmoothPlot(MaidrPlot):
         if self._regression_line is not None:
             return self._regression_line
         return find_regression_line(self.ax)
+
+    def recorded_line(self) -> Optional[Line2D]:
+        """
+        The line the registering patch handed over, if it handed one over.
+
+        Every patch that registers a ``smooth`` hands over the ``Line2D`` it
+        drew (``regplot``, ``residplot``, ``lmplot`` through ``regplot``,
+        ``kdeplot``, ``displot``, ``histplot(kde=True)``, and ``ax.plot`` with
+        a smooth keyword in its label); measured, no seaborn or matplotlib
+        call reaches the :func:`find_regression_line` guess. A layer built
+        without one guesses the first labelled line on the axes, which can be
+        a caller's own series. ``Maidr`` leaves a line out of a ``line``
+        layer only on this answer, so a guess never removes the caller's
+        line: both layers are kept rather than the wrong one dropped.
+
+        The extraction keeps the guess. Taking it out would turn the reading
+        of a layer built without a line into an ``ExtractionError``, which is
+        fatal to the whole figure.
+
+        Returns
+        -------
+        Line2D or None
+            The line handed over at registration, or None.
+        """
+        return self._regression_line
 
     def band_region(self) -> Optional[PolyCollection]:
         """
@@ -183,11 +206,12 @@ class SmoothPlot(MaidrPlot):
         Returns
         -------
         PolyCollection or None
-            The region, or None when the curve has no band or no line.
+            The region, or None when the curve has no band or no recorded
+            line (see :meth:`recorded_line`).
         """
         if self._draws_no_band:
             return None
-        line = self.fitted_line()
+        line = self.recorded_line()
         if line is None:
             return None
         xydata = np.asarray(line.get_xydata())

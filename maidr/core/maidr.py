@@ -959,12 +959,17 @@ class Maidr:
         list of MaidrPlot
             The line layers with nothing left to describe but fitted curves.
         """
-        smooths = [plot for plot in group if isinstance(plot, SmoothPlot)]
-        fits = {
-            line
-            for line in (plot.fitted_line() for plot in smooths)
-            if line is not None
-        }
+        # Only the line each smooth was handed at registration. A smooth
+        # built without one guesses the first labelled line on the axes when
+        # it is read, which can be the caller's own series, so it supersedes
+        # nothing here: both layers are kept rather than the wrong one
+        # dropped (`SmoothPlot.recorded_line`).
+        smooths = [
+            plot
+            for plot in group
+            if isinstance(plot, SmoothPlot) and plot.recorded_line() is not None
+        ]
+        fits = {plot.recorded_line() for plot in smooths}
         if not fits:
             return []
         bands = tuple(
@@ -973,6 +978,11 @@ class Maidr:
             if region is not None
         )
         superseded: list[MaidrPlot] = []
+        # Dispatched on the classes whose lines are known. A `line` layer of
+        # any other class -- one added later included -- is kept: the rule
+        # cannot say it duplicates a fit, and keeping a layer is the safe
+        # side. `SegmentLinePlot` is a `MultiLinePlot` whose series are
+        # stand-ins rebuilt from a `LineCollection`, so none is ever a fit's.
         for plot in group:
             if plot.type != PlotType.LINE:
                 continue
@@ -981,6 +991,10 @@ class Maidr:
                     superseded.append(plot)
             elif isinstance(plot, MplfinanceLinePlot):
                 read = [line for line in plot.ax.get_lines() if line.get_xydata().size]
+                # True for an empty `read` too, and meant: a layer with no
+                # line to read raises `ExtractionError`, fatal to the figure,
+                # and main dropped it beside a smooth as well. The same holds
+                # for a `MultiLinePlot` left with nothing by `leave_out`.
                 if all(line in fits for line in read):
                     superseded.append(plot)
         return superseded

@@ -47,6 +47,7 @@ from maidr.core.context_manager import ContextManager  # noqa: E402
 from maidr.core.enum.plot_type import PlotType  # noqa: E402
 from maidr.core.figure_manager import FigureManager  # noqa: E402
 from maidr.core.plot.mplfinance_lineplot import MplfinanceLinePlot  # noqa: E402
+from maidr.exception.extraction_error import ExtractionError  # noqa: E402
 from maidr.patch.lineplot import DRAWN_SERIES  # noqa: E402
 
 
@@ -616,3 +617,126 @@ def test_a_narrowed_layer_selects_only_the_series_it_kept():
         revenue.get_gid()
     }
     assert {_group_id(path) for path in _matches(smooth_layer, root)} == {fit.get_gid()}
+
+
+# --------------------------------------------------------------------------
+# Only the line a smooth was handed supersedes anything
+# --------------------------------------------------------------------------
+
+
+def _revenue(ax):
+    """A labelled series of the caller's, drawn before any fit."""
+    (line,) = ax.plot([-2, 0, 2], [1, 2, 1.5], label="Revenue")
+    return line
+
+
+#: Every patch that registers a smooth, each over a labelled line of the
+#: caller's drawn first -- the line `find_regression_line` would guess.
+PRODUCERS = {
+    "regplot": lambda ax: sns.regplot(_frame(), x="x", y="y", ax=ax),
+    "regplot(lowess=True)": lambda ax: sns.regplot(
+        _frame(), x="x", y="y", lowess=True, ax=ax
+    ),
+    "residplot(lowess=True)": lambda ax: sns.residplot(
+        _frame(), x="x", y="y", lowess=True, ax=ax
+    ),
+    "kdeplot": lambda ax: sns.kdeplot(_frame(), x="x", ax=ax),
+    "kdeplot(fill=True)": lambda ax: sns.kdeplot(_frame(), x="x", fill=True, ax=ax),
+    "histplot(element='step', kde=True)": lambda ax: sns.histplot(
+        _frame(), x="x", element="step", kde=True, ax=ax
+    ),
+    "ax.plot(label='linear fit')": lambda ax: ax.plot(
+        [0, 1, 2], [0, 1, 2], label="linear fit"
+    ),
+}
+
+
+@pytest.mark.parametrize("producer", list(PRODUCERS))
+def test_every_smooth_a_call_registers_records_its_line(producer):
+    # Measured: no real call leaves a smooth to guess its line. Each one is
+    # handed the `Line2D` it drew, and the caller's labelled line drawn first
+    # is neither that line nor left out of the line layer.
+    fig, ax = plt.subplots()
+    mine = _revenue(ax)
+    PRODUCERS[producer](ax)
+
+    smooths = [
+        p for p in FigureManager.get_maidr(fig).plots if p.type == PlotType.SMOOTH
+    ]
+    assert smooths
+    assert all(smooth.recorded_line() is not None for smooth in smooths)
+    assert all(smooth.recorded_line() is not mine for smooth in smooths)
+    (layer,) = _line_layers(fig)
+    assert [[point["y"] for point in s] for s in layer["data"]] == [[1, 2, 1.5]]
+
+
+@pytest.mark.parametrize("hue", [None, "h"])
+def test_an_lmplot_with_a_labelled_line_keeps_it(hue):
+    grid = sns.lmplot(_frame(), x="x", y="y", hue=hue)
+    _revenue(grid.ax)
+
+    emitted = _emitted(grid.figure)
+    assert emitted[0][-1] == "line"
+    (layer,) = _line_layers(grid.figure)
+    assert [[point["y"] for point in s] for s in layer["data"]] == [[1, 2, 1.5]]
+
+
+def test_a_smooth_without_a_recorded_line_supersedes_nothing():
+    # Constructed: no real call registers a smooth without its line (above).
+    # Such a layer guesses, at read time, the first labelled line on the
+    # axes -- here the caller's Revenue. Asked of that guess, the rule left
+    # Revenue out of the line layer and dropped the layer, so the chart read
+    # as one fitted curve. It now acts only on a recorded line, and keeps
+    # both: Revenue as the series it is, and the smooth as it reads.
+    fig, ax = plt.subplots()
+    mine = _revenue(ax)
+    FigureManager.create_maidr(ax, PlotType.SMOOTH)
+
+    assert _emitted(fig) == [["line", "smooth"]]
+    (layer,) = _line_layers(fig)
+    assert [[point["y"] for point in s] for s in layer["data"]] == [[1, 2, 1.5]]
+    # The smooth's own reading is unchanged: it still reads the guess.
+    smooth = next(
+        plot
+        for plot in FigureManager.get_maidr(fig).plots
+        if plot.type == PlotType.SMOOTH
+    )
+    assert smooth.recorded_line() is None and smooth.fitted_line() is mine
+
+
+# --------------------------------------------------------------------------
+# A line layer that reads no line
+# --------------------------------------------------------------------------
+
+
+def _fit_on(ax):
+    with ContextManager.set_internal_context():
+        (fit,) = ax.plot([0, 1, 2], [0, 1, 2], label="linear fit")
+    FigureManager.create_maidr(ax, PlotType.SMOOTH, regression_line=fit)
+
+
+@pytest.mark.parametrize(
+    "layer",
+    [
+        lambda ax: FigureManager.create_maidr(ax, PlotType.LINE, lines=[]),
+        lambda ax: FigureManager.create_maidr(
+            ax, PlotType.LINE, _maidr_date_nums=np.arange(3.0)
+        ),
+    ],
+    ids=["MultiLinePlot", "MplfinanceLinePlot"],
+)
+def test_a_line_layer_with_no_line_of_its_own_is_dropped_beside_a_fit(layer):
+    # Constructed: a patch declines a line layer that drew nothing. A layer
+    # reading no line of its own raises `ExtractionError` when read, which is
+    # fatal to the whole figure (first half); beside a smooth it is dropped,
+    # as main dropped every line layer there (second half).
+    fig, ax = plt.subplots()
+    layer(ax)
+    with pytest.raises(ExtractionError):
+        FigureManager.get_maidr(fig)._flatten_maidr()
+    plt.close(fig)
+
+    fig, ax = plt.subplots()
+    layer(ax)
+    _fit_on(ax)
+    assert _emitted(fig) == [["smooth"]]
