@@ -22,6 +22,7 @@ from maidr.core.plot.histogram import DRAWN_BARS
 from maidr.core.plot.maidr_plot import GROUP_NAME
 from maidr.core.plot.outlined_histogram import OUTLINE_HORIZONTAL, OUTLINE_LINE
 from maidr.core.plot.outlined_histogram import reads as outline_reads
+from maidr.core.plot.regplot import DRAWN_BANDS
 from maidr.core.plot.scatterplot import _rgba
 from maidr.core.plot.step_histogram import STEP_COUNTS, STEP_EDGES, STEP_ORIENTATION
 from maidr.core.plot.stepped_histogram import reads as _reads_outline
@@ -955,7 +956,12 @@ def sns_hist(wrapped, instance, args, kwargs) -> Axes:
                     lambda *a, **k: axes,
                     instance,
                     args,
-                    dict(kwargs, regression_line=line, **{GROUP_NAME: name}),
+                    # A density shades no interval around its curve.
+                    dict(
+                        kwargs,
+                        regression_line=line,
+                        **{GROUP_NAME: name, DRAWN_BANDS: ()},
+                    ),
                 )
     return ax
 
@@ -1149,7 +1155,10 @@ def _register_density_curves(ax: Axes, curves: list, faceted: bool) -> None:
         if line.get_gid() is None:
             line.set_gid(f"maidr-{uuid.uuid4()}")
         FigureManager.create_maidr(
-            ax, PlotType.SMOOTH, regression_line=line, **{GROUP_NAME: name}
+            ax,
+            PlotType.SMOOTH,
+            regression_line=line,
+            **{GROUP_NAME: name, DRAWN_BANDS: ()},
         )
 
 

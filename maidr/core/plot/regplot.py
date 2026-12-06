@@ -23,16 +23,30 @@ from maidr.util.svg_utils import (
 #: Default maximum number of output points per smooth curve.
 _DEFAULT_MAX_SMOOTH_POINTS = 30
 
-#: The keyword a patch sets to say the call that drew this curve shaded no
-#: interval around it, so none is looked for. Without it the layer asks every
-#: shaded region on the axes whether it brackets the curve, which is right
-#: for a ``regplot`` and its own band and wrong for a curve drawn without
-#: one beside another call's band: ``sns.residplot`` fits with ``ci=None``,
-#: and measured over a ``regplot`` of twelve observations on the same axes
-#: its lowess curve was given the regression's interval in 18 of 80 charts.
+#: The keyword a patch sets to hand over the shaded regions the call that
+#: drew this curve drew, as a tuple; an empty tuple says it drew none. The
+#: curve's interval is read only from these.
+#:
+#: Without it the layer asked every shaded region on the axes whether it
+#: brackets the curve, which is right for a ``regplot`` and its own band and
+#: wrong for every other curve on the axes. Measured on seaborn 0.13.2 with a
+#: ``regplot`` of twelve observations: ``regplot(ci=None)``,
+#: ``ax.plot(..., label="linear fit")`` and, in 18 of 80 charts,
+#: ``residplot(lowess=True)`` drawn beside it were each announced with its
+#: interval; a ``histplot(kde=True)`` curve took a ``lineplot``'s band, which
+#: the ``lineplot`` line then lost; and of two ``regplot`` calls with bands
+#: on one axes, the first region that bracketed was given to both curves, so
+#: one of them carried the other's interval.
+#:
+#: A recorded region is also marked as taken (:data:`BAND_OWNED`), so a curve
+#: registered without this keyword does not take it either.
 #: Named once and imported at both ends, as ``DRAWN_POINTS`` is.
-DRAWS_NO_BAND = "_maidr_draws_no_band"
+DRAWN_BANDS = "_maidr_drawn_bands"
 
+#: Attribute :class:`SmoothPlot` sets on every region handed to it under
+#: :data:`DRAWN_BANDS`: the region is the interval of a curve some call drew
+#: and registered, and no other curve reads it.
+BAND_OWNED = "_maidr_band_owned"
 
 
 class SmoothPlot(MaidrPlot):
@@ -70,7 +84,12 @@ class SmoothPlot(MaidrPlot):
         self._regression_line = kwargs.get("regression_line", None)
         self._poly_gid = kwargs.get("poly_gid", None)
         self._is_polycollection = kwargs.get("is_polycollection", False)
-        self._draws_no_band = bool(kwargs.get(DRAWS_NO_BAND, False))
+        drawn = kwargs.get(DRAWN_BANDS)
+        # None: no producer said which regions its call drew (see
+        # `_band_at`). A tuple, empty or not: exactly the regions it drew.
+        self._drawn_bands = None if drawn is None else tuple(drawn)
+        for region in self._drawn_bands or ():
+            setattr(region, BAND_OWNED, True)
 
     def render(self) -> dict:
         """
@@ -209,8 +228,6 @@ class SmoothPlot(MaidrPlot):
             The region, or None when the curve has no band or no recorded
             line (see :meth:`recorded_line`).
         """
-        if self._draws_no_band:
-            return None
         line = self.recorded_line()
         if line is None:
             return None
@@ -218,7 +235,52 @@ class SmoothPlot(MaidrPlot):
         if xydata.ndim != 2 or not len(xydata):
             return None
         x_data, y_data = self._thin_to_even_steps(xydata[:, 0], xydata[:, 1])
-        return band_edges_at(self.ax, x_data, y_data)[2]
+        return self._band_at(x_data, y_data)[2]
+
+    def _band_at(self, x_data: np.ndarray, y_data: np.ndarray) -> tuple:
+        """
+        The region this curve's interval is read from, and its edges.
+
+        A curve takes only the band its own call drew. Every patch that
+        registers a ``smooth`` from seaborn hands over the shaded regions its
+        call drew (:data:`DRAWN_BANDS`): ``regplot``, and ``lmplot`` through
+        it, the regions added to the axes by the draw; ``residplot``,
+        ``kdeplot``, ``histplot(kde=True)`` and ``displot`` none, since they
+        shade no interval. Only those are asked whether they bracket the
+        curve, so a band another call drew is never this curve's.
+
+        A curve whose registration handed over nothing -- ``ax.plot`` with a
+        fit's keyword in its label, or a layer built by hand -- is read as a
+        plain ``line`` is: any region that brackets it, except one another
+        curve recorded as its own (:data:`BAND_OWNED`). The ``ax.plot`` call
+        draws no band, but neither does the call that draws any line whose
+        band a chart shades: ``ax.plot(x, fit, label="linear fit")`` followed
+        by ``ax.fill_between(x, lo, hi)`` is the usual way to draw a fit with
+        its interval by hand, and was read with it. Reading no band for these
+        would drop that interval, and the ``line`` layer that would otherwise
+        carry it is superseded by the ``smooth``.
+
+        Parameters
+        ----------
+        x_data, y_data : numpy.ndarray
+            The curve at the positions it is emitted at.
+
+        Returns
+        -------
+        tuple
+            ``(lower, upper, region)``, or ``(None, None, None)``.
+        """
+        collections = list(self.ax.collections)
+        if self._drawn_bands is None:
+            taken = tuple(c for c in collections if getattr(c, BAND_OWNED, False))
+        elif not self._drawn_bands:
+            return None, None, None
+        else:
+            # Every region on the axes but this call's own is taken, so the
+            # sweep asks exactly the regions the call drew, in draw order.
+            own = set(self._drawn_bands)
+            taken = tuple(c for c in collections if c not in own)
+        return band_edges_at(self.ax, x_data, y_data, taken)
 
     def _extract_plot_data(self) -> list:
         """
@@ -283,8 +345,5 @@ class SmoothPlot(MaidrPlot):
             Lower and upper bounds at each x, or ``(None, None)`` when the
             chart draws no band (``ci=None``).
         """
-        if self._draws_no_band:
-            # The patch knows its call shaded nothing; see `DRAWS_NO_BAND`.
-            return None, None
-        lower, upper, _ = band_edges_at(self.ax, x_data, y_data)
+        lower, upper, _ = self._band_at(x_data, y_data)
         return lower, upper
