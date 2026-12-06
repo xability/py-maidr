@@ -198,7 +198,10 @@ def test_a_heatmap_of_one_empty_row_is_kept() -> None:
     """
     (layer,) = _layers(go.Figure([go.Heatmap(z=[[]])]))
 
-    assert layer["data"] == {"points": [[]]}
+    # The one row and no column are named where plotly would place them: a
+    # heat layer without ``x`` and ``y`` is one maidr.js cannot open
+    # (tests/plotly/test_plotly_heat_positions.py).
+    assert layer["data"] == {"points": [[]], "x": [], "y": [0]}
 
 
 def test_an_empty_trace_does_not_reserve_a_grid_cell() -> None:

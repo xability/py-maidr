@@ -114,6 +114,29 @@ class PlotlyHeatmapPlot(PlotlyPlot):
                 return [float(v) for v in cells]
         return [self._to_native(v) for v in cells]
 
+    def _cell_position(self, letter: str, index: int) -> Any:
+        """Where plotly places cell ``index`` of a trace that names no cells.
+
+        Parameters
+        ----------
+        letter : str
+            ``"x"`` or ``"y"``.
+        index : int
+            The cell's index in the trace's ``z``.
+
+        Returns
+        -------
+        Any
+            ``x0 + index * dx`` (``y0``/``dy`` on y), or ``index`` when
+            either is not a number -- a date ``x0``, which this does not
+            place.
+        """
+        start = self._trace.get(f"{letter}0", 0)
+        step = self._trace.get(f"d{letter}", 1)
+        if not (self._looks_numeric(start) and self._looks_numeric(step)):
+            return index
+        return self._to_native(start) + index * self._to_native(step)
+
     def _extract_plot_data(self) -> dict:
         # ``z`` is the one two-dimensional array a trace carries, so it is
         # also the one whose exported spec names a ``shape``; decoding it
@@ -190,6 +213,16 @@ class PlotlyHeatmapPlot(PlotlyPlot):
                 result[MaidrKey.Y] = y_labels
             else:
                 result[MaidrKey.Y] = list(reversed(y_labels))
+
+        # maidr.js cannot open a heat layer that lacks either: measured with
+        # the bundled 4.18.1, a page for ``go.Heatmap(z=...)`` or
+        # ``px.imshow(array)`` stopped with "t.x is not iterable" and no
+        # key reached the chart. Plotly places such a trace's cells at
+        # ``x0 + i * dx`` (``0, 1, 2, ...`` by default) and ticks them so.
+        if x_labels is None:
+            result[MaidrKey.X] = [self._cell_position("x", col) for col in cols]
+        if y_labels is None:
+            result[MaidrKey.Y] = [self._cell_position("y", row) for row in rows]
 
         return result
 
