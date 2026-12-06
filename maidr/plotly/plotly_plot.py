@@ -556,26 +556,23 @@ class PlotlyPlot(ABC):
         axis_name : str
             The layout key for the axis, e.g. ``"yaxis"`` or ``"xaxis2"``.
 
+        An axis that ``matches`` another is drawn over the range of the whole
+        group, so it runs backwards when any axis of its group is declared
+        reversed. That is how ``px.imshow(..., facet_col=...)`` reverses every
+        facet: it declares ``autorange="reversed"`` on ``yaxis`` alone and
+        ``matches="y"`` on the others. Measured in Chromium on plotly.js, two
+        heatmaps on matched y axes drew their first row on top whether the
+        reversal was declared on the axis matched or on the one matching it.
+
         Returns
         -------
         bool
             True when the axis runs backwards.
         """
-        axis = self._layout.get(axis_name, {})
-        if not isinstance(axis, dict):
-            return False
-
-        if axis.get("autorange") == "reversed":
-            return True
-
-        axis_range = axis.get("range")
-        if isinstance(axis_range, (list, tuple)) and len(axis_range) >= 2:
-            try:
-                return float(axis_range[0]) > float(axis_range[1])
-            except (TypeError, ValueError):
-                return False
-
-        return False
+        return any(
+            _declares_reversed(self._layout.get(name))
+            for name in _matched_group(self._layout, axis_name)
+        )
 
     def _drawn_category_order(self, axis_name: str, labels: list) -> list[int] | None:
         """Where each of an axis's drawn categories sits in the trace's labels.
@@ -1454,6 +1451,85 @@ def as_list(value: Any) -> list:
         return list(value)
     except TypeError:
         return []
+
+
+def _declares_reversed(axis: Any) -> bool:
+    """Whether one layout axis declares itself drawn from high to low.
+
+    Parameters
+    ----------
+    axis : Any
+        A layout axis dictionary, e.g. ``layout["yaxis"]``.
+
+    Returns
+    -------
+    bool
+        True for ``autorange="reversed"`` or a ``range`` that falls.
+    """
+    if not isinstance(axis, dict):
+        return False
+
+    if axis.get("autorange") == "reversed":
+        return True
+
+    axis_range = axis.get("range")
+    if isinstance(axis_range, (list, tuple)) and len(axis_range) >= 2:
+        try:
+            return float(axis_range[0]) > float(axis_range[1])
+        except (TypeError, ValueError):
+            return False
+
+    return False
+
+
+def _axis_key(axis_id: Any) -> str | None:
+    """The layout key an axis id names: ``"y2"`` is ``"yaxis2"``."""
+    if not isinstance(axis_id, str) or axis_id[:1] not in ("x", "y"):
+        return None
+    return f"{axis_id[0]}axis{axis_id[1:]}"
+
+
+def _match_root(layout: dict, axis_name: str) -> str:
+    """The axis a chain of ``matches`` from ``axis_name`` ends at."""
+    seen = {axis_name}
+    name = axis_name
+    while True:
+        axis = layout.get(name)
+        target = _axis_key(axis.get("matches")) if isinstance(axis, dict) else None
+        if target is None or target in seen:
+            return name
+        seen.add(target)
+        name = target
+
+
+def _matched_group(layout: dict, axis_name: str) -> list[str]:
+    """``axis_name`` and every layout axis ``matches`` ties it to.
+
+    Parameters
+    ----------
+    layout : dict
+        The figure's layout dictionary.
+    axis_name : str
+        The layout key for the axis, e.g. ``"yaxis2"``.
+
+    Returns
+    -------
+    list of str
+        The layout keys of the axes drawn over one range with it, itself
+        first.
+    """
+    root = _match_root(layout, axis_name)
+    letter = axis_name[:1]
+    group = [axis_name]
+    for name in layout:
+        if (
+            isinstance(name, str)
+            and name != axis_name
+            and name.startswith(f"{letter}axis")
+            and _match_root(layout, name) == root
+        ):
+            group.append(name)
+    return group
 
 
 def _iso_dates(values: np.ndarray) -> list[str]:
