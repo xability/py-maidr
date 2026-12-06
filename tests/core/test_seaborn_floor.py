@@ -98,6 +98,9 @@ PATCHED_INTERNALS = [
         Version("0.11"),
     ),
     # `sns.displot(x=, y=)`: one heat layer per mesh, named per `hue` level.
+    # The version is from reading the published wheels, not from running
+    # them: the method is defined in 0.11.0, 0.12.2 and 0.13.0, and the
+    # 0.10.1 wheel has no `_DistributionPlotter`. Only 0.13.2 was run.
     (
         "seaborn.distributions",
         "_DistributionPlotter",
@@ -140,7 +143,8 @@ RUNTIME_INTERNALS = [
     ("seaborn.categorical", "_CategoricalPlotter", "var_levels"),
     ("seaborn.categorical", "_CategoricalPlotter", "variables"),
     # `maidr/util/mesh_names.py::_seaborn_ramp`. Without it nothing raises:
-    # the meshes of a bivariate `histplot(hue=...)` go unnamed.
+    # the meshes of a bivariate `histplot(hue=...)` go unnamed. Defined in
+    # the 0.11.0, 0.12.2 and 0.13.0 wheels (read, not run); run on 0.13.2.
     ("seaborn.distributions", "_DistributionPlotter", "_cmap_from_color"),
     # `_DistributionPlotter` reaches the same `ax`/`facets` pair through
     # `plotter_axes`; both are `VectorPlotter`/`FacetGrid` conventions.

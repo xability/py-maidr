@@ -742,6 +742,82 @@ def _register_meshes(
         )
 
 
+def _asked_for_bivariate(kwargs: dict) -> bool:
+    """
+    Whether the caller asked ``histplot`` for a joint distribution.
+
+    ``x`` and ``y`` are keyword-only on ``seaborn.histplot`` (see
+    :func:`_asked_for_horizontal`), and naming both is what makes the call
+    bivariate: measured, it draws meshes and no bars.
+
+    Parameters
+    ----------
+    kwargs : dict
+        The keyword arguments the caller passed.
+
+    Returns
+    -------
+    bool
+        True when both ``x`` and ``y`` were given.
+    """
+    return kwargs.get("x") is not None and kwargs.get("y") is not None
+
+
+def _lift_heat_keywords(kwargs: dict) -> dict:
+    """
+    Take MAIDR's two heatmap keywords out of a call before seaborn draws it.
+
+    ``z_label`` and ``fmt`` are read by ``HeatPlot`` and known to neither
+    seaborn nor matplotlib. seaborn forwards a keyword it does not know to
+    ``Axes.pcolormesh``, whose patch takes both out -- but not inside the
+    internal context a seaborn patch draws in, where the mesh is handed
+    them and raises. Measured on seaborn 0.13.2 before this was called from
+    ``sns_hist``::
+
+        displot(x=, y=, z_label="n")    axes.z labelled "n"
+        histplot(x=, y=, z_label="n")   AttributeError: QuadMesh.set() got
+                                        an unexpected keyword argument 'z_label'
+
+    Parameters
+    ----------
+    kwargs : dict
+        The call's keyword arguments. The two keys are **popped**.
+
+    Returns
+    -------
+    dict
+        Whichever of the two the caller passed, for the layers.
+    """
+    return {key: kwargs.pop(key) for key in ("z_label", "fmt") if key in kwargs}
+
+
+def _stat_of(kwargs: dict) -> str | None:
+    """
+    The statistic a bivariate plotter call was asked for.
+
+    ``histplot`` and ``displot`` both hand
+    ``_DistributionPlotter.plot_bivariate_histogram`` the estimator's
+    arguments as the keyword ``estimate_kws``, and its ``stat`` is what the
+    cells hold. Measured on seaborn 0.13.2 through ``displot``: ``"count"``
+    when the caller names none, otherwise the caller's own string.
+
+    Parameters
+    ----------
+    kwargs : dict
+        The keyword arguments the plotter method was called with.
+
+    Returns
+    -------
+    str or None
+        The statistic, or ``None`` when the call does not say -- a seaborn
+        that passes it another way -- which leaves ``HeatPlot``'s default
+        label rather than a guessed one.
+    """
+    estimate = kwargs.get("estimate_kws")
+    stat = estimate.get("stat") if isinstance(estimate, dict) else None
+    return stat if isinstance(stat, str) else None
+
+
 def sns_hist(wrapped, instance, args, kwargs) -> Axes:
     """
     Patch seaborn.histplot to register HIST and (if kde=True) SMOOTH layers for MAIDR.
@@ -757,6 +833,11 @@ def sns_hist(wrapped, instance, args, kwargs) -> Axes:
     meshes = _meshes_of(prospective)
     outlines = _outlines_of(prospective)
     lines = _lines_of(prospective)
+    # A bivariate call's `z_label=` and `fmt=`, taken out before the draw as
+    # `displot`'s are, so the two spellings take the same keywords. Left in
+    # place on a univariate call, which has no `z` to label and raises on
+    # them as it did.
+    heat_keywords = _lift_heat_keywords(kwargs) if _asked_for_bivariate(kwargs) else {}
 
     with ContextManager.set_internal_context():
         drawn = _draw_quietly(wrapped, args, kwargs)
@@ -793,7 +874,13 @@ def sns_hist(wrapped, instance, args, kwargs) -> Axes:
             #
             # One layer per mesh, each handed its own: a `hue` draws one per
             # level. See `_register_meshes`.
-            _register_meshes(axes, meshes, z_label=str(kwargs.get("stat", "count")))
+            #
+            # The caller's own `z_label=` wins over the stat.
+            _register_meshes(
+                axes,
+                meshes,
+                **{"z_label": str(kwargs.get("stat", "count")), **heat_keywords},
+            )
         return drawn
 
     # Register the histogram as HIST as before, naming the container this
@@ -1164,22 +1251,29 @@ def sns_distribution_hist2d(wrapped, instance, args, kwargs) -> Any:
     ``histplot`` drives the same method. Its own patch runs first and sets
     the internal context, so this one declines and no mesh registers twice.
 
-    ``axes.z`` is left at ``HeatPlot``'s default, which is what the
-    ``pcolormesh`` patch gave these layers: a ``displot`` without ``hue``
-    reads exactly as it did. ``histplot`` labels the same cells with its
-    ``stat``; the two spellings differed in that before this patch and still
-    do.
+    ``axes.z`` is labelled with the statistic the cells hold, as
+    ``histplot`` labels the same cells. The ``pcolormesh`` patch could not
+    know it, so these layers carried ``HeatPlot``'s default whatever was
+    asked for. Measured on seaborn 0.13.2, for each of ``stat="count"``,
+    ``"frequency"``, ``"probability"``, ``"proportion"``, ``"percent"`` and
+    ``"density"``::
+
+        histplot(x=, y=, stat=s)   axes.z labelled s
+        displot(x=, y=, stat=s)    axes.z labelled "Z"
+
+    so a density was labelled "Z". The plotter is told the statistic
+    (:func:`_stat_of`), and it is the label unless the caller passed
+    ``z_label=``. Nothing else in the layer changes.
     """
     if ContextManager.is_internal_context():
         return _draw_quietly(wrapped, args, kwargs)
 
-    # MAIDR's two heatmap keywords. `displot` forwards what it does not know
-    # to `Axes.pcolormesh`, whose patch took them out before the draw -- so
-    # `displot(x=, y=, z_label="n")` labelled `axes.z`, measured. That patch
-    # declines inside the context set below, and the mesh would then be
-    # handed a keyword it raises on, so they are taken out here and given to
-    # the layers as before.
-    optional = {key: kwargs.pop(key) for key in ("z_label", "fmt") if key in kwargs}
+    # MAIDR's two heatmap keywords, given to the layers as the `pcolormesh`
+    # patch gave them; see `_lift_heat_keywords`.
+    optional = _lift_heat_keywords(kwargs)
+    stat = _stat_of(kwargs)
+    if stat is not None:
+        optional.setdefault("z_label", stat)
 
     # Snapshot per axes before the call, as `sns_distribution_hist` does and
     # for the reason it gives: a mesh already on a panel is not this call's.

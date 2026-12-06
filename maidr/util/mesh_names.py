@@ -156,6 +156,17 @@ def _seaborn_ramp() -> Callable[[Any], Any] | None:
     a function that answers ``None`` or ``None`` itself, no ramp matches and
     the meshes go unnamed rather than misnamed.
 
+    Which seaborn versions this was checked against, and how:
+
+    - **run** on 0.13.2 alone, which is what the tests install;
+    - **read, not run**, in the published wheels of 0.11.0, 0.12.2 and
+      0.13.0 (the floor ``pyproject.toml`` declares): the method is defined
+      on the class in each, and its body in 0.11.0 and 0.13.0 is the one
+      0.13.2 has, line for line, reading nothing from ``self``. The 0.10.1
+      wheel has no ``_DistributionPlotter``.
+
+    Nothing later than 0.13.2 was looked at.
+
     Returns
     -------
     callable or None
