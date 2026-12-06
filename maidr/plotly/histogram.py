@@ -8,6 +8,14 @@ import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
+from maidr.plotly.date_bins import (
+    date_bin_assignment,
+    date_bin_edges,
+    date_options,
+    instants,
+    more_dates,
+    placed_unread,
+)
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 
 
@@ -537,49 +545,53 @@ def _occupied_span(counts: np.ndarray) -> tuple[int | None, int | None]:
     return int(occupied[0]), int(occupied[-1])
 
 
-def is_temporal_sample(values: Any) -> bool:
-    """Whether plotly would bin *values* along a date axis.
+def is_temporal_sample(values: Any, axis_type: Any = None) -> bool:
+    """Whether plotly bins *values* along a date axis.
 
-    Plotly bins a date axis by rules of its own -- a width from the date
-    branch of ``autoTicks`` (day multiples, then months), no anti-clustering
-    shift, date labels -- and none of that is ported yet. Run through the
-    numeric arithmetic instead, six days of ``px.histogram`` came out as bin
-    bounds around ``1.704e15`` on a grid of ``1e11`` microseconds, which is
-    no number on the chart (#699). Until the date rules are measured, a
-    temporal sample forms no layer, which is what #636 settled for every
-    other reading this cannot make right, and what the two-dimensional path
-    already does with one.
+    An axis the layout declares a date axis is one. An axis whose type is
+    left to plotly is one when the values are dates: a ``datetime64``
+    array, ``date`` or ``datetime`` objects (``pandas.Timestamp`` is one),
+    or strings of which plotly reads more than twice as many as dates as it
+    reads as numbers (its ``moreDates``). An axis declared of another type
+    is not one.
 
     Read off the trace's array as ``to_dict`` handed it over, rather than
     after :func:`~maidr.plotly.plotly_plot.as_list` has spelled a
-    ``datetime64`` array as ISO strings. A sample the author wrote as date
-    *strings* is not caught here, and takes the categorical path as before.
+    ``datetime64`` array as ISO strings.
 
     Parameters
     ----------
     values : Any
         A trace's binned array: a numpy array, a list, a typed-array spec,
         or ``None``.
+    axis_type : Any
+        The ``type`` the layout declares for the binned axis, if any.
 
     Returns
     -------
     bool
-        True for a ``datetime64`` array, or any list holding a ``date``, a
-        ``datetime`` (``pandas.Timestamp`` is one) or a ``datetime64``.
+        True when plotly draws the sample on a date axis.
     """
     if values is None or isinstance(values, (dict, str)):
+        return False
+    if axis_type not in (None, "-", "date"):
         return False
     if isinstance(values, np.ndarray):
         if values.dtype.kind == "M":
             return True
-        # Only an object array can hold a date; the check per entry below is
-        # not worth walking a numeric one for.
-        if values.dtype.kind != "O":
+        # Only an object or a string array can hold a date; the check per
+        # entry below is not worth walking a numeric one for.
+        if values.dtype.kind not in "OU":
             return False
     try:
-        return any(isinstance(value, (date, np.datetime64)) for value in values)
+        entries = list(values)
     except TypeError:
         return False
+    if any(isinstance(value, (date, np.datetime64)) for value in entries):
+        return True
+    if not any(isinstance(value, str) for value in entries):
+        return False
+    return axis_type == "date" or more_dates(entries)
 
 
 def binned_axis(trace: dict) -> str:
@@ -634,6 +646,31 @@ class PlotlyHistogramPlot(PlotlyPlot):
     def __init__(self, trace: dict, layout: dict, **kwargs: str) -> None:
         super().__init__(trace, layout, PlotType.HIST, **kwargs)
         self._binned = binned_axis(trace)
+        # How the bins of a sample of dates are read back as dates. Set by
+        # `_extract_plot_data`, which `render()` runs before the axes.
+        self._date_options: dict[str, Any] | None = None
+
+    def _is_temporal(self) -> bool:
+        """Whether plotly bins this trace's sample along a date axis."""
+        axis_name = self._yaxis_name if self._horizontal else self._xaxis_name
+        axis = self._layout.get(axis_name)
+        axis_type = axis.get("type") if isinstance(axis, dict) else None
+        return is_temporal_sample(self._trace.get(self._binned), axis_type)
+
+    def _extract_axes_data(self) -> dict:
+        """The axes, the binned one read as dates where the bins are dates.
+
+        A bin edge of a sample of dates is held as epoch milliseconds of the
+        wall-clock time plotly draws it at, so its format reads it in UTC.
+        """
+        axes = super()._extract_axes_data()
+        if self._date_options is not None:
+            binned = MaidrKey.Y if self._horizontal else MaidrKey.X
+            axes[binned][MaidrKey.FORMAT] = {
+                "type": "date",
+                "dateOptions": dict(self._date_options),
+            }
+        return axes
 
     @property
     def _horizontal(self) -> bool:
@@ -704,21 +741,40 @@ class PlotlyHistogramPlot(PlotlyPlot):
         if values is None:
             return []
 
-        if is_temporal_sample(self._trace.get(self._binned)):
-            return []
+        if self._is_temporal():
+            arr = instants(values)
+            # A date this does not read the way plotly does -- a two-digit
+            # year, a number, a calendar other than the Gregorian one --
+            # would be left out of a count plotly makes with it, so the layer
+            # is declined rather than miscounted.
+            calendar = self._trace.get(f"{self._binned}calendar")
+            if placed_unread(values, arr) or calendar not in (None, "gregorian"):
+                return []
+            bin_edges = date_bin_edges(
+                arr,
+                self._trace.get(f"{self._binned}bins", None),
+                self._trace.get(f"nbins{self._binned}", None),
+            )
+            if len(bin_edges) < 2:
+                return []
+            assignment = date_bin_assignment(arr, bin_edges)
+            self._date_options = date_options(bin_edges)
+        else:
+            # Detect categorical (string) data — Plotly renders these as
+            # count bar charts.  Mirror how seaborn countplot is handled:
+            # produce type "bar" data with category counts.
+            try:
+                arr = np.array(values, dtype=float)
+            except (ValueError, TypeError):
+                return self._extract_categorical_data(values)
 
-        # Detect categorical (string) data — Plotly renders these as
-        # count bar charts.  Mirror how seaborn countplot is handled:
-        # produce type "bar" data with category counts.
-        try:
-            arr = np.array(values, dtype=float)
-        except (ValueError, TypeError):
-            return self._extract_categorical_data(values)
-
-        bin_edges = self._compute_bin_edges(arr)
-        if len(bin_edges) < 2:
-            return []
-        counts = self._bin_counts(arr, bin_edges)
+            bin_edges = self._compute_bin_edges(arr)
+            if len(bin_edges) < 2:
+                return []
+            assignment = self._bin_assignment(arr, bin_edges)
+        counts = np.bincount(
+            assignment[assignment >= 0], minlength=len(bin_edges) - 1
+        )
 
         # Trimmed on the raw counts rather than the rescaled values, because
         # that is what "a bin nothing landed in" means. Every rescaling below
@@ -736,7 +792,7 @@ class PlotlyHistogramPlot(PlotlyPlot):
             measured = counts.astype(float)
         else:
             measured, present = aggregate_bins(
-                self._bin_assignment(arr, bin_edges),
+                assignment,
                 as_numeric(raw_values),
                 len(counts),
                 histfunc,

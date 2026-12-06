@@ -808,6 +808,10 @@ class PlotlyMaidr:
                     plot.col_index = col
                     self._plots.append(plot)
                     merged.update(id(t) for t in histogram_traces)
+                elif plot.over_dates():
+                    # Read one at a time, each trace would be binned on a
+                    # grid of its own; plotly bins them on one.
+                    merged.update(id(t) for t in histogram_traces)
 
             # Lines and steps are grouped within one renderer, never across
             # two. A layer's selector list is positional and all-or-nothing
