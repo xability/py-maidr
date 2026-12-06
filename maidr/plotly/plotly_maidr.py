@@ -533,6 +533,12 @@ class PlotlyMaidr:
         # every barmode plotly accepts is a non-empty string, so nothing valid
         # is falsy here.
         barmode = layout.get("barmode") or _PLOTLY_DEFAULT_BARMODE
+        # Which histograms plotly bins on one grid. Built from every trace,
+        # not only the drawn ones: a `"legendonly"` histogram's samples are
+        # in its group's pool though its bars are not on the chart.
+        from maidr.plotly.bin_groups import BinGroups
+
+        bin_groups = BinGroups(fig_dict.get("data", []), layout, barmode)
 
         # Group traces by their subplot axis pair
         axis_groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -813,6 +819,7 @@ class PlotlyMaidr:
                     layer_positions=[
                         layer_position(group_traces, t) for t in histogram_traces
                     ],
+                    bin_groups=bin_groups,
                     **axis_kwargs,
                 )
                 # A categorical group declines rather than half-describing
@@ -1475,6 +1482,11 @@ class PlotlyMaidr:
                         contour_trace,
                         layout,
                         layer_position=layer_position(group_traces, contour_trace),
+                        **(
+                            {"bin_groups": bin_groups}
+                            if build is PlotlyHistogram2dContourPlot
+                            else {}
+                        ),
                         **axis_kwargs,
                     )
                     plot.row_index = row
@@ -1518,7 +1530,23 @@ class PlotlyMaidr:
                         trace,
                         layout,
                         layer_position=layer_position(group_traces, trace),
+                        **(
+                            {"bin_groups": bin_groups}
+                            if build is PlotlyHistogram2dPlot
+                            else {}
+                        ),
                         **axis_kwargs,
+                    )
+                elif is_histogram_trace(trace):
+                    # Built here rather than by the factory, which sees one
+                    # trace: a histogram that shares a bin group with others
+                    # -- a facet of `px.histogram`, a colour under
+                    # `barmode="overlay"` -- is binned on the grid plotly
+                    # works out from all of them.
+                    from maidr.plotly.histogram import PlotlyHistogramPlot
+
+                    plot = PlotlyHistogramPlot(
+                        trace, layout, bin_groups=bin_groups, **axis_kwargs
                     )
                 elif (
                     is_scatter_family_trace(trace)
@@ -1540,17 +1568,16 @@ class PlotlyMaidr:
                     )
                 else:
                     plot = PlotlyPlotFactory.create(trace, layout, **axis_kwargs)
-                    # A bar or histogram read on its own names its own
-                    # `.trace.bars` group where another trace draws into the
-                    # same `barlayer`; the factory cannot know that.
-                    if plot is not None and hasattr(plot, "trace_group"):
-                        mates = [
-                            t
-                            for t in group_traces
-                            if t.get("type") in ("bar", "histogram")
-                        ]
-                        if len(mates) > 1:
-                            plot.trace_group = layer_position(group_traces, trace) + 1
+                # A bar or histogram read on its own names its own
+                # `.trace.bars` group where another trace draws into the
+                # same `barlayer`; neither the factory nor the histogram
+                # built above can know that.
+                if plot is not None and hasattr(plot, "trace_group"):
+                    mates = [
+                        t for t in group_traces if t.get("type") in ("bar", "histogram")
+                    ]
+                    if len(mates) > 1:
+                        plot.trace_group = layer_position(group_traces, trace) + 1
                 if plot is not None:
                     plot.row_index = row
                     plot.col_index = col

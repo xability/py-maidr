@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -18,6 +18,9 @@ from maidr.plotly.date_bins import (
 )
 from maidr.plotly.bar import trace_bars
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
+
+if TYPE_CHECKING:
+    from maidr.plotly.bin_groups import BinGroups
 
 
 def _plotly_round_up(val: float, array: list[float], reverse: bool = False) -> float:
@@ -644,9 +647,31 @@ def binned_axis(trace: dict) -> str:
 class PlotlyHistogramPlot(PlotlyPlot):
     """Extract data from a Plotly histogram trace."""
 
-    def __init__(self, trace: dict, layout: dict, **kwargs: str) -> None:
+    def __init__(
+        self,
+        trace: dict,
+        layout: dict,
+        *,
+        bin_groups: BinGroups | None = None,
+        **kwargs: str,
+    ) -> None:
+        """
+        Parameters
+        ----------
+        trace : dict
+            A plotly ``histogram`` trace dictionary.
+        layout : dict
+            The figure's layout dictionary.
+        bin_groups : BinGroups, optional
+            The figure's bin groups. A trace that shares one with other
+            traces is binned on the grid plotly works out from all of them;
+            without it, or alone in its group, on its own samples.
+        **kwargs : str
+            The subplot's axis names.
+        """
         super().__init__(trace, layout, PlotType.HIST, **kwargs)
         self._binned = binned_axis(trace)
+        self._bin_groups = bin_groups
         # This trace's one-based place among the subplot's `.trace.bars`
         # groups, set where another trace draws into the same `barlayer`;
         # see `maidr.plotly.bar.trace_bars`.
@@ -756,11 +781,13 @@ class PlotlyHistogramPlot(PlotlyPlot):
             calendar = self._trace.get(f"{self._binned}calendar")
             if placed_unread(values, arr) or calendar not in (None, "gregorian"):
                 return []
-            bin_edges = date_bin_edges(
-                arr,
-                self._trace.get(f"{self._binned}bins", None),
-                self._trace.get(f"nbins{self._binned}", None),
-            )
+            bin_edges = self._shared_edges()
+            if bin_edges is None:
+                bin_edges = date_bin_edges(
+                    arr,
+                    self._trace.get(f"{self._binned}bins", None),
+                    self._trace.get(f"nbins{self._binned}", None),
+                )
             if len(bin_edges) < 2:
                 return []
             assignment = date_bin_assignment(arr, bin_edges)
@@ -774,7 +801,9 @@ class PlotlyHistogramPlot(PlotlyPlot):
             except (ValueError, TypeError):
                 return self._extract_categorical_data(values)
 
-            bin_edges = self._compute_bin_edges(arr)
+            bin_edges = self._shared_edges()
+            if bin_edges is None:
+                bin_edges = self._compute_bin_edges(arr)
             if len(bin_edges) < 2:
                 return []
             assignment = self._bin_assignment(arr, bin_edges)
@@ -920,6 +949,15 @@ class PlotlyHistogramPlot(PlotlyPlot):
             }
             for cat, value in zip(grouped, measured)
         ]
+
+    def _shared_edges(self) -> np.ndarray | None:
+        """The edges of this trace's bin group, or None when it bins alone.
+
+        See :class:`~maidr.plotly.bin_groups.BinGroups`.
+        """
+        if self._bin_groups is None:
+            return None
+        return self._bin_groups.shared_edges(self._trace, self._binned)
 
     def _compute_bin_edges(self, arr: np.ndarray) -> np.ndarray:
         """This trace's own bin edges. See :func:`compute_bin_edges`."""
