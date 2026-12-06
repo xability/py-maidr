@@ -230,6 +230,26 @@ class TestAViolinOverDates:
         assert _layers(fig) == []
         assert "cannot place" in caplog.text
 
+    def test_one_trace_it_cannot_place_drops_every_violin_of_the_subplot(self, caplog):
+        # Dropping only the second would move its neighbours' selectors onto
+        # violins plotly draws in other places.
+        fig = go.Figure(
+            [
+                go.Violin(y=WHEN, name="clean"),
+                go.Violin(y=[str(when) for when in WHEN] + ["24-01-03"], name="mixed"),
+            ]
+        )
+
+        assert _layers(fig) == []
+        assert "cannot place" in caplog.text
+
+    def test_a_word_among_the_dates_is_left_out(self):
+        # plotly.js reads "n/a" as no date and draws the violin without it.
+        fig = go.Figure(go.Violin(y=[str(when) for when in WHEN] + ["n/a"]))
+        box, _ = _layers(fig)
+
+        assert _minutes(box["data"][0]) == WHEN_BOX
+
     def test_a_numeric_violin_is_unaffected(self):
         box, _ = _layers(go.Figure(go.Violin(y=[1, 2, 3, 4, 5])))
 
