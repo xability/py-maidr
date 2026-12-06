@@ -14,8 +14,10 @@ announced as their own stops, and moving across the chart switches between
 the groups being compared. A violin plot combines a density curve with box
 statistics, so py-maidr exposes it as two layers (switch with Page Up and
 Page Down): the KDE outline is read as a smooth curve and the inner box as a
-box plot. A boxen plot extends the box to a ladder of quantile pairs, and each
-rung is announced as the percentile it actually is.
+box plot. With seaborn's `inner="quart"` the three quartile lines are read in
+the inner box's place, with the group's smallest and largest value as the
+minimum and maximum. A boxen plot extends the box to a ladder of quantile
+pairs, and each rung is announced as the percentile it actually is.
 
 `BOX`, `VIOLIN_BOX` and `VIOLIN_KDE` are in the **stable** set. `BOXEN` is
 **experimental** and may change without a deprecation period: see

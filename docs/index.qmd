@@ -233,6 +233,8 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
 * `sns.violinplot()`: Violin plot having one x (categorical) and one y (numerical) axis, combining a KDE density curve with embedded box plot statistics. Supports vertical and horizontal orientations.
 
+    * Note: With `inner="quart"`, the three quartile lines are read in place of the inner box: the 25%, 50% and 75% values are the lines' own, and the minimum and maximum are the group's smallest and largest value, which the chart does not mark.
+
 * `sns.heatmap()`: Heatmap having one x (categorical) and one y (categorical) and z (numerical) axis.
 
 * `sns.scatterplot()`: Scatter plot having one x (numerical) and one y (numerical) axis.
