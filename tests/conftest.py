@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import matplotlib
 import pytest
 from matplotlib import pyplot as plt
 
@@ -57,6 +58,25 @@ def _close_figures():
     """
     yield
     plt.close("all")
+
+
+@pytest.fixture(autouse=True)
+def _restore_rcparams():
+    """Give each test back the ``rcParams`` it started with.
+
+    ``mplfinance.plot`` applies its style straight to the global
+    ``rcParams`` and leaves it there (``axes.grid`` on, ``grid.color`` white,
+    ``image.cmap`` ``Greys`` among others), so every test after the first
+    mplfinance test in a run drew under that style -- which broke a pixel
+    check in ``tests/core/plot/test_pcolorfast_cell_names.py`` (#996).
+
+    ``rc_context()`` with no arguments is matplotlib's own snapshot and
+    restore. It leaves ``backend`` alone, so the tests that switch backends
+    keep managing that themselves. seaborn's themes are ``rcParams`` too, so
+    this covers ``sns.set_theme`` as well.
+    """
+    with matplotlib.rc_context():
+        yield
 
 
 # setup and teardown

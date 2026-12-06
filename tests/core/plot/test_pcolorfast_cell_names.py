@@ -250,9 +250,11 @@ def test_each_cell_is_drawn_with_its_value_where_it_is_named(draw):
     Drawn under matplotlib's default style, not whatever the process has set:
     a style with ``axes.grid`` on strokes grid lines across the picture, and
     a line at a tick that is also a cell's centre (x = 2 here) is the pixel
-    read. ``mplfinance.plot``, run earlier in the suite by the candlestick
-    tests, leaves its style in ``rcParams`` -- white grid lines and the
-    ``Greys`` colour map -- and the white line read as the lightest cell.
+    read. ``mplfinance.plot`` leaves such a style in ``rcParams`` -- white
+    grid lines and the ``Greys`` colour map -- and the white line read as the
+    lightest cell. ``tests/conftest.py`` now restores ``rcParams`` after every
+    test, so another test's style no longer reaches this one; the context
+    stays because a ``matplotlibrc`` with ``axes.grid`` on would do the same.
     """
     with plt.style.context("default"):
         figure, ax = plt.subplots()
