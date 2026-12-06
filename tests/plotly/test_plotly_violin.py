@@ -121,9 +121,10 @@ def test_the_curve_carries_no_pixel_coordinates() -> None:
     """`svg_x`/`svg_y` are optional, and Python has no honest value for them.
 
     Plotly lays the chart out in the browser, so a coordinate emitted here
-    would be a guess at where the point ended up. Their absence costs the
-    highlight's positioning, not the reading -- and a wrong one would move the
-    highlight somewhere the value is not.
+    would be a guess at where the point ended up, and a wrong one would move
+    the highlight somewhere the value is not. The init script writes them in
+    the page, from the drawn chart; see
+    ``test_the_page_places_the_curve_before_attaching_it``.
     """
     layer = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_KDE)
 
@@ -183,9 +184,7 @@ def test_several_traces_share_one_pair_of_layers() -> None:
     the violins came from — the grouping the matplotlib path produces per
     axes, and the one the browser-side adapter uses.
     """
-    figure = go.Figure(
-        [go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")]
-    )
+    figure = go.Figure([go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")])
 
     layers = _layers(figure)
 
@@ -217,9 +216,7 @@ def test_the_two_layers_describe_the_violins_in_the_same_order() -> None:
     box = _of_type(figure_with_boxes, PlotType.VIOLIN_BOX)
     kde = _of_type(figure_with_boxes, PlotType.VIOLIN_KDE)
 
-    assert [row["z"] for row in box["data"]] == [
-        curve[0]["x"] for curve in kde["data"]
-    ]
+    assert [row["z"] for row in box["data"]] == [curve[0]["x"] for curve in kde["data"]]
     assert [selector["min"] for selector in box["selectors"]] == [
         selector.replace("path.violin", "path.box") for selector in kde["selectors"]
     ]
@@ -380,9 +377,7 @@ def test_separate_traces_take_separate_groups() -> None:
     the inner one moves. Confusing the two would put every violin of the
     second trace on the first trace's shape.
     """
-    figure = go.Figure(
-        [go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")]
-    )
+    figure = go.Figure([go.Violin(y=LOWER, name="A"), go.Violin(y=UPPER, name="B")])
 
     kde = _of_type(figure, PlotType.VIOLIN_KDE)
 
@@ -654,3 +649,39 @@ def test_a_violin_beside_other_traces_is_unaffected() -> None:
         PlotType.BAR,
         PlotType.SCATTER,
     ]
+
+
+def _init_script(figure: go.Figure) -> str:
+    """The init script of a figure's page, from the payload to its end."""
+    html = str(
+        PlotlyMaidr(figure)
+        ._create_html_tag(use_iframe=False, use_cdn=False)
+        .get_html_string()
+    )
+    start = html.index("var maidrSchema = ")
+    return html[start : html.index("})();", start)]
+
+
+def test_the_page_places_the_curve_before_attaching_it(monkeypatch) -> None:
+    """maidr.js marks a curve's point only at its `svg_x`/`svg_y`.
+
+    Without them every point was read and none outlined, and maidr.js warned
+    that the layer's selectors resolved to nothing it could highlight. The
+    init script writes them from the drawn chart, so it has to do so before
+    the payload is attached. Where each point lands is measured in
+    ``tests/browser/test_plotly_violin_outline.py``.
+    """
+    monkeypatch.setenv("MAIDR_CDN_VERSION", "latest")
+    script = _init_script(go.Figure(go.Violin(y=LOWER, name="A")))
+
+    assert "function maidrPlaceViolins(svg, schema, gd)" in script
+    assert script.index("maidrPlaceViolins(svg, maidrSchema, gd);") < script.index(
+        "svg.setAttribute('maidr'"
+    )
+
+
+def test_a_page_without_violins_places_none(monkeypatch) -> None:
+    monkeypatch.setenv("MAIDR_CDN_VERSION", "latest")
+    script = _init_script(go.Figure(go.Box(y=LOWER, name="A")))
+
+    assert "maidrPlaceViolins" not in script
