@@ -18,7 +18,6 @@ from maidr.plotly.barnorm import barnorm_scale, stack_shares
 from maidr.plotly.date_bins import (
     date_bin_assignment,
     date_bin_edges,
-    date_options,
     instants,
     placed_unread,
 )
@@ -33,6 +32,7 @@ from maidr.plotly.histogram import (
     is_temporal_sample,
     paired_arrays,
 )
+from maidr.plotly.histogram2d import _RANGE_SEPARATOR, _date_edges, _edge
 from maidr.plotly.plotly_plot import PlotlyPlot
 
 _logger = logging.getLogger(__name__)
@@ -117,9 +117,6 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         # Whether `_aligned` padded any trace's row.
         self._padded = False
         self._binned = binned_axis(traces[0])
-        # How the bins of a group over dates are read back as dates. Set by
-        # `_extract_plot_data`, which `render()` runs before the axes.
-        self._date_options: dict | None = None
         # Whether the group has said why it is not read; it is read twice.
         self._warned = False
 
@@ -159,19 +156,15 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         return schema
 
     def _extract_axes_data(self) -> dict:
-        """The axes, the binned one read as dates where the bins are dates.
+        """The axes, with no format on the binned one.
 
-        A bin of a group over dates is placed at its centre, in epoch
-        milliseconds of the wall-clock time plotly draws it at, so its
-        format reads it in UTC.
+        A bar names its bin by the range it covers, as written text (see
+        :meth:`_named_by_range`); a number or date format the layout gives
+        the axis has no number to read there.
         """
         axes = super()._extract_axes_data()
-        if self._date_options is not None:
-            binned = MaidrKey.Y if self._horizontal else MaidrKey.X
-            axes[binned][MaidrKey.FORMAT] = {
-                "type": "date",
-                "dateOptions": dict(self._date_options),
-            }
+        binned = MaidrKey.Y if self._horizontal else MaidrKey.X
+        axes[binned].pop(MaidrKey.FORMAT, None)
         return axes
 
     @staticmethod
@@ -381,10 +374,37 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             data.append(series)
 
         data = self._aligned(data, edges, drop_empty)
-        if dates:
-            centres = [point[MaidrKey.X.value] for series in data for point in series]
-            self._date_options = date_options(np.array(centres, dtype=float))
-        return self._normalized(data)
+        return self._named_by_range(self._normalized(data), edges, dates)
+
+    @staticmethod
+    def _named_by_range(
+        data: list[list[dict]], edges: np.ndarray, dates: bool
+    ) -> list[list[dict]]:
+        """Name each bar's bin by the range it covers, not by its centre.
+
+        A bar counts everything from one edge of its bin to the next, and
+        plotly's own hover names it so: ``(0 - 1.9, 2)`` for the first bar
+        of a group binned in width 2. Read at its centre it was ``X is 1``,
+        one value, with nothing to say how wide the bin is. A single
+        histogram is read as its range (``xMin``/``xMax``); a stacked or
+        grouped layer has no such fields, and its ``x`` may be text, as a
+        grouped bar's category is. So the bin is named as a
+        ``histogram2d``'s are (see :mod:`maidr.plotly.histogram2d`):
+        ``0 – 2``, or ISO dates, ``2024-01-01 08:00 – 2024-01-01 09:00``.
+
+        Done last, after :meth:`_normalized`, which matches bins across the
+        series by their centre.
+        """
+        centres = (edges[:-1] + edges[1:]) / 2
+        index_of = {float(centre): index for index, centre in enumerate(centres)}
+        names = _date_edges(edges) if dates else [_edge(edge) for edge in edges]
+        for series in data:
+            for point in series:
+                index = index_of[float(point[MaidrKey.X.value])]
+                point[MaidrKey.X.value] = (
+                    f"{names[index]}{_RANGE_SEPARATOR}{names[index + 1]}"
+                )
+        return data
 
     def _aligned(
         self, data: list[list[dict]], edges: np.ndarray, drop_empty: bool

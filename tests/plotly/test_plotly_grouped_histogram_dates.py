@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import logging
 
-import numpy as np
 import pytest
 
 pytest.importorskip("plotly")
@@ -33,26 +32,13 @@ from maidr.plotly.plotly_maidr import PlotlyMaidr  # noqa: E402
 A = ["2024-01-01 08:10", "2024-01-01 08:40", "2024-01-01 09:20", "2024-01-01 11:05"]
 B = ["2024-01-01 09:50", "2024-01-01 10:15", "2024-01-01 10:45"]
 
-#: Plotly's hour bins for A and B together: their centres and each trace's
-#: counts. Every trace runs over the group's bins, B with nothing at the
-#: two it draws no bar at (#1006).
-CENTRES_A = ["08:30", "09:30", "10:30", "11:30"]
+#: Plotly's hour bins for A and B together, as each bar names its bin
+#: (#1007), and each trace's counts. Every trace runs over the group's
+#: bins, B with nothing at the two it draws no bar at (#1006).
+BINS_A = ["08:00 – 09:00", "09:00 – 10:00", "10:00 – 11:00", "11:00 – 12:00"]
 COUNTS_A = [2, 1, 0, 1]
-CENTRES_B = CENTRES_A
+BINS_B = BINS_A
 COUNTS_B = [0, 1, 2, 0]
-
-#: A date format read in UTC, with the time of day.
-TIMED = {
-    "type": "date",
-    "dateOptions": {
-        "year": "numeric",
-        "month": "numeric",
-        "day": "numeric",
-        "timeZone": "UTC",
-        "hour": "numeric",
-        "minute": "2-digit",
-    },
-}
 
 
 def _layers(fig) -> list[dict]:
@@ -60,15 +46,15 @@ def _layers(fig) -> list[dict]:
     return [layer for row in grid for cell in row for layer in cell["layers"]]
 
 
-def _clock(instant: float) -> str:
-    """An instant of 2024-01-01 as its wall-clock time."""
-    stamp = np.datetime64(round(instant), "ms")
-    assert str(stamp.astype("datetime64[D]")) == "2024-01-01"
-    return str(stamp.astype("datetime64[m]"))[-5:]
+def _span(label: str) -> str:
+    """A bin of 2024-01-01, named as the bar names it, as its two clock times."""
+    low, high = label.split(" – ")
+    assert low.startswith("2024-01-01 ") and high.startswith("2024-01-01 "), label
+    return f"{low[-5:]} – {high[-5:]}"
 
 
 def _read(series: list[dict], at: str, count: str) -> tuple[list, list]:
-    return [_clock(p[at]) for p in series], [p[count] for p in series]
+    return [_span(p[at]) for p in series], [p[count] for p in series]
 
 
 @pytest.mark.parametrize(
@@ -84,9 +70,9 @@ def test_a_group_over_dates_is_binned_on_one_grid(barmode, plot_type):
     assert layer["type"] is plot_type
     first, second = layer["data"]
     assert [p[MaidrKey.Z.value] for p in first + second] == ["a"] * 4 + ["b"] * 4
-    assert _read(first, "x", "y") == (CENTRES_A, COUNTS_A)
-    assert _read(second, "x", "y") == (CENTRES_B, COUNTS_B)
-    assert layer["axes"]["x"]["format"] == TIMED
+    assert _read(first, "x", "y") == (BINS_A, COUNTS_A)
+    assert _read(second, "x", "y") == (BINS_B, COUNTS_B)
+    assert "format" not in layer["axes"]["x"]
 
 
 def test_a_group_on_its_side_reads_its_dates_off_y():
@@ -97,10 +83,9 @@ def test_a_group_on_its_side_reads_its_dates_off_y():
 
     assert layer["orientation"] == "horz"
     first, second = layer["data"]
-    assert _read(first, "y", "x") == (CENTRES_A, COUNTS_A)
-    assert _read(second, "y", "x") == (CENTRES_B, COUNTS_B)
-    assert layer["axes"]["y"]["format"] == TIMED
-    assert "format" not in layer["axes"]["x"]
+    assert _read(first, "y", "x") == (BINS_A, COUNTS_A)
+    assert _read(second, "y", "x") == (BINS_B, COUNTS_B)
+    assert "format" not in layer["axes"]["y"]
 
 
 def test_an_express_date_column_split_by_colour():
@@ -110,8 +95,8 @@ def test_an_express_date_column_split_by_colour():
     (layer,) = _layers(px.histogram(frame, x="when", color="who", barmode="stack"))
 
     first, second = layer["data"]
-    assert _read(first, "x", "y") == (CENTRES_A, COUNTS_A)
-    assert _read(second, "x", "y") == (CENTRES_B, COUNTS_B)
+    assert _read(first, "x", "y") == (BINS_A, COUNTS_A)
+    assert _read(second, "x", "y") == (BINS_B, COUNTS_B)
 
 
 def test_a_start_named_on_some_traces_only_is_not_read(caplog):
@@ -141,8 +126,8 @@ def test_the_same_bins_on_every_trace_are_read():
     (layer,) = _layers(fig)
 
     first, second = layer["data"]
-    assert _read(first, "x", "y") == (["09:00", "11:00"], [3, 1])
-    assert _read(second, "x", "y") == (["09:00", "11:00"], [1, 2])
+    assert _read(first, "x", "y") == (["08:00 – 10:00", "10:00 – 12:00"], [3, 1])
+    assert _read(second, "x", "y") == (["08:00 – 10:00", "10:00 – 12:00"], [1, 2])
 
 
 def test_a_number_among_the_dates_declines_the_group():

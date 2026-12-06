@@ -171,7 +171,9 @@ class TestAGroupOverDates:
         (layer,) = layers(px.histogram(frame(), x="d", color="g"))
 
         assert layer["type"] == PlotType.STACKED.value
-        assert layer["axes"]["x"]["format"]["type"] == "date"
+        # Each bar names its bin by its two dates (#1007).
+        low, high = layer["data"][0][0]["x"].split(" – ")
+        assert np.datetime64(low) < np.datetime64(high)
 
     def test_a_numeric_sample_is_unaffected(self):
         emitted = layers(px.histogram(frame(), x="v"))

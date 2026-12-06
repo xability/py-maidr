@@ -100,9 +100,16 @@ def _step(page, key: str) -> str:
 
 
 def _read(spoken: str) -> tuple[float, str, str]:
-    found = re.fullmatch(r"X is ([\d.]+), Y is ([^,]+), Series is (\w+)", spoken)
+    """The bin's centre, the value and the series, from one announcement.
+
+    A bar names its bin as ``low – high`` (#1007).
+    """
+    found = re.fullmatch(
+        r"X is ([\d.]+) – ([\d.]+), Y is ([^,]+), Series is (\w+)", spoken
+    )
     assert found, spoken
-    return float(found.group(1)), found.group(2), found.group(3)
+    low, high = float(found.group(1)), float(found.group(2))
+    return (low + high) / 2, found.group(3), found.group(4)
 
 
 @pytest.mark.parametrize("kind", ["stack", "group", "avg", "beside a bar"])
