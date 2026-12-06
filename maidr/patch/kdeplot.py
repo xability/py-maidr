@@ -27,6 +27,7 @@ from maidr.patch.common import (
     wrap_seaborn,
 )
 from maidr.core.context_manager import ContextManager
+from maidr.patch.filled_density import recording, register_filled
 
 # `legend_of` and `_names_for` are re-exported rather than used here:
 # `tests/core/plot/test_hue_kde_naming.py` and
@@ -85,10 +86,12 @@ def _register_field(ax: Axes | None, before: list) -> None:
     its own, and claiming it again would put the same field in the schema
     twice.
 
-    A **filled** density is declined, for the reason ``maidr/patch/contour.py``
-    gives for ``contourf``: its outlines run along two different level curves
-    stitched together, so announcing one as a level's curve would be right for
-    half of its points.
+    A **filled** density is not registered here, for the reason
+    ``maidr/patch/contour.py`` gives for ``contourf``: its outlines run along
+    two different level curves stitched together, so announcing one as a
+    level's curve would be right for half of its points. Its level curves are
+    read from the grid seaborn drew it from instead, by
+    :func:`maidr.patch.filled_density.register_filled`.
 
     Parameters
     ----------
@@ -382,6 +385,8 @@ def kde(wrapped, instance, args, kwargs) -> Axes | Line2D | PolyCollection:
     A univariate density is one or more curves and registers as ``smooth``. A
     bivariate one is a scalar field drawn as iso-value curves and registers as
     ``contour``; see :func:`_register_field` for why that has to happen here.
+    A filled bivariate one draws bands, and registers as the ``contour`` of
+    the same grid's level curves; see ``maidr/patch/filled_density.py``.
     """
     target = prospective_axes(kwargs)
     before = _contour_sets_of(target)
@@ -392,10 +397,11 @@ def kde(wrapped, instance, args, kwargs) -> Axes | Line2D | PolyCollection:
     before_lines = set(target.lines) if target is not None else set()
     before_fills = set(target.collections) if target is not None else set()
 
-    with ContextManager.set_internal_context():
+    with ContextManager.set_internal_context(), recording() as filled:
         plot = _draw_quietly(wrapped, args, kwargs)
     ax = plot if isinstance(plot, Axes) else getattr(plot, "axes", None)
     _register_field(ax, before)
+    register_filled(filled)
     _register_smooth(
         ax,
         instance,
