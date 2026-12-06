@@ -1830,12 +1830,16 @@ class PlotReader:
         drawn = list(range(height))
         if _range_flipped(_y_range_of(self._plot, renderer)):
             drawn.reverse()
+        # And the columns from the left of the plot: a flipped x range draws
+        # the lowest x at the right, and the column there came first (#989).
+        across = list(range(width))
+        if _range_flipped(_x_range_of(self._plot, renderer)):
+            across.reverse()
 
-        centres_x = [_clean(left + (c + 0.5) * cell_w) for c in range(width)]
+        centres_x = [_clean(left + (c + 0.5) * cell_w) for c in across]
         centres_y = [_clean(bottom + (r + 0.5) * cell_h) for r in drawn]
         bottom_up = [
-            [to_native(array[row_at(r), col_at(c)]) for c in range(width)]
-            for r in drawn
+            [to_native(array[row_at(r), col_at(c)]) for c in across] for r in drawn
         ]
         grid = [[[cx, cy] for cx in centres_x] for cy in centres_y]
         heat = {
@@ -2354,6 +2358,29 @@ def _y_range_of(plot: Any, renderer: Any) -> Any:
     if name != "default" and name in plot.extra_y_ranges:
         return plot.extra_y_ranges[name]
     return plot.y_range
+
+
+def _x_range_of(plot: Any, renderer: Any) -> Any:
+    """
+    The x range a renderer is drawn against: the plot's, or the extra range
+    its ``x_range_name`` names.
+
+    Parameters
+    ----------
+    plot : bokeh.models.Plot
+        The plot the renderer is in.
+    renderer : bokeh.models.GlyphRenderer
+        The renderer.
+
+    Returns
+    -------
+    bokeh.models.Range
+        The range.
+    """
+    name = getattr(renderer, "x_range_name", "default")
+    if name != "default" and name in plot.extra_x_ranges:
+        return plot.extra_x_ranges[name]
+    return plot.x_range
 
 
 def _range_flipped(axis_range: Any) -> bool:

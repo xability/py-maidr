@@ -65,10 +65,12 @@ class HeatPlot(
         # Names a reader of the whole chart gave the rows and columns -- see
         # `name_cells`. Empty unless one did.
         self._given_names: dict[MaidrKey, list[str]] = {}
-        # Whether the emitted rows are the artist's turned over, decided when
-        # the data is read (see `_rows_drawn_upward`), and the grid's shape
-        # then: `finish_svg` puts a mesh's cells in the same order.
+        # Whether the emitted rows and columns are the artist's turned over,
+        # decided when the data is read (see `_rows_drawn_upward` and
+        # `_columns_drawn_leftward`), and the grid's shape then: `finish_svg`
+        # puts a mesh's cells in the same order.
         self._rows_reversed = False
+        self._columns_reversed = False
         self._grid_shape: tuple[int, int] = (0, 0)
         super().__init__(ax, PlotType.HEAT)
 
@@ -86,7 +88,10 @@ class HeatPlot(
         Parameters
         ----------
         x : list of str
-            One name per column, left to right.
+            One name per column, in the order the artist holds the columns
+            (its column 0 first). They are turned over with the columns when
+            the columns are emitted the other way round; see
+            :meth:`_columns_drawn_leftward`.
         y : list of str
             One name per row, in the order the artist holds the rows (its
             row 0 first). They are turned over with the rows when the rows
@@ -172,12 +177,12 @@ class HeatPlot(
         zoomed in since cuts the picture that the overlay would divide into
         the whole grid.
 
-        A mesh whose rows were emitted turned over (see
-        :meth:`_rows_drawn_upward`) has its cells' ``<path>`` elements turned
-        over by row too. maidr.js pairs the ``k``-th path the selector
-        resolves to with cell ``k`` of ``data.points`` read row by row, and
-        matplotlib writes a mesh's cells in the artist's row order; see
-        :func:`_turn_mesh_rows_over`.
+        A mesh whose rows or columns were emitted turned over (see
+        :meth:`_rows_drawn_upward` and :meth:`_columns_drawn_leftward`) has
+        its cells' ``<path>`` elements put in the same order. maidr.js pairs
+        the ``k``-th path the selector resolves to with cell ``k`` of
+        ``data.points`` read row by row, and matplotlib writes a mesh's cells
+        in the artist's order; see :func:`_turn_mesh_over`.
 
         Parameters
         ----------
@@ -186,8 +191,14 @@ class HeatPlot(
         """
         for element in self._elements:
             if isinstance(element, (QuadMesh, PolyQuadMesh)):
-                if self._rows_reversed:
-                    _turn_mesh_rows_over(tree, str(element.get_gid()), self._grid_shape)
+                if self._rows_reversed or self._columns_reversed:
+                    _turn_mesh_over(
+                        tree,
+                        str(element.get_gid()),
+                        self._grid_shape,
+                        self._rows_reversed,
+                        self._columns_reversed,
+                    )
                 continue
             if not isinstance(element, AxesImage):
                 continue
@@ -213,9 +224,9 @@ class HeatPlot(
         column at the left. The rows are emitted top row first as drawn (see
         :meth:`_rows_drawn_upward`), so ``origin="lower"`` on an upright axis
         passes; the check is made again here because the schema is built once
-        and the axes can be turned over after it. An inverted x axis puts the
-        first column at the right, and the outline would land on the mirrored
-        cell. It must also be
+        and the axes can be turned over after it. The columns are emitted left
+        to right as drawn (see :meth:`_columns_drawn_leftward`), so an
+        inverted x axis passes too, for the same reason. It must also be
         the axes' only image: writing an SVG, matplotlib can merge the images
         of one axes into a single picture (``image.composite_image``), which
         carries none of their ids, and the selector would name nothing.
@@ -251,6 +262,10 @@ class HeatPlot(
         first, last = _image_row_ends(sm)
         if self._rows_reversed:
             first, last = last, first
+        # Likewise the edge its first emitted column is: column 0 is drawn
+        # against `left` however the image is drawn.
+        if self._columns_reversed:
+            left, right = right, left
         (x0, y0), (x1, y1) = self.ax.transData.transform([(left, first), (right, last)])
         # Display y grows upwards.
         return bool(x0 < x1 and y0 > y1)
@@ -265,8 +280,9 @@ class HeatPlot(
         if plot is None:
             plot = self.extract_scalar_mappable(self.ax)
         # Decided before the cells are read: whether an image can be outlined
-        # depends on which of its rows comes first.
+        # depends on which of its rows and columns comes first.
         self._rows_reversed = self._rows_drawn_upward(plot)
+        self._columns_reversed = self._columns_drawn_leftward(plot)
         data = self._extract_scalar_mappable_data(plot)
 
         if data is None:
@@ -275,6 +291,7 @@ class HeatPlot(
         rows = len(data)
         cols = len(data[0]) if rows else 0
         self._grid_shape = (rows, cols)
+        x_names = self._cell_names(plot, MaidrKey.X, cols)
         y_names = self._cell_names(plot, MaidrKey.Y, rows)
 
         # Top row first as drawn, which is the order maidr.js reads `points`
@@ -284,12 +301,60 @@ class HeatPlot(
             data = data[::-1]
             if y_names is not None:
                 y_names = y_names[::-1]
+        # And each row left to right as drawn, the order maidr.js reads the
+        # columns and `x` in (#989).
+        if self._columns_reversed:
+            data = [row[::-1] for row in data]
+            if x_names is not None:
+                x_names = x_names[::-1]
 
         return {
             MaidrKey.POINTS: data,
-            MaidrKey.X: self._cell_names(plot, MaidrKey.X, cols),
+            MaidrKey.X: x_names,
             MaidrKey.Y: y_names,
         }
+
+    @staticmethod
+    def _columns_drawn_leftward(sm: ScalarMappable | None) -> bool:
+        """
+        Whether the artist's column 0 is drawn to the right of its last one.
+
+        The counterpart of :meth:`_rows_drawn_upward`: maidr.js reads a heat
+        layer's columns and ``x`` left to right as drawn, and the artists hold
+        their columns in the order the x values increase. Measured on
+        ``9eabb2f``, an inverted x axis (``imshow``, ``pcolormesh``,
+        ``sns.heatmap`` with ``invert_xaxis()``) and a mesh drawn from
+        decreasing x edges put the first column on the right, so ArrowRight
+        moved left (#989). Read the same way: the first and last column edges
+        through the artist's transform to the display.
+
+        Parameters
+        ----------
+        sm : ScalarMappable or None
+            The artist that drew the grid.
+
+        Returns
+        -------
+        bool
+            True when the columns have to be turned over to come left first;
+            False when they already do, or when the artist does not say where
+            its columns are drawn.
+        """
+        if isinstance(sm, (QuadMesh, PolyQuadMesh)):
+            coordinates = np.asarray(ma.getdata(sm.get_coordinates()), dtype=float)
+            if coordinates.ndim != 3 or coordinates.shape[1] < 2:
+                return False
+            first, last = coordinates[:, 0], coordinates[:, -1]
+        elif isinstance(sm, AxesImage):
+            # Column 0 is drawn against the extent's first number, whatever
+            # the image's `origin` (which turns rows over, not columns).
+            left, right, bottom, top = (float(edge) for edge in sm.get_extent())
+            middle = (bottom + top) / 2
+            first = np.array([[left, middle]])
+            last = np.array([[right, middle]])
+        else:
+            return False
+        return _display_mean(sm, first, 0) > _display_mean(sm, last, 0)
 
     @staticmethod
     def _rows_drawn_upward(sm: ScalarMappable | None) -> bool:
@@ -337,14 +402,7 @@ class HeatPlot(
             last = np.array([[middle, row_last]])
         else:
             return False
-        transform = sm.get_transform()
-        y_first = transform.transform(first)[:, 1]
-        y_last = transform.transform(last)[:, 1]
-        y_first = y_first[np.isfinite(y_first)]
-        y_last = y_last[np.isfinite(y_last)]
-        if not (y_first.size and y_last.size):
-            return False
-        return bool(y_first.mean() < y_last.mean())
+        return _display_mean(sm, first, 1) < _display_mean(sm, last, 1)
 
     def _cell_names(
         self, sm: ScalarMappable | None, key: MaidrKey, count: int
@@ -718,16 +776,47 @@ def _image_row_ends(image: AxesImage) -> tuple[float, float]:
     return bottom, top
 
 
-def _turn_mesh_rows_over(tree: Any, gid: str, shape: tuple[int, int]) -> None:
+def _display_mean(sm: ScalarMappable, points: np.ndarray, axis: int) -> float:
     """
-    Put a mesh's cell paths in the order of its rows turned over.
+    Where some points of an artist are drawn along one display axis, on
+    average; NaN when none of them lands anywhere finite.
 
-    matplotlib writes one ``<path>`` per cell into the mesh's group, the
-    artist's row 0 first, and maidr.js pairs the ``k``-th of them with cell
-    ``k`` of ``data.points``. When the rows are emitted turned over, the
-    paths are turned over by row too, each into a slot another path held, so
-    the outline lands on the cell being announced. Cells of one mesh do not
-    overlap, so only the order their shared edges are stroked in changes.
+    Parameters
+    ----------
+    sm : ScalarMappable
+        The artist, whose transform takes the points to the display.
+    points : numpy.ndarray
+        Points in the artist's coordinates, shape ``(n, 2)``.
+    axis : int
+        0 for display x, which grows to the right; 1 for display y, which
+        grows upwards.
+
+    Returns
+    -------
+    float
+        The mean, or NaN. Every comparison with NaN is False, so a grid
+        drawn nowhere finite is left in the artist's order.
+    """
+    drawn = sm.get_transform().transform(points)[:, axis]
+    drawn = drawn[np.isfinite(drawn)]
+    return float(drawn.mean()) if drawn.size else math.nan
+
+
+def _turn_mesh_over(
+    tree: Any, gid: str, shape: tuple[int, int], rows: bool, columns: bool
+) -> None:
+    """
+    Put a mesh's cell paths in the order its cells are emitted.
+
+    matplotlib writes one ``<path>`` per cell into the mesh's group, row by
+    row from the artist's row 0, and maidr.js pairs the ``k``-th of them
+    with cell ``k`` of ``data.points``, read the same way. When the rows or
+    the columns are emitted turned over, the paths are put in that order
+    too, each into a slot another path held, so the outline lands on the
+    cell being announced: emitted cell ``(i, j)`` is the artist's
+    ``(R - 1 - i if rows else i, C - 1 - j if columns else j)``. Cells of one
+    mesh do not overlap, so only the order their shared edges are stroked in
+    changes.
 
     A group that is not found once, or whose paths are not one per cell --
     ``pcolor`` leaves masked cells out, ``shading="gouraud"`` draws
@@ -742,19 +831,23 @@ def _turn_mesh_rows_over(tree: Any, gid: str, shape: tuple[int, int]) -> None:
         The mesh's gid, which matplotlib writes as its group's ``id``.
     shape : tuple of int
         The grid's rows and columns.
+    rows, columns : bool
+        Whether the rows, and the columns, were emitted turned over.
     """
-    rows, cols = shape
+    count, cols = shape
     groups = tree.xpath("//*[local-name()='g'][@id=$gid]", gid=gid)
-    if len(groups) != 1 or rows < 2:
+    if len(groups) != 1:
         return
     paths = [
         child
         for child in groups[0]
         if isinstance(child.tag, str) and etree.QName(child).localname == "path"
     ]
-    if len(paths) != rows * cols:
+    if len(paths) != count * cols:
         return
-    turned = [paths[r * cols + c] for r in reversed(range(rows)) for c in range(cols)]
+    row_order = range(count - 1, -1, -1) if rows else range(count)
+    column_order = range(cols - 1, -1, -1) if columns else range(cols)
+    turned = [paths[r * cols + c] for r in row_order for c in column_order]
     # Every slot is marked before anything moves, as `_order_tagged_groups`
     # does: an index shifts as soon as a sibling ahead of it moves.
     slots = []
