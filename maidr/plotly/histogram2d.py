@@ -6,11 +6,20 @@ from typing import Any
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
+from maidr.plotly.date_bins import (
+    ONE_DAY,
+    ONE_MIN,
+    date_bin_assignment,
+    date_bin_edges,
+    instants,
+    placed_unread,
+)
 from maidr.plotly.heatmap import PlotlyHeatmapPlot
 from maidr.plotly.histogram import (
     apply_histnorm,
     as_numeric,
     compute_bin_edges,
+    is_temporal_sample,
 )
 from maidr.plotly.plotly_plot import as_list
 
@@ -96,7 +105,7 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
             Empty when there is nothing to bin, which leaves the figure with
             no layer rather than an empty one (#636).
         """
-        grid = _binned_grid(self._trace)
+        grid = _binned_grid(self._trace, self._dates())
         if grid is None:
             return {}
 
@@ -119,6 +128,15 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
             MaidrKey.X: x_labels,
             MaidrKey.Y: y_labels,
         }
+
+    def _dates(self) -> tuple[bool, bool]:
+        """Whether plotly bins the x and the y samples along a date axis."""
+        found = []
+        for letter, axis_name in (("x", self._xaxis_name), ("y", self._yaxis_name)):
+            axis = self._layout.get(axis_name)
+            axis_type = axis.get("type") if isinstance(axis, dict) else None
+            found.append(is_temporal_sample(self._trace.get(letter), axis_type))
+        return found[0], found[1]
 
     def _extract_axes_data(self) -> dict:
         """Name the third axis for what the cells actually hold.
@@ -156,8 +174,17 @@ def is_histogram2d_trace(trace: dict) -> bool:
     return trace.get("type") == "histogram2d"
 
 
-def _binned_grid(trace: dict) -> tuple[list[list], list[str], list[str]] | None:
+def _binned_grid(
+    trace: dict, dates: tuple[bool, bool] = (False, False)
+) -> tuple[list[list], list[str], list[str]] | None:
     """Bin a trace's samples and name each bin by the range it covers.
+
+    Parameters
+    ----------
+    trace : dict
+        One ``histogram2d`` trace.
+    dates : tuple of bool
+        Whether the x and the y samples are on a date axis.
 
     Returns
     -------
@@ -166,20 +193,56 @@ def _binned_grid(trace: dict) -> tuple[list[list], list[str], list[str]] | None:
         matching plotly's own ``calcdata``. None when there is nothing to
         bin -- see :func:`binned_cells`.
     """
-    binned = binned_cells(trace)
+    binned = binned_cells(trace, dates=dates)
     if binned is None:
         return None
 
     counts, x_edges, y_edges = binned
-    return (
-        counts,
-        [_bin_label(x_edges, index) for index in range(len(x_edges) - 1)],
-        [_bin_label(y_edges, index) for index in range(len(y_edges) - 1)],
-    )
+    return counts, _bin_labels(x_edges, dates[0]), _bin_labels(y_edges, dates[1])
+
+
+def _bin_labels(edges: np.ndarray, dates: bool) -> list[str]:
+    """Name each bin of one axis by the range it covers."""
+    if not dates:
+        return [_bin_label(edges, index) for index in range(len(edges) - 1)]
+    named = _date_edges(edges)
+    return [
+        f"{named[index]}{_RANGE_SEPARATOR}{named[index + 1]}"
+        for index in range(len(edges) - 1)
+    ]
+
+
+def _date_edges(edges: np.ndarray) -> list[str]:
+    """Write bin edges of dates as the wall-clock times plotly draws them at.
+
+    ISO dates, ``2024-01-02``, where every edge is a midnight; with the
+    hour and minute, ``2024-01-02 06:00``, where one is not; and with the
+    seconds, or the milliseconds, where an edge needs them. Every edge of an
+    axis is written to the same precision, so a range reads evenly.
+    """
+    if all(float(edge) % ONE_DAY == 0 for edge in edges):
+        unit = "D"
+    elif all(float(edge) % ONE_MIN == 0 for edge in edges):
+        unit = "m"
+    elif all(float(edge) % 1000 == 0 for edge in edges):
+        unit = "s"
+    else:
+        unit = "ms"
+    return [
+        str(
+            np.datetime_as_string(
+                np.datetime64(round(float(edge) * 1000), "us"), unit=unit
+            )
+        ).replace("T", " ")
+        for edge in edges
+    ]
 
 
 def binned_cells(
-    trace: dict, *, extended: bool = False
+    trace: dict,
+    *,
+    extended: bool = False,
+    dates: tuple[bool, bool] = (False, False),
 ) -> tuple[list[list], np.ndarray, np.ndarray] | None:
     """Bin a trace's samples into the grid plotly draws.
 
@@ -191,6 +254,13 @@ def binned_cells(
         Whether to add the empty bin plotly puts outside each *automatic*
         edge of a ``histogram2dcontour``, so its curves have somewhere to
         close. See :func:`extended_edges`.
+    dates : tuple of bool, optional
+        Whether the x and the y samples are on a date axis. Such an axis is
+        binned as plotly bins dates (see :mod:`maidr.plotly.date_bins`), on
+        the instants it places them at. No grid where a sample holds a date
+        plotly places and this does not read, nor for a calendar other than
+        the Gregorian one, nor with *extended*, which is not ported for
+        dates.
 
     Returns
     -------
@@ -200,8 +270,20 @@ def binned_cells(
         bin: a trace with no samples draws no grid at all -- measured, its
         ``calcdata`` entry carries no ``z`` -- so there is nothing to read.
     """
-    x = as_numeric(as_list(trace.get("x")))
-    y = as_numeric(as_list(trace.get("y")))
+    if extended and any(dates):
+        return None
+    read = []
+    for letter, on_dates in zip(("x", "y"), dates):
+        given = as_list(trace.get(letter))
+        if not on_dates:
+            read.append(as_numeric(given))
+            continue
+        sample = instants(given)
+        calendar = trace.get(f"{letter}calendar")
+        if placed_unread(given, sample) or calendar not in (None, "gregorian"):
+            return None
+        read.append(sample)
+    x, y = read
 
     # A sample is an x, a y, and -- when a `histfunc` reduces them -- a z, so
     # the shortest of those decides how many samples there are. Measured both
@@ -235,10 +317,10 @@ def binned_cells(
     if not inside.any():
         return None
 
-    x_edges = compute_bin_edges(
+    x_edges = (date_bin_edges if dates[0] else compute_bin_edges)(
         x[inside], trace.get("xbins"), trace.get("nbinsx"), is_2d=True
     )
-    y_edges = compute_bin_edges(
+    y_edges = (date_bin_edges if dates[1] else compute_bin_edges)(
         y[inside], trace.get("ybins"), trace.get("nbinsy"), is_2d=True
     )
     if extended:
@@ -248,8 +330,8 @@ def binned_cells(
         return None
 
     columns, rows = len(x_edges) - 1, len(y_edges) - 1
-    column_of = _bin_of(x, x_edges)
-    row_of = _bin_of(y, y_edges)
+    column_of = (date_bin_assignment if dates[0] else _bin_of)(x, x_edges)
+    row_of = (date_bin_assignment if dates[1] else _bin_of)(y, y_edges)
     # A sample outside every bin is dropped rather than clipped into an edge
     # one -- measured on an explicit `xbins` with a value past its `end`.
     placed = inside & (column_of >= 0) & (row_of >= 0)

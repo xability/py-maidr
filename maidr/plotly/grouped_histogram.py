@@ -8,11 +8,20 @@ trace on a grid of its own announced bins the chart never draws (#394).
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.plotly.barnorm import barnorm_scale, stack_shares
+from maidr.plotly.date_bins import (
+    date_bin_assignment,
+    date_bin_edges,
+    date_options,
+    instants,
+    placed_unread,
+)
 from maidr.plotly.histogram import (
     _UNDEFINED_WHEN_EMPTY,
     _occupied_span,
@@ -25,6 +34,8 @@ from maidr.plotly.histogram import (
     paired_arrays,
 )
 from maidr.plotly.plotly_plot import PlotlyPlot
+
+_logger = logging.getLogger(__name__)
 
 
 def is_histogram_trace(trace: dict) -> bool:
@@ -94,6 +105,11 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         super().__init__(traces[0], layout, plot_type, **kwargs)
         self._traces = traces
         self._binned = binned_axis(traces[0])
+        # How the bins of a group over dates are read back as dates. Set by
+        # `_extract_plot_data`, which `render()` runs before the axes.
+        self._date_options: dict | None = None
+        # Whether the group has said why it is not read; it is read twice.
+        self._warned = False
 
     @property
     def _horizontal(self) -> bool:
@@ -130,6 +146,22 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
             ]
         return schema
 
+    def _extract_axes_data(self) -> dict:
+        """The axes, the binned one read as dates where the bins are dates.
+
+        A bin of a group over dates is placed at its centre, in epoch
+        milliseconds of the wall-clock time plotly draws it at, so its
+        format reads it in UTC.
+        """
+        axes = super()._extract_axes_data()
+        if self._date_options is not None:
+            binned = MaidrKey.Y if self._horizontal else MaidrKey.X
+            axes[binned][MaidrKey.FORMAT] = {
+                "type": "date",
+                "dateOptions": dict(self._date_options),
+            }
+        return axes
+
     @staticmethod
     def _swapped(point: dict) -> dict:
         """One point with its ``x`` and ``y`` exchanged, other fields kept."""
@@ -158,16 +190,50 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         # Fewer than two edges is no grid: a negative width, a window past
         # the data, or a pool of nothing but blanks. The single-trace path
         # reads that as no layer, and so does this, rather than handing an
-        # empty array to `_bin_counts` and raising out of it (#699).
+        # empty grid to the counting and raising out of it (#699).
+        return edges if edges.size >= 2 else None
+
+    def _shared_date_edges(self, samples: list[np.ndarray]) -> np.ndarray | None:
+        """One grid of dates, from every trace's dates together.
+
+        The same pooling as :meth:`_shared_edges`, on plotly's date binning.
+        A blank stays in the pool as ``nan``, as plotly counts it in the
+        sample size the width is worked out from.
+
+        No grid where the traces do not all name the same ``start``. Plotly
+        then bins the traces that name none from a start of its own, and
+        where it puts it depends on the reader's time zone: measured with a
+        ``start`` on the first of two traces, the second trace's first bin
+        is drawn in America/Chicago and not in Asia/Seoul.
+        """
+        starts = {
+            str((trace.get(f"{self._binned}bins") or {}).get("start"))
+            for trace, sample in zip(self._traces, samples)
+            if sample.size
+        }
+        if len(starts) > 1:
+            if not self._warned:
+                _logger.warning(
+                    "maidr: histograms over dates name a bin start on some "
+                    "traces only; plotly bins them by the reader's time zone, "
+                    "so they are not read."
+                )
+                self._warned = True
+            return None
+        pooled = np.concatenate([s for s in samples if s.size] or [np.empty(0)])
+        bins, nbins = group_bin_spec(self._traces, self._binned)
+        edges = date_bin_edges(pooled, bins, nbins)
         return edges if edges.size >= 2 else None
 
     def over_dates(self) -> bool:
         """
         Whether plotly bins this group along a date axis.
 
-        Such a group forms no layer yet, and is not read one trace at a time
-        either: each trace would be binned on a grid of its own, where plotly
-        bins them on one.
+        Such a group is binned as plotly bins dates (see
+        :mod:`maidr.plotly.date_bins`), on one grid for every trace. Where
+        that cannot be done as plotly does it, the group forms no layer, and
+        is not read one trace at a time either: each trace would be binned
+        on a grid of its own, where plotly bins them on one.
 
         Returns
         -------
@@ -183,6 +249,7 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         )
 
     def _extract_plot_data(self) -> list[list[dict]]:
+        dates = self.over_dates()
         samples: list[np.ndarray] = []
         values: list[list | None] = []
         for trace in self._traces:
@@ -191,11 +258,19 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 samples.append(np.empty(0))
                 values.append(None)
                 continue
-            # A group over dates is not read yet -- see `over_dates`.
-            # Declining the group as a whole, since every trace of it shares
-            # the one axis.
-            if self.over_dates():
-                return []
+            if dates:
+                read = instants(sample)
+                # A date this does not read the way plotly does -- a
+                # two-digit year, a number, a calendar other than the
+                # Gregorian one -- would be left out of a count plotly makes
+                # with it. Declining the group as a whole, since every trace
+                # of it is binned on the one grid.
+                calendar = trace.get(f"{self._binned}calendar")
+                if placed_unread(sample, read) or calendar not in (None, "gregorian"):
+                    return []
+                samples.append(read)
+                values.append(other)
+                continue
             try:
                 samples.append(np.array(sample, dtype=float))
             except (ValueError, TypeError):
@@ -206,9 +281,12 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 return []
             values.append(other)
 
-        edges = self._shared_edges(samples)
+        edges = (
+            self._shared_date_edges(samples) if dates else self._shared_edges(samples)
+        )
         if edges is None:
             return []
+        assign = date_bin_assignment if dates else _bin_assignment
 
         histfunc = self._traces[0].get("histfunc") or "count"
         histnorm = self._traces[0].get("histnorm")
@@ -217,7 +295,14 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
 
         data: list[list[dict]] = []
         for trace, sample, other in zip(self._traces, samples, values):
-            counts = _bin_counts(sample, edges)
+            # Counted off the assignment rather than `np.histogram`, which
+            # closes its final bin where the assignment does not: a value on
+            # a shared window's `end` was dropped by one path and folded into
+            # the last bin by the other. Measured on two traces sharing
+            # `xbins=dict(start=0, end=6, size=2)`: plotly draws the top bin
+            # holding two.
+            assignment = assign(sample, edges)
+            counts = np.bincount(assignment[assignment >= 0], minlength=len(widths))
             first, last = _occupied_span(counts)
             if first is None:
                 # A trace with nothing in the grid still holds a place in the
@@ -229,7 +314,7 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 measured, present = counts.astype(float), counts > 0
             else:
                 measured, present = aggregate_bins(
-                    _bin_assignment(sample, edges),
+                    assignment,
                     as_numeric(other),
                     len(counts),
                     histfunc,
@@ -256,6 +341,9 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 )
             data.append(series)
 
+        if dates:
+            centres = [point[MaidrKey.X.value] for series in data for point in series]
+            self._date_options = date_options(np.array(centres, dtype=float))
         return self._normalized(data)
 
     def _normalized(self, data: list[list[dict]]) -> list[list[dict]]:
@@ -294,19 +382,3 @@ def _bin_assignment(arr: np.ndarray, edges: np.ndarray) -> np.ndarray:
     from maidr.plotly.histogram import PlotlyHistogramPlot
 
     return PlotlyHistogramPlot._bin_assignment(arr, edges)
-
-
-def _bin_counts(arr: np.ndarray, edges: np.ndarray) -> np.ndarray:
-    """How many observations landed in each bin.
-
-    Counted off the assignment above rather than ``np.histogram``, for the
-    reason that function exists: ``np.histogram`` closes its final bin and the
-    assignment does not, so a value sitting exactly on a shared window's
-    ``end`` was dropped by one path and folded into the last bin by the other
-    -- in the same layer, with which one applied decided by the ``histfunc``.
-    Measured on two traces sharing ``xbins=dict(start=0, end=6, size=2)``:
-    plotly draws the top bin holding two and the count path announced three.
-    """
-    from maidr.plotly.histogram import PlotlyHistogramPlot
-
-    return PlotlyHistogramPlot._bin_counts(arr, edges)

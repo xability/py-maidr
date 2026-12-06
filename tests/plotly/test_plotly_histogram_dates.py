@@ -10,7 +10,8 @@ dates is binned on the instants plotly places its dates at -- the
 wall-clock time written in each, read as UTC -- and its binned axis carries
 a date format that reads them back in UTC. ``tests/browser/
 test_plotly_date_bins.py`` holds the bins to plotly.js's own. A grouped
-histogram over dates still forms no layer.
+histogram over dates is binned on one grid for every trace (#1000; see
+``test_plotly_grouped_histogram_dates.py``).
 """
 
 from __future__ import annotations
@@ -165,9 +166,12 @@ class TestASampleOfDatesIsBinned:
         assert layer["type"] == PlotType.BAR.value
 
 
-class TestAGroupOverDatesFormsNoLayer:
-    def test_a_grouped_one(self):
-        assert layers(px.histogram(frame(), x="d", color="g")) == []
+class TestAGroupOverDates:
+    def test_a_grouped_one_is_one_layer_over_dates(self):
+        (layer,) = layers(px.histogram(frame(), x="d", color="g"))
+
+        assert layer["type"] == PlotType.STACKED.value
+        assert layer["axes"]["x"]["format"]["type"] == "date"
 
     def test_a_numeric_sample_is_unaffected(self):
         emitted = layers(px.histogram(frame(), x="v"))
