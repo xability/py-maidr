@@ -13,9 +13,6 @@ from maidr.plotly.box import (
     first_samples,
     _compute_stats,
     _has_precomputed_stats,
-    _precomputed_box,
-    _precomputed_labels,
-    _precomputed_positions,
     _trace_is_horizontal,
     box_samples,
     date_axis_format,
@@ -24,6 +21,7 @@ from maidr.plotly.box import (
     named_with_trace,
     order_box_rows,
     placed_at,
+    precomputed_boxes,
     samples_on_dates,
 )
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
@@ -215,7 +213,7 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
         # announced as its category is named with its trace as well; one
         # named by number, `Sales 2`, already says which trace it is.
         if _has_precomputed_stats(trace):
-            boxes = self._extract_precomputed(trace)
+            boxes = precomputed_boxes(trace, self._dates)
             for stats, position, _ in boxes:
                 if several and stats.get(MaidrKey.Z.value) == str(position):
                     stats[MaidrKey.Z.value] = named_with_trace(position, name)
@@ -250,64 +248,6 @@ class PlotlyMultiBoxPlot(PlotlyPlot):
             return []
         first = first_samples([None] * len(values), list(arr)).get(None)
         return [(stats, name or None, box_key(first, 1))]
-
-    def _extract_precomputed(self, trace: dict) -> list[tuple]:
-        """
-        Extract box stats from pre-computed values.
-
-        Each box comes with where it stands (see `_precomputed_positions`),
-        in the order the trace lists them, which is the order plotly draws
-        them in.
-
-        Only as many boxes are described as every statistic has a value for.
-        The five arrays are decoded independently, so one of them failing --
-        a corrupt typed-array spec comes back empty -- would otherwise leave
-        the loop indexing past the end of it. A short layer is the same answer
-        the rest of this module gives to data it cannot read; a crash would
-        take the whole figure with it.
-
-        A box whose quartiles are missing or out of order is dropped too:
-        plotly draws only a flat line there, with nothing to read -- see
-        `_precomputed_box`. The boxes after it keep their places.
-        """
-        q1_vals = as_list(trace.get("q1"))
-        median_vals = as_list(trace.get("median"))
-        q3_vals = as_list(trace.get("q3"))
-        lowerfence = as_list(trace.get("lowerfence")) or q1_vals
-        upperfence = as_list(trace.get("upperfence")) or q3_vals
-
-        count = min(
-            len(q1_vals),
-            len(median_vals),
-            len(q3_vals),
-            len(lowerfence),
-            len(upperfence),
-        )
-        if count < len(median_vals):
-            _logger.warning(
-                "maidr: box has %d medians but only %d complete boxes; "
-                "describing those and dropping the rest.",
-                len(median_vals),
-                count,
-            )
-
-        name = trace.get("name") or "box"
-        announced = _precomputed_labels(trace, count)
-        stands_at = _precomputed_positions(trace, count)
-        results = []
-        for i in range(count):
-            box = _precomputed_box(
-                self._to_native(q1_vals[i]),
-                self._to_native(median_vals[i]),
-                self._to_native(q3_vals[i]),
-                self._to_native(lowerfence[i]),
-                self._to_native(upperfence[i]),
-                label=f"{name} {i + 1}",
-                z=announced[i],
-            )
-            if box is not None:
-                results.append((box, stands_at[i], box_key(None, i + 1)))
-        return results
 
     def _extract_grouped(
         self,
