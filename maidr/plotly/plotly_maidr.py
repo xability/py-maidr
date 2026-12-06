@@ -1514,6 +1514,24 @@ class PlotlyMaidr:
                         layer_position=layer_position(group_traces, trace),
                         **axis_kwargs,
                     )
+                elif (
+                    is_scatter_family_trace(trace)
+                    and not is_connected_line_trace(trace)
+                    and id(trace) in position_of
+                ):
+                    # Markers only. Built here rather than by the factory,
+                    # which sees one trace: the selector names this trace's
+                    # group in the `scatterlayer`, by the same position a
+                    # line's does, so that a colour of `px.scatter` is
+                    # highlighted on its own markers and not on every one.
+                    from maidr.plotly.scatter import PlotlyScatterPlot
+
+                    plot = PlotlyScatterPlot(
+                        trace,
+                        layout,
+                        scatter_position=position_of[id(trace)],
+                        **axis_kwargs,
+                    )
                 else:
                     plot = PlotlyPlotFactory.create(trace, layout, **axis_kwargs)
                 if plot is not None:
