@@ -37,6 +37,12 @@ _logger = logging.getLogger(__name__)
 #: had before. Each box's ``g.points``, which holds its outliers, carries the
 #: same key as ``data-maidr-box-points``.
 #:
+#: When plotly draws the chart again (``plotly_afterplot``: a responsive
+#: figure resized), the parts are drawn again in place: the same elements
+#: take the new geometry, which maidr.js's outline follows as of
+#: xability/maidr#1871. Measured before: after the page narrowed from 1200 to
+#: 700 pixels, a part stayed where the box had been.
+#:
 #: The key is read off the data plotly bound to the element it drew. A box
 #: drawn from samples is keyed by the first of them in the trace's arrays,
 #: ``s7``, which pairs it with the box the reader made of the same samples
@@ -145,6 +151,11 @@ SPLIT_BOXES_JS = r"""
         return parts;
     }
 
+    // Draws the box's parts beside it, or, where they are there already --
+    // plotly has drawn the chart again -- gives the same elements the new
+    // geometry, so maidr.js's outline of a part follows it. A part whose
+    // kind of shape changed is replaced, and one the box no longer has is
+    // taken away.
     function maidrSplitBox(box, key) {
         var svgNS = 'http://www.w3.org/2000/svg';
         var d = box.getAttribute('d') || '';
@@ -152,25 +163,49 @@ SPLIT_BOXES_JS = r"""
         var names = ['iq', 'min', 'q1', 'q2', 'q3', 'max'];
         var after = box;
         for (var i = 0; i < names.length; i++) {
+            var name = key + ' ' + names[i];
+            var part = null;
+            var siblings = box.parentNode ? box.parentNode.children : [];
+            for (var s = 0; s < siblings.length; s++) {
+                if (siblings[s].getAttribute('data-maidr-box-part') === name) {
+                    part = siblings[s];
+                    break;
+                }
+            }
             var shape = parts ? parts[names[i]] : d;
+            var tag = typeof shape === 'string' ? 'path' : 'line';
+            if (part && (shape === undefined || part.tagName.toLowerCase() !== tag)) {
+                part.parentNode.removeChild(part);
+                part = null;
+            }
             if (shape === undefined) continue;
-            var part;
-            if (typeof shape === 'string') {
-                part = document.createElementNS(svgNS, 'path');
+            if (!part) {
+                part = document.createElementNS(svgNS, tag);
+                part.setAttribute('visibility', 'hidden');
+                part.setAttribute('data-maidr-box-part', name);
+                after.insertAdjacentElement('afterend', part);
+            }
+            if (tag === 'path') {
                 part.setAttribute('d', shape);
             } else {
-                part = document.createElementNS(svgNS, 'line');
                 part.setAttribute('x1', shape[0]);
                 part.setAttribute('y1', shape[1]);
                 part.setAttribute('x2', shape[2]);
                 part.setAttribute('y2', shape[3]);
             }
             part.setAttribute('style', box.getAttribute('style') || '');
-            part.setAttribute('visibility', 'hidden');
-            part.setAttribute('data-maidr-box-part', key + ' ' + names[i]);
-            after.insertAdjacentElement('afterend', part);
             after = part;
         }
+    }
+
+    // Draws the parts again in place each time plotly draws the chart
+    // again (a responsive figure's resize), with one listener per chart.
+    function maidrWatchBoxes(svg, gd) {
+        if (!gd || !gd.on || gd.__maidrBoxesWatched) return;
+        gd.__maidrBoxesWatched = true;
+        gd.on('plotly_afterplot', function() {
+            maidrSplitBoxes(svg);
+        });
     }
 """
 

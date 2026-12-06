@@ -1995,7 +1995,9 @@ class PlotlyMaidr:
         # the payload that names them is attached. See `SPLIT_BOXES_JS`.
         draws_boxes = "box" in schema_trace_types(schema)
         split_boxes = SPLIT_BOXES_JS if draws_boxes else ""
-        split_call = "maidrSplitBoxes(svg);" if draws_boxes else ""
+        split_call = (
+            "maidrSplitBoxes(svg); maidrWatchBoxes(svg, gd);" if draws_boxes else ""
+        )
         # A violin's density curve is marked at each point's place on the
         # outline plotly drew, which only the drawn chart knows: the places
         # are written onto the payload here. See `PLACE_VIOLINS_JS`.
