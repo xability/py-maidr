@@ -45,28 +45,39 @@ _MARKER = """(label) => {
   const shown = [...svg.querySelectorAll("[data-maidr-owned]")].filter(
     (e) => e.getAttribute("visibility") !== "hidden"
       && getComputedStyle(e).visibility !== "hidden");
-  if (shown.length !== 1) return {shown: shown.length};
-  const box = shown[0].getBoundingClientRect();
-  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  if (!shown.length) return {shown: 0};
+  const centres = shown.map((e) => {
+    const box = e.getBoundingClientRect();
+    return [box.x + box.width / 2, box.y + box.height / 2];
+  });
   const layer = JSON.parse(svg.getAttribute("maidr")).subplots[0][0].layers
     .find((one) => one.type === "violin_kde");
-  let distance = Infinity;
+  const outline = [];
   layer.selectors.forEach((selector, i) => {
     if (layer.data[i][0].x !== label) return;
     const path = svg.querySelector(selector);
     const ctm = path.getScreenCTM();
     const length = path.getTotalLength();
     for (let s = 0; s <= length; s += 0.25) {
-      const p = path.getPointAtLength(s).matrixTransform(ctm);
-      distance = Math.min(distance, Math.hypot(p.x - x, p.y - y));
+      outline.push(path.getPointAtLength(s).matrixTransform(ctm));
     }
   });
+  const off = ([x, y]) => Math.min(...outline.map((p) => Math.hypot(p.x - x, p.y - y)));
   const trace = gd._fullData[0];
   const flat = trace.orientation === "h";
   const axis = gd._fullLayout[flat ? "xaxis" : "yaxis"];
   const rect = svg.getBoundingClientRect();
+  const [x, y] = centres[0];
   const pixel = (flat ? x - rect.x : y - rect.y) - axis._offset;
-  return {shown: 1, x, y, distance, value: axis.p2c(pixel)};
+  // Two markers stand for one value on both edges: level with each other
+  // across the value axis, apart along the other.
+  const level = centres.every(([cx, cy]) => Math.abs((flat ? cx : cy) - (flat ? x : y)) < 0.5);
+  const apart = new Set(centres.map(([cx, cy]) => Math.round(flat ? cy : cx))).size;
+  return {
+    shown: shown.length, x, y, level, apart,
+    distance: Math.max(...centres.map(off)),
+    value: axis.p2c(pixel),
+  };
 }"""
 
 #: What a page warned on the console about a layer's selectors.
@@ -205,11 +216,17 @@ def test_each_point_is_marked_on_its_own_violin(browser, tmp_path, kind):
     try:
         spoken = _onto_the_curve(page)
         labels = set()
+        spread = set()
         for key in [None] + [along] * 4 + [across] + [along] * 3 + [across]:
             if key is not None:
                 spoken = _step(page, key)
             marker = page.evaluate(_MARKER, _label(spoken))
-            assert marker["shown"] == 1, (spoken, marker)
+            # Both edges of a two-sided violin, the one edge of a half.
+            edges = 1 if kind == "halves" else 2
+            assert marker["shown"] == edges, (spoken, marker)
+            assert marker["level"], (spoken, marker)
+            # Apart, where the violin has width there to be apart by.
+            spread.add(marker["apart"])
             assert marker["distance"] <= 1, (spoken, marker)
             # The announcement rounds to three significant figures.
             assert marker["value"] == pytest.approx(_value(spoken), abs=0.006), (
@@ -218,6 +235,7 @@ def test_each_point_is_marked_on_its_own_violin(browser, tmp_path, kind):
             )
             labels.add(_label(spoken))
         assert len(labels) == 3, labels
+        assert max(spread) == (1 if kind == "halves" else 2), spread
         assert not [w for w in warnings if _SELECTOR_WARNING in w], warnings
         assert not errors, errors
     finally:
@@ -232,7 +250,7 @@ def test_a_violin_over_dates_is_marked_where_it_is_drawn(browser, tmp_path, time
         heights = []
         for _ in range(5):
             marker = page.evaluate(_MARKER, "when")
-            assert marker["shown"] == 1, (spoken, marker)
+            assert marker["shown"] == 2, (spoken, marker)
             assert marker["distance"] <= 1, (spoken, marker)
             heights.append(marker["y"])
             spoken = _step(page, "ArrowUp")
@@ -240,6 +258,34 @@ def test_a_violin_over_dates_is_marked_where_it_is_drawn(browser, tmp_path, time
         assert heights == sorted(heights, reverse=True), heights
         assert len(set(heights)) == len(heights), heights
         assert not [w for w in warnings if _SELECTOR_WARNING in w], warnings
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("kind", ["upright", "on its side", "halves"])
+def test_the_marks_follow_the_outline_when_plotly_draws_again(browser, tmp_path, kind):
+    """A resize redraws a responsive figure; the marks move with it.
+
+    Measured before this was handled: after the page narrowed from 1200 to
+    700 pixels, the mark stood 170 pixels off the outline. The marks of the
+    point being read move when plotly draws again, and every later step is
+    marked on the new outline.
+    """
+    context, page, errors, warnings = _open(browser, tmp_path, kind)
+    along = "ArrowRight" if kind == "on its side" else "ArrowUp"
+    edges = 1 if kind == "halves" else 2
+    try:
+        spoken = _onto_the_curve(page)
+        page.set_viewport_size({"width": 700, "height": 600})
+        page.wait_for_timeout(1500)
+        for key in [None, along, along]:
+            if key is not None:
+                spoken = _step(page, key)
+            marker = page.evaluate(_MARKER, _label(spoken))
+            assert marker["shown"] == edges, (spoken, marker)
+            assert marker["distance"] <= 1, (spoken, marker)
+        assert not [w for w in warnings if "maidr:" in w], warnings
         assert not errors, errors
     finally:
         context.close()
@@ -261,7 +307,8 @@ def test_a_violin_s_own_bandwidth_and_span_are_marked(browser, tmp_path, kind):
         spoken = _onto_the_curve(page)
         for _ in range(6):
             marker = page.evaluate(_MARKER, "bw")
-            assert marker["shown"] == 1, (spoken, marker)
+            # Both edges of a two-sided violin.
+            assert marker["shown"] == 2, (spoken, marker)
             assert marker["distance"] <= 1, (spoken, marker)
             spoken = _step(page, "ArrowUp")
         assert not [w for w in warnings if "does not match" in w], warnings
@@ -291,7 +338,7 @@ _PLACE_ON_STAND_IN = """([script, unplaced, shift]) => {
     density: values.map((t) => ({t, v: 0.1})),
   };
   group.__data__ = [{
-    trace: {xaxis: "x", yaxis: "y", side: "both"},
+    trace: {xaxis: "x", yaxis: "y", side: "positive"},
     t: {posLetter: "x", valLetter: "y", bPos: 0, bdPos: 1},
   }];
   const linear = {c2l: (v) => v, l2p: (v) => 100 * v};
@@ -343,3 +390,80 @@ def test_a_curve_that_cannot_be_placed_whole_is_not_marked(browser, unplaced, sh
         assert result["placed"] == [False] * 4
         assert len(result["warned"]) == 1
         assert "does not match the one plotly drew" in result["warned"][0]
+
+
+#: A stand-in violin placed, given maidr.js-style markers at its places, and
+#: drawn again: with its axes doubled (``moved``), or with a density that is
+#: no longer the curve's (``changed``). Answers where the markers are after
+#: the redraw and what the page warned.
+_REDRAW_STAND_IN = """([script, redraw]) => {
+  eval(script + "; window.maidrPlaceViolins = maidrPlaceViolins;");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  const group = document.createElementNS(ns, "g");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("class", "violin");
+  group.appendChild(path);
+  svg.appendChild(group);
+  document.body.appendChild(svg);
+  const values = [1, 2, 3];
+  path.__data__ = {pos: 0, posDensityScale: 2,
+    density: values.map((t) => ({t, v: 0.1}))};
+  group.__data__ = [{trace: {xaxis: "x", yaxis: "y", side: "positive"},
+    t: {posLetter: "x", valLetter: "y", bPos: 0, bdPos: 1}}];
+  let factor = 100;
+  const axis = {c2l: (v) => v, l2p: (v) => factor * v};
+  const handlers = [];
+  const gd = {_fullLayout: {_plots: {xy: {xaxis: axis, yaxis: axis}}}, on: (name, f) => handlers.push([name, f])};
+  const curve = values.map((y) => ({x: "a", y, density: 0.1}));
+  const schema = {subplots: [[{layers: [{type: "violin_kde",
+    selectors: ["g > path.violin"], data: [curve]}]}]]};
+  window.maidrPlaceViolins(svg, schema, gd);
+  for (const point of curve) {
+    const marker = document.createElementNS(ns, "circle");
+    marker.setAttribute("cx", String(point.svg_x));
+    marker.setAttribute("cy", String(point.svg_y));
+    marker.setAttribute("data-maidr-owned", "");
+    group.appendChild(marker);
+  }
+  if (redraw === "moved") factor = 200;
+  else path.__data__ = {...path.__data__, density: [4, 5, 6].map((t) => ({t, v: 0.1}))};
+  const warned = [];
+  const warn = console.warn;
+  console.warn = (text) => warned.push(text);
+  try {
+    handlers.filter(([name]) => name === "plotly_afterplot").forEach(([, f]) => f());
+  } finally {
+    console.warn = warn;
+  }
+  return {
+    markers: [...svg.querySelectorAll("circle")].map((c) => [Number(c.getAttribute("cx")), Number(c.getAttribute("cy"))]),
+    warned,
+  };
+}"""
+
+
+@pytest.mark.parametrize("redraw", ["moved", "changed"])
+def test_a_redraw_moves_the_marks_or_takes_them_away(browser, redraw):
+    """Marks move to the new places, or, where a curve cannot be placed
+    again, are taken away with one warning: a wrong mark is worse than none.
+    """
+    from maidr.plotly.violin import PLACE_VIOLINS_JS
+
+    page = browser.new_page()
+    try:
+        result = page.evaluate(_REDRAW_STAND_IN, [PLACE_VIOLINS_JS, redraw])
+    finally:
+        page.close()
+
+    if redraw == "moved":
+        # Centre 0 moved by a density of 0.1 over a scale of 2, at values
+        # 1, 2 and 3, on axes now twice as wide.
+        assert result == {
+            "markers": [[10.0, 200.0], [10.0, 400.0], [10.0, 600.0]],
+            "warned": [],
+        }
+    else:
+        assert result["markers"] == []
+        assert len(result["warned"]) == 1
+        assert "drawn again" in result["warned"][0]

@@ -147,8 +147,10 @@ def test_a_violin_over_dates_has_plotly_s_curve(browser, tmp_path):
         drawn = page.evaluate(_CALCDATA)
         assert summary["q1"] == pytest.approx(drawn["q1"], abs=1)
         assert summary["q3"] == pytest.approx(drawn["q3"], abs=1)
-        assert len(curve) == len(drawn["density"])
-        for point, (position, density) in zip(curve, drawn["density"]):
+        # Each position once per edge plotly draws: both, here.
+        assert curve[0::2] == curve[1::2]
+        assert len(curve[0::2]) == len(drawn["density"])
+        for point, (position, density) in zip(curve[0::2], drawn["density"]):
             assert point["y"] == pytest.approx(position, abs=1)
             assert point["density"] == pytest.approx(density, rel=1e-9)
         assert not errors, errors
