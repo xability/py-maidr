@@ -27,6 +27,11 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.figure_manager import FigureManager
+from maidr.core.plot.violin_quartile_plot import (
+    ViolinQuartilePlot,
+    is_quartile_inner,
+    read_quartile_violins,
+)
 from maidr.core.plot.violinplot import ViolinDataExtractor
 from maidr.patch.common import (
     _argument,
@@ -327,6 +332,23 @@ def sns_categorical_violins(
                 violin_options=None,
                 sns_box_lines=_classify_sns_box_lines(added, orientation),
             )
+        elif is_quartile_inner(inner):
+            _register_quartile_layer(
+                panel_ax,
+                groups,
+                values,
+                orientation,
+                [
+                    line
+                    for line in panel_ax.lines
+                    if line not in before.get(id(panel_ax), set())
+                ],
+                [
+                    collection
+                    for collection in panel_ax.collections
+                    if collection not in before_polys.get(id(panel_ax), set())
+                ],
+            )
 
         _register_kde_layer(
             panel_ax,
@@ -522,6 +544,47 @@ def _register_box_layer(
         mpl_artists=mpl_artists,
         sns_box_lines=sns_box_lines,
     )
+
+
+def _register_quartile_layer(
+    plot_ax: Axes,
+    groups: list[str],
+    values: list[np.ndarray],
+    orientation: str,
+    lines: Collection[Line2D],
+    bodies: Collection[Any],
+) -> None:
+    """
+    Register the quartile lines of ``inner="quart"`` as a VIOLIN_BOX layer.
+
+    Measured before this existed: ``sns.violinplot(df, x="g", y="y",
+    inner="quart")`` emitted ``violin_kde`` alone, while seaborn had drawn
+    three lines per violin at the group's 25th, 50th and 75th percentile.
+
+    The layer is registered before the density layer, as the default
+    violin's box layer is. It is not registered when
+    :func:`read_quartile_violins` cannot pair every drawn trio with its
+    group; the chart then reads as it did, density only.
+
+    Parameters
+    ----------
+    plot_ax : Axes
+        The panel the violins were drawn on.
+    groups : list[str]
+        Group names from :func:`_panel_groups`.
+    values : list[numpy.ndarray]
+        Each group's observations, from the same call.
+    orientation : str
+        ``"vert"`` or ``"horz"``.
+    lines : Collection[Line2D]
+        The lines this call added to the panel.
+    bodies : Collection
+        The collections this call added to the panel.
+    """
+    violins = read_quartile_violins(plot_ax, groups, values, orientation, lines, bodies)
+    if not violins:
+        return
+    FigureManager.add_plot(ViolinQuartilePlot(plot_ax, violins, orientation))
 
 
 # ======================================================================
