@@ -6,7 +6,7 @@ answer for. The reader cut each series the same way, and maidr.js moves
 between the series of a stack by place, not by bin: Down from the second
 trace's bar at 5 read the first trace's bar at 3.
 
-Each row now runs over the same bins. A bin a trace draws no bar at holds 0
+Each row now runs over the same bins, each bin named by its range (#1007). A bin a trace draws no bar at holds 0
 where plotly counts nothing there and a gap where its ``histfunc`` has no
 answer, and the cells are named one by one, ``None`` where no bar is drawn.
 ``tests/browser/test_plotly_grouped_histogram_shared_bins.py`` walks them.
@@ -60,8 +60,18 @@ def test_every_trace_has_a_cell_at_every_bin(barmode, plot_type):
 
     assert layer["type"] is plot_type
     assert _rows(layer) == [
-        [(1, 2), (3, 1), (5, 0), (7, 1)],
-        [(1, 0), (3, 3), (5, 1), (7, 0)],
+        [
+            ("0 through 2", 2),
+            ("2 through 4", 1),
+            ("4 through 6", 0),
+            ("6 through 8", 1),
+        ],
+        [
+            ("0 through 2", 0),
+            ("2 through 4", 3),
+            ("4 through 6", 1),
+            ("6 through 8", 0),
+        ],
     ]
     assert layer["selectors"] == [
         [_cell(1, 1), _cell(1, 2), _cell(1, 3), _cell(1, 4)],
@@ -80,8 +90,18 @@ def test_a_bin_with_no_answer_is_a_gap():
     (layer,) = _layers(fig)
 
     assert _rows(layer) == [
-        [(1, 1.5), (3, 3), (5, None), (7, 4)],
-        [(1, None), (3, 2), (5, 4), (7, None)],
+        [
+            ("0 through 2", 1.5),
+            ("2 through 4", 3),
+            ("4 through 6", None),
+            ("6 through 8", 4),
+        ],
+        [
+            ("0 through 2", None),
+            ("2 through 4", 2),
+            ("4 through 6", 4),
+            ("6 through 8", None),
+        ],
     ]
     assert layer["selectors"] == [
         [_cell(1, 1), _cell(1, 2), None, _cell(1, 3)],
@@ -96,8 +116,18 @@ def test_a_stack_on_its_side_is_padded_alike():
     (layer,) = _layers(fig)
 
     assert [[(p["y"], p["x"]) for p in series] for series in layer["data"]] == [
-        [(1, 2), (3, 1), (5, 0), (7, 1)],
-        [(1, 0), (3, 3), (5, 1), (7, 0)],
+        [
+            ("0 through 2", 2),
+            ("2 through 4", 1),
+            ("4 through 6", 0),
+            ("6 through 8", 1),
+        ],
+        [
+            ("0 through 2", 0),
+            ("2 through 4", 3),
+            ("4 through 6", 1),
+            ("6 through 8", 0),
+        ],
     ]
 
 
@@ -109,8 +139,18 @@ def test_shares_are_taken_over_the_same_bins():
 
     assert layer["type"] is PlotType.NORMALIZED
     assert _rows(layer) == [
-        [(1, 100), (3, 25), (5, 0), (7, 100)],
-        [(1, 0), (3, 75), (5, 100), (7, 0)],
+        [
+            ("0 through 2", 100),
+            ("2 through 4", 25),
+            ("4 through 6", 0),
+            ("6 through 8", 100),
+        ],
+        [
+            ("0 through 2", 0),
+            ("2 through 4", 75),
+            ("4 through 6", 100),
+            ("6 through 8", 0),
+        ],
     ]
 
 

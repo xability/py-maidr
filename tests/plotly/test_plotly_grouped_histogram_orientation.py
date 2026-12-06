@@ -41,6 +41,8 @@ FIRST = [10] * 6 + [50] * 2
 SECOND = [10] * 3 + [50] * 5
 
 BIN_CENTER = 9.5
+#: The same bin as a stacked or grouped layer names it (#1007).
+BIN_RANGE = "-0.5 through 19.5"
 FIRST_COUNT = 6
 
 
@@ -81,12 +83,12 @@ class TestTheLayoutFollowsTheDeclaration:
         point = _first_point(_layer(_grouped(True, barmode)))
 
         assert point["x"] == FIRST_COUNT
-        assert point["y"] == BIN_CENTER
+        assert point["y"] == BIN_RANGE
 
     def test_a_vertical_group_is_unchanged(self, barmode) -> None:
         point = _first_point(_layer(_grouped(False, barmode)))
 
-        assert point["x"] == BIN_CENTER
+        assert point["x"] == BIN_RANGE
         assert point["y"] == FIRST_COUNT
 
     def test_the_orientation_key_still_says_which(self, barmode) -> None:
@@ -112,7 +114,12 @@ class TestItAgreesWithTheSingleHistogram:
         category_field = "y" if horizontal else "x"
 
         assert single[magnitude_field] == grouped[magnitude_field] == FIRST_COUNT
-        assert single[category_field] == grouped[category_field] == BIN_CENTER
+        # The single layer names its bin by `xMin`/`xMax` (`yMin`/`yMax`), the
+        # grouped one by its range as text (#1007): the same edges.
+        low = single[f"{category_field}Min"]
+        high = single[f"{category_field}Max"]
+        assert single[category_field] == BIN_CENTER
+        assert grouped[category_field] == BIN_RANGE == f"{low} through {high}"
 
 
 class TestTheOtherFieldsSurvive:

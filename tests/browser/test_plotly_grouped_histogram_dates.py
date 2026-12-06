@@ -50,10 +50,17 @@ _GROUP = """() => {
     drawn[trace.name] = gd.calcdata[i].filter((d) => d.p !== undefined && d.s > 0)
       .map((d) => [d.p, d.s]);
   });
+  // A bar names its bin as `low through high`, ISO dates here (#1007); its
+  // centre is the middle of the two, as plotly's `p` is.
+  const instant = (text) => Date.parse(text.replace(" ", "T") + (text.length > 10 ? "Z" : ""));
+  const centre = (label) => {
+    const [low, high] = label.split(" through ").map(instant);
+    return (low + high) / 2;
+  };
   for (const series of layer.data) {
     if (!series.length) continue;
     read[series[0].z] = series.filter((p) => (across ? p.x : p.y) > 0)
-      .map((p) => across ? [p.y, p.x] : [p.x, p.y]);
+      .map((p) => across ? [centre(p.y), p.x] : [centre(p.x), p.y]);
   }
   return {drawn, read};
 }"""
@@ -260,9 +267,9 @@ def test_a_stack_over_dates_is_announced(browser, tmp_path, zone):
     page, errors = _open(browser, fig, tmp_path, zone)
     try:
         assert _walk(page, ["ArrowRight", "ArrowRight", "ArrowUp"]) == [
-            "X is 1/1/2024, 8:30 AM, Y is 2, Series is a",
-            "X is 1/1/2024, 9:30 AM, Y is 1, Series is a",
-            "X is 1/1/2024, 9:30 AM, Y is 1, Series is b",
+            "X is 2024-01-01 08:00 through 2024-01-01 09:00, Y is 2, Series is a",
+            "X is 2024-01-01 09:00 through 2024-01-01 10:00, Y is 1, Series is a",
+            "X is 2024-01-01 09:00 through 2024-01-01 10:00, Y is 1, Series is b",
         ]
         assert not errors, errors
     finally:

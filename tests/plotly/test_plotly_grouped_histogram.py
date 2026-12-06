@@ -121,7 +121,15 @@ class TestJointBinning:
         # The defect the issue did not name. Binned separately these two get
         # widths of 0.2 and 1; plotly bins them together at width 1.
         layer = only_layer(px.histogram(frame(), x="v", color="h"))
-        centers = sorted({point["x"] for series in layer["data"] for point in series})
+        # Each bar names its bin as `low through high` (#1007); its centre is
+        # their mean.
+        centers = sorted(
+            {
+                sum(float(edge) for edge in point["x"].split(" through ")) / 2
+                for series in layer["data"]
+                for point in series
+            }
+        )
         # Every bin center from *either* series sits on one lattice. Asserted
         # as a lattice rather than a fixed width so the test says "one grid"
         # rather than pinning whichever width autobin happens to pick.
