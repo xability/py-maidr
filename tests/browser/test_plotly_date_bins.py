@@ -147,6 +147,26 @@ _DRAWN_BINS = """() => {
 }"""
 
 
+#: True once the text the core announces names a bin and is not *before*.
+_NEW_BIN = """([selector, before]) => {
+  const text = document.querySelector(selector)?.innerText || "";
+  return text.includes("count is") && text !== before;
+}"""
+
+
+def _announced(page, key: str, before: list[str]) -> str:
+    """Press *key* and return the next bin announced after *before*.
+
+    The core writes the intro on focus and each reading a moment after the
+    key, so the text is waited for rather than read after a fixed pause.
+    """
+    page.keyboard.press(key)
+    page.wait_for_function(
+        _NEW_BIN, arg=[_TEXT, before[0] if before else ""], timeout=5_000
+    )
+    return page.evaluate(f"document.querySelector('{_TEXT}')?.innerText")
+
+
 @pytest.mark.parametrize("zone", ["America/Chicago", "Asia/Seoul"])
 def test_a_bin_is_announced_from_where_it_is_drawn_to_where_it_ends(
     browser, tmp_path, zone
@@ -177,7 +197,7 @@ def test_a_bin_is_announced_from_where_it_is_drawn_to_where_it_ends(
         ),
     )
     try:
-        page.goto(path.as_uri(), wait_until="load")
+        page.goto(path.as_uri(), wait_until="load", timeout=60_000)
         page.wait_for_function("() => window.maidrLive !== undefined", timeout=30_000)
         page.wait_for_selector("svg[maidr]", state="attached", timeout=30_000)
         page.wait_for_timeout(500)
@@ -187,13 +207,14 @@ def test_a_bin_is_announced_from_where_it_is_drawn_to_where_it_ends(
             "2024-01-01 09:30 to 2024-01-01 10:30",
         ]
         page.keyboard.press("Tab")
+        # The intro, written on focus, before any key is pressed.
+        page.wait_for_function(
+            f"(document.querySelector('{_TEXT}')?.innerText || '').length > 0",
+            timeout=5_000,
+        )
         spoken = []
         for _ in range(3):
-            page.keyboard.press("ArrowRight")
-            page.wait_for_timeout(400)
-            spoken.append(
-                page.evaluate(f"document.querySelector('{_TEXT}')?.innerText")
-            )
+            spoken.append(_announced(page, "ArrowRight", spoken[-1:]))
         assert spoken == [
             "when is 1/1/2024, 7:30 AM through 1/1/2024, 8:30 AM, count is 2",
             "when is 1/1/2024, 8:30 AM through 1/1/2024, 9:30 AM, count is 2",
