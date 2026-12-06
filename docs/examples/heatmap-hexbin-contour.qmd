@@ -201,6 +201,10 @@ a curve that is not the whole outer edge of a filled region, such as one the
 edge of the grid cuts short (`cut=0`, `clip=`). matplotlib's own `ax.contourf`
 is not read; see [Plot type stability](../stability.qmd#drawn-but-not-read).
 
+With `hue=`, seaborn draws one density per level and each is a contour layer of
+its own, filled or not, named by its level as the legend names it. Without a
+legend (`legend=False`) the layers are read unnamed.
+
 So that each island of a level has an element of its own to be highlighted on,
 the SVG maidr renders holds a filled band made of several separate regions as
 one `<path>` per region, and gives each highlighted region an `id`. The picture

@@ -12,6 +12,7 @@ from matplotlib.path import Path
 
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot import MaidrPlot
+from maidr.core.plot.maidr_plot import group_name_of
 
 
 class ContourPlot(MaidrPlot):
@@ -55,11 +56,19 @@ class ContourPlot(MaidrPlot):
         two ``contour`` calls on one axes leave two sets, and "the contour set
         on this Axes" would read the first one twice.
     **kwargs : dict
-        Ignored; accepted so the factory can forward what it was given.
+        :data:`~maidr.core.plot.maidr_plot.GROUP_NAME` is read; the rest is
+        ignored, accepted so the factory can forward what it was given.
     """
 
     def __init__(self, ax: Axes, contour_set: ContourSet, **kwargs) -> None:
         self._contour_set = contour_set
+        # The hue level this set belongs to, when the patch could name it: a
+        # bivariate `kdeplot(hue=...)` draws one contour set per level. A
+        # string, or a callable resolved at render for a chart whose legend
+        # does not exist yet when the layer registers (a `pairplot`). `None`
+        # for every other contour, `ax.contour` among them. Opted into here;
+        # see `GROUP_NAME`.
+        self._group_name = group_name_of(kwargs)
         #: The level index behind each emitted series, in emission order.
         #:
         #: This is what keeps the selectors aligned when one level draws
@@ -71,6 +80,22 @@ class ContourPlot(MaidrPlot):
         #: the series do not.
         self._series_levels: list[int] = []
         super().__init__(ax, PlotType.CONTOUR)
+
+    def render(self) -> dict:
+        """
+        Add the hue level's name when the set is one of several.
+
+        The same field, and for the same reason, as ``HistPlot`` and
+        ``HeatPlot``: several ``contour`` layers over one pair of axes with
+        nothing to tell them apart are announced alike. Left out when the
+        layer was given none. ``axes`` is not changed: it holds ``x`` and
+        ``y`` as before.
+        """
+        schema = super().render()
+        name = self._group_name() if callable(self._group_name) else self._group_name
+        if name:
+            schema[MaidrKey.NAME] = name
+        return schema
 
     def _extract_plot_data(self) -> list[list[dict]]:
         """

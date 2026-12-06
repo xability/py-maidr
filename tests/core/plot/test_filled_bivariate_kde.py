@@ -243,12 +243,17 @@ class TestTheReadingIsTheUnfilledReading:
 
     @pytest.mark.parametrize("name", ["kdeplot hue", "displot hue", "jointplot hue"])
     def test_hue_layers_are_named_as_the_unfilled_ones_are(self, name):
-        # Which is not at all: measured, the unfilled hue layers carry no
-        # `name`, so neither do these. Naming them is a change to both.
-        for fill in (True, False):
-            assert [
-                plot.schema.get("name") for plot in _contours(_draw(name, fill))
-            ] == [None] * CONTOUR_LAYERS[name]
+        # This pinned that neither was named, which is what the unfilled
+        # layers did when the filled ones were first read. Both carry their
+        # hue level now, by one rule (`maidr/patch/kdeplot.py::_set_names`);
+        # `tests/core/plot/test_bivariate_kde_hue_names.py` pins the rule.
+        # `_reading` holds `name`, so the equality above covers it for every
+        # spelling; here it is stated on its own.
+        filled = [plot.schema.get("name") for plot in _contours(_draw(name, True))]
+        unfilled = [plot.schema.get("name") for plot in _contours(_draw(name, False))]
+
+        assert filled == unfilled
+        assert sorted(filled) == ["u", "v"]
 
     def test_two_peaks_give_the_unfilled_chart_s_islands(self):
         frame = _two_peaks()

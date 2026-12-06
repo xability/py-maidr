@@ -25,8 +25,9 @@ not only the one that caused #441:
   `_DistributionPlotter.plot_univariate_histogram` and
   `plot_univariate_density`, so that `sns.displot` reads as the distribution
   it draws (#446);
-* `filled_density.py` reaches `plot_bivariate_density`, so that a filled
-  bivariate `sns.displot(kind="kde")` reads as the unfilled one does;
+* `kdeplot.py` also reaches `plot_bivariate_density`, so that a filled
+  bivariate `sns.displot(kind="kde")` reads as the unfilled one does and
+  both name the levels of a `hue`;
 * `violinplot.py`, `boxenplot.py`, `pointplot.py` and `barplot.py` reach
   `_CategoricalPlotter.plot_violins`, `plot_boxens`, `plot_points` and
   `plot_bars`, so that `sns.catplot` reads the chart it drew rather than the

@@ -1,4 +1,11 @@
-"""Name the meshes of a hue-split bivariate histogram from the legend."""
+"""
+Name the layers of a hue-split bivariate distribution from the legend.
+
+The meshes of a bivariate ``histplot(hue=...)`` (:func:`mesh_names`) and the
+contour sets of a bivariate ``kdeplot(hue=...)`` (:func:`contour_set_names`).
+Both are drawn in a color ramp seaborn builds from the level's color, which
+is what :func:`_swatch_colors` matches.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +16,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.colors import ListedColormap
 
-from maidr.core.plot.scatterplot import _handle_color
+from maidr.core.plot.scatterplot import _handle_color, _rgba
 from maidr.util.legend_names import legend_of, names_for_panel
 
 #: How far apart two ramps may be, per channel, and still be the same ramp.
@@ -70,6 +77,83 @@ def mesh_names(ax: Axes | None, meshes: list, faceted: bool = False) -> list:
     if ax is None:
         return [None] * len(meshes)
     return names_for_panel(ax, _swatch_colors(ax, meshes), faceted)
+
+
+def contour_set_names(ax: Axes | None, sets: list, faceted: bool = False) -> list:
+    """
+    Name each contour set of a bivariate ``kdeplot(hue=...)`` from the legend.
+
+    seaborn draws one contour set per hue level. Measured on seaborn 0.13.2
+    for two levels, the color a set carries depends on ``fill``::
+
+        swatch            (0.122, 0.467, 0.706, 1.0)  'u'
+        fill=False  set   every level's curve in that one color
+                          (seaborn passes ``colors=[color]``)
+        fill=True   set   a ListedColormap of 256 colors, light to dark blue
+                          (seaborn passes ``cmap=_cmap_from_color(color)``)
+
+    So an unfilled set is matched as a KDE curve is, by the one color its
+    curves are drawn in, and a filled one as a bivariate histogram's mesh is,
+    by the ramp seaborn builds from each swatch (:func:`_swatch_colors`,
+    unchanged). Either way the set is given a swatch's color and the match
+    from there is :func:`~maidr.util.legend_names.names_for_panel`, with its
+    declines.
+
+    Not by position. Measured, the legend lists these levels in the order
+    the sets are drawn -- unlike the univariate curves, whose legend runs the
+    other way -- but seaborn skips a level whose density it cannot estimate
+    and still lists it: three levels, the first of one point, give two sets
+    and three swatches, and pairing them off names both sets wrongly.
+
+    A set is left unnamed when
+
+    - there is no legend (``legend=False``);
+    - no swatch claims it, or two do: an unfilled set drawn in several
+      colors, a ramp no swatch gives or two swatches give;
+    - it is the only set on a chart of one panel.
+
+    Parameters
+    ----------
+    ax : Axes or None
+        The axes drawn on, for its legend.
+    sets : list
+        The contour sets one call drew on it, in draw order.
+    faceted : bool
+        Whether this panel is one of several, which lets a panel holding one
+        set still be named.
+
+    Returns
+    -------
+    list
+        One name per set, or ``None``.
+    """
+    if ax is None:
+        return [None] * len(sets)
+    ramps = iter(_swatch_colors(ax, [drawn for drawn in sets if drawn.filled]))
+    colors = [next(ramps) if drawn.filled else _line_color(drawn) for drawn in sets]
+    return names_for_panel(ax, colors, faceted)
+
+
+def _line_color(contour_set: Any) -> tuple | None:
+    """
+    The one color an unfilled contour set draws its curves in, if it has one.
+
+    Parameters
+    ----------
+    contour_set : ContourSet
+        An unfilled set.
+
+    Returns
+    -------
+    tuple or None
+        The rounded RGBA, or ``None`` when the levels are drawn in several
+        colors -- ``ax.contour`` with a colormap -- or in none.
+    """
+    try:
+        colors = {_rgba(row) for row in contour_set.get_edgecolor()}
+    except (TypeError, ValueError):
+        return None
+    return colors.pop() if len(colors) == 1 else None
 
 
 def _swatch_colors(ax: Axes, meshes: list) -> list:
