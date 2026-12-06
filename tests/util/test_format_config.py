@@ -733,3 +733,12 @@ def test_a_zone_the_database_does_not_know_is_read_in_utc():
     assert JSBodyConverter._zone_shift("Not/AZone") == ""
     assert JSBodyConverter._zone_shift(datetime.timezone.utc) == ""
     assert JSBodyConverter._zone_shift("UTC") == ""
+
+
+@pytest.mark.parametrize("zone", ["Factory", "posixrules"])
+def test_a_zone_intl_rejects_is_read_in_utc(zone):
+    """The zone database knows these names; ``Intl`` throws a RangeError."""
+    body = JSBodyConverter.date_format_to_js("%Y-%m-%d %H:%M", zone)
+    nine = mdates.date2num(datetime.datetime(2024, 3, 9, 20))
+
+    assert _run_js(body, nine, "Asia/Seoul") == "2024-03-09 20:00"

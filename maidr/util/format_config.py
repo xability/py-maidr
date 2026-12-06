@@ -265,7 +265,7 @@ class JSBodyConverter:
         knows its daylight saving time; a fixed offset is added as it is.
         The result is a ``Date`` whose UTC fields are that clock time, so
         the bodies' UTC getters, which never read the reader's own zone,
-        read it unchanged.
+        read it unchanged. A name ``Intl`` rejects leaves the date in UTC.
 
         Parameters
         ----------
@@ -282,16 +282,19 @@ class JSBodyConverter:
         if name in ("UTC", "Etc/UTC"):
             return ""
         if name is not None:
-            # hourCycle h23 writes midnight as 0; hour12:false writes 24.
+            # hourCycle h23 writes midnight as 0; hour12:false writes 24. The
+            # zone database has a few names Intl rejects ("Factory",
+            # "posixrules"); for those the date stays in UTC rather than the
+            # body throwing.
             return (
-                "var p={};new Intl.DateTimeFormat('en-US',{timeZone:"
+                "try{var p={};new Intl.DateTimeFormat('en-US',{timeZone:"
                 f"{json.dumps(name)},hourCycle:'h23',year:'numeric',"
                 "month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',"
                 "second:'numeric'}).formatToParts(d).forEach(function(t)"
                 "{p[t.type]=Number(t.value);});"
                 "var w=new Date(0);w.setUTCFullYear(p.year,p.month-1,p.day);"
                 "w.setUTCHours(p.hour,p.minute,p.second,d.getUTCMilliseconds());"
-                "d=w;"
+                "d=w;}catch(e){}"
             )
         offset = _fixed_offset(zone)
         if not offset:
