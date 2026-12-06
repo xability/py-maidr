@@ -132,9 +132,10 @@ def test_the_label_is_the_only_change_to_a_displot_layer():
             "z": {"label": "count"},  # was "Z"
         },
         "data": {
-            "points": [[2.0, 2.0], [1.0, 2.0]],
+            # Top row first as drawn, the row at y = 1 first (#985).
+            "points": [[1.0, 2.0], [2.0, 2.0]],
             "x": ["0.25", "0.75"],
-            "y": ["0.25", "0.75"],
+            "y": ["0.75", "0.25"],
         },
         # The placeholder the render replaces with the mesh's own group.
         "selectors": "g[maidr='true'] > path",
@@ -213,7 +214,8 @@ def test_histplot_takes_fmt_as_displot_does():
     grid = sns.displot(CORNERS, x="x", y="y", bins=2, stat="probability", fmt=".1f")
 
     assert through_histplot == _layers(grid.figure)
-    assert through_histplot[0]["data"]["points"] == [[0.3, 0.3], [0.1, 0.3]]
+    # Top row first as drawn (#985).
+    assert through_histplot[0]["data"]["points"] == [[0.1, 0.3], [0.3, 0.3]]
 
 
 def test_the_keywords_do_not_reach_the_mesh():

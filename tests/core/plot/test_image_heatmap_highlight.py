@@ -10,9 +10,13 @@ flipped into place, an ``interpolation="none"`` one scaled up from its own
 pixels -- so those attributes do not give its box; ``HeatPlot.finish_svg``
 restates them so they do, drawing the same picture in the same place.
 
-A grid whose cells the overlay would not land on -- ``origin="lower"``, an
-inverted axis, a view cut short of the image -- keeps no highlight, as
-before, and so does an image not written with its id where the selector
+``origin="lower"`` and an inverted y axis were declined here too, while the
+rows were emitted in array order: the overlay would have put the bottom row
+along the top. Since #985 the rows are emitted top row first as drawn, so the
+overlay lands on them and they are outlined like the others.
+
+A grid whose cells the overlay would not land on -- an inverted x axis, a
+view cut short of the image -- keeps no highlight, as before, and so does an image not written with its id where the selector
 could find it: one in a form ``finish_svg`` does not know, or one merged
 with a second image on the same axes.
 The outline itself is measured in a browser by
@@ -117,6 +121,9 @@ DRAWN = {
     "imshow zoomed out": lambda ax: (ax.imshow(GRID), ax.set_xlim(-2, 6))[0],
     # The colorbar is drawn on axes of its own.
     "imshow with a colorbar": _with_colorbar,
+    # Declined until #985, when their rows were emitted bottom row first.
+    "origin lower": lambda ax: ax.imshow(GRID, origin="lower"),
+    "inverted y": lambda ax: (ax.imshow(GRID), ax.invert_yaxis())[0],
 }
 
 
@@ -162,8 +169,6 @@ def test_the_images_attributes_are_its_box_on_the_page(chart):
 
 
 NOT_OUTLINED = {
-    "origin lower": lambda ax: ax.imshow(GRID, origin="lower"),
-    "inverted y": lambda ax: (ax.imshow(GRID), ax.invert_yaxis())[0],
     "inverted x": lambda ax: (ax.imshow(GRID), ax.invert_xaxis())[0],
     "zoomed in": lambda ax: (ax.imshow(GRID), ax.set_xlim(0, 2))[0],
 }
@@ -172,8 +177,9 @@ NOT_OUTLINED = {
 @pytest.mark.parametrize("chart", list(NOT_OUTLINED))
 def test_a_grid_the_overlay_would_misplace_keeps_no_highlight(chart):
     # The overlay puts data.points[0] along the top of the picture and its
-    # first column at the left; these draw the grid another way round, or
-    # only part of it.
+    # first column at the left; these draw the columns the other way round,
+    # or only part of the grid. (The rows are emitted top first as drawn
+    # whichever way the y axis runs, #985.)
     _, _, image, layer, _, _ = _render(NOT_OUTLINED[chart])
 
     assert "selectors" not in layer

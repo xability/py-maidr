@@ -58,12 +58,14 @@ CORNERS = pd.DataFrame(
     }
 )
 
-#: The grids ``CORNERS`` gives, rows up the y axis. A bin holding nothing is
-#: masked by seaborn's default ``thresh=0`` and read as ``None``, as it is
-#: without ``hue``.
-U_COUNTS = [[2.0, None], [None, 1.0]]
-V_COUNTS = [[None, 2.0], [1.0, 1.0]]
-ALL_COUNTS = [[2.0, 2.0], [1.0, 2.0]]
+#: The grids ``CORNERS`` gives, top row first as drawn: the row at y = 1
+#: first, since the y axis runs up and maidr.js reads a heat layer top row
+#: first (#985; they were written bottom row first before). A bin holding
+#: nothing is masked by seaborn's default ``thresh=0`` and read as ``None``,
+#: as it is without ``hue``.
+U_COUNTS = [[None, 1.0], [2.0, None]]
+V_COUNTS = [[1.0, 1.0], [None, 2.0]]
+ALL_COUNTS = [[1.0, 2.0], [2.0, 2.0]]
 
 
 @pytest.fixture(autouse=True)
@@ -110,12 +112,13 @@ def _counts_of(frame: pd.DataFrame, mesh, x: str = "x", y: str = "y") -> list:
 
     Counted with numpy from the observations, so it does not depend on what
     seaborn or maidr read. The last bin is closed on both sides, as numpy's
-    and seaborn's are.
+    and seaborn's are. Top row first, as a heat layer is emitted on an upright
+    y axis (#985): ``counts.T`` runs up the y axis, so it is turned over.
     """
     coordinates = np.asarray(mesh.get_coordinates())
     x_edges, y_edges = coordinates[0, :, 0], coordinates[:, 0, 1]
     counts, _, _ = np.histogram2d(frame[x], frame[y], bins=(x_edges, y_edges))
-    return [[value if value > 0 else None for value in row] for row in counts.T]
+    return [[value if value > 0 else None for value in row] for row in counts.T[::-1]]
 
 
 def _svg(figure):
@@ -149,7 +152,8 @@ def test_the_layers_share_the_bins_and_say_what_a_cell_holds():
     first, second = _layers(ax.figure)
 
     assert first["data"]["x"] == second["data"]["x"] == ["0.25", "0.75"]
-    assert first["data"]["y"] == second["data"]["y"] == ["0.25", "0.75"]
+    # Top row first (#985).
+    assert first["data"]["y"] == second["data"]["y"] == ["0.75", "0.25"]
     for layer in (first, second):
         assert layer["axes"] == {
             "x": {"label": "x"},
@@ -302,7 +306,8 @@ def test_the_reading_without_hue_is_what_it_was():
         "data": {
             "points": ALL_COUNTS,
             "x": ["0.25", "0.75"],
-            "y": ["0.25", "0.75"],
+            # Top row first, as drawn (#985).
+            "y": ["0.75", "0.25"],
         },
         # The placeholder the render replaces with the mesh's own group.
         "selectors": "g[maidr='true'] > path",
@@ -517,7 +522,8 @@ def test_a_mesh_already_on_the_axes_is_neither_claimed_nor_read():
     layers = _layers(figure)
 
     assert [layer["data"]["points"] for layer in layers] == [
-        [[7.0, 8.0], [9.0, 10.0]],
+        # Its rows top first as drawn, the row at y = 1 first (#985).
+        [[9.0, 10.0], [7.0, 8.0]],
         U_COUNTS,
         V_COUNTS,
     ]

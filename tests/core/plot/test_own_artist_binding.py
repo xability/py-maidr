@@ -73,9 +73,11 @@ def test_two_meshes_on_one_axes_each_read_their_own_values():
     ax.pcolormesh(np.arange(6).reshape(2, 3))
     ax.pcolormesh(np.arange(100, 106).reshape(2, 3))
 
+    # Each top row first as drawn (#985): row 0 is at the bottom of the
+    # upright axis, so it comes last.
     assert _points(fig) == [
-        [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]],
-        [[100.0, 101.0, 102.0], [103.0, 104.0, 105.0]],
+        [[3.0, 4.0, 5.0], [0.0, 1.0, 2.0]],
+        [[103.0, 104.0, 105.0], [100.0, 101.0, 102.0]],
     ]
 
 
@@ -100,9 +102,10 @@ def test_a_pcolor_beside_a_pcolormesh_keeps_them_apart():
     ax.pcolor(np.arange(6).reshape(2, 3))
     ax.pcolormesh(np.arange(100, 106).reshape(2, 3))
 
+    # Each top row first as drawn (#985).
     assert _points(fig) == [
-        [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]],
-        [[100.0, 101.0, 102.0], [103.0, 104.0, 105.0]],
+        [[3.0, 4.0, 5.0], [0.0, 1.0, 2.0]],
+        [[103.0, 104.0, 105.0], [100.0, 101.0, 102.0]],
     ]
 
 
@@ -137,7 +140,8 @@ def test_one_heatmap_alone_is_unchanged():
     fig, ax = plt.subplots()
     ax.pcolormesh(np.arange(6).reshape(2, 3))
 
-    assert _points(fig) == [[[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]]
+    # Top row first as drawn (#985).
+    assert _points(fig) == [[[3.0, 4.0, 5.0], [0.0, 1.0, 2.0]]]
 
 
 def test_a_layer_told_nothing_still_finds_the_axes_heatmap():
@@ -148,9 +152,10 @@ def test_a_layer_told_nothing_still_finds_the_axes_heatmap():
     fig, ax = plt.subplots()
     ax.pcolormesh(np.arange(6).reshape(2, 3))
 
+    # Top row first as drawn (#985).
     assert HeatPlot(ax).schema["data"]["points"] == [
-        [0.0, 1.0, 2.0],
         [3.0, 4.0, 5.0],
+        [0.0, 1.0, 2.0],
     ]
 
 
@@ -164,7 +169,8 @@ def test_a_layer_told_a_grid_that_is_not_one_falls_back_rather_than_breaking():
     ax.pcolormesh(np.arange(6).reshape(2, 3))
 
     plot = HeatPlot(ax, **{DRAWN_GRID: ax})
-    assert plot.schema["data"]["points"] == [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]]
+    # Top row first as drawn (#985).
+    assert plot.schema["data"]["points"] == [[3.0, 4.0, 5.0], [0.0, 1.0, 2.0]]
 
 
 # ---------------------------------------------------------------------------
