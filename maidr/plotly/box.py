@@ -49,7 +49,9 @@ _logger = logging.getLogger(__name__)
 #: whatever order plotly drew the boxes in -- including the orders the reader
 #: cannot resolve, an aggregate ``categoryorder``. A box with no samples of
 #: its own, a precomputed one, is keyed by its place among its trace's boxes,
-#: which plotly draws in the order the trace lists them.
+#: which plotly draws in the order the trace lists them. A part is looked up
+#: only among its trace's group (``.boxlayer > g``), where no two boxes share
+#: a key: a sample belongs to one box, and places differ and carry no ``s``.
 SPLIT_BOXES_JS = r"""
     function maidrSplitBoxes(svg) {
         // Scoped as the selectors are: a range slider's copy of the plot
@@ -162,16 +164,16 @@ SPLIT_BOXES_JS = r"""
         var parts = maidrBoxParts(d);
         var names = ['iq', 'min', 'q1', 'q2', 'q3', 'max'];
         var after = box;
+        // The parts drawn for this box before, by name, in one pass.
+        var drawn = {};
+        var siblings = box.parentNode ? box.parentNode.children : [];
+        for (var s = 0; s < siblings.length; s++) {
+            var named = siblings[s].getAttribute('data-maidr-box-part');
+            if (named !== null) drawn[named] = siblings[s];
+        }
         for (var i = 0; i < names.length; i++) {
             var name = key + ' ' + names[i];
-            var part = null;
-            var siblings = box.parentNode ? box.parentNode.children : [];
-            for (var s = 0; s < siblings.length; s++) {
-                if (siblings[s].getAttribute('data-maidr-box-part') === name) {
-                    part = siblings[s];
-                    break;
-                }
-            }
+            var part = drawn[name] || null;
             var shape = parts ? parts[names[i]] : d;
             var tag = typeof shape === 'string' ? 'path' : 'line';
             if (part && (shape === undefined || part.tagName.toLowerCase() !== tag)) {

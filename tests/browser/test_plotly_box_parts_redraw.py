@@ -126,3 +126,166 @@ def test_the_parts_sit_on_the_box_plotly_draws_after_a_resize(
         assert not errors, errors
     finally:
         page.close()
+
+
+#: Each trace's boxes, in the order drawn, each with the parts that follow it
+#: up to the next box: their names, tags, ``d`` and whether each lies within
+#: the box plotly drew.
+_FOLLOWERS = """() => {
+  const svg = document.querySelector("svg[maidr]");
+  const within = (r, b) => r.x >= b.x - 1 && r.y >= b.y - 1
+    && r.x + r.width <= b.x + b.width + 1
+    && r.y + r.height <= b.y + b.height + 1;
+  return [...svg.querySelectorAll(".subplot .boxlayer > g")].map(g => {
+    const boxes = [];
+    for (const child of g.children) {
+      if (child.matches("path.box")) {
+        boxes.push({
+          d: child.getAttribute("d"),
+          rect: child.getBoundingClientRect(),
+          parts: [],
+        });
+      } else if (boxes.length && child.hasAttribute("data-maidr-box-part")) {
+        const box = boxes[boxes.length - 1];
+        box.parts.push({
+          name: child.getAttribute("data-maidr-box-part"),
+          tag: child.tagName.toLowerCase(),
+          d: child.getAttribute("d"),
+          within: within(child.getBoundingClientRect(), box.rect),
+        });
+      }
+    }
+    return boxes.map(b => ({
+      x: b.rect.x, y: b.rect.y, d: b.d, parts: b.parts,
+    }));
+  });
+}"""
+
+_ALL = ["iq", "min", "q1", "q2", "q3", "max"]
+
+
+def _keys(box: dict, names: list[str]) -> str:
+    """The one key a box's parts carry, checking they are ``names`` in order."""
+    keys = {part["name"].rsplit(" ", 1)[0] for part in box["parts"]}
+    assert len(keys) == 1, box["parts"]
+    (key,) = keys
+    assert [part["name"] for part in box["parts"]] == [
+        f"{key} {name}" for name in names
+    ], box["parts"]
+    return key
+
+
+def test_two_boxes_of_a_trace_keep_parts_of_their_own_after_a_resize(browser, tmp_path):
+    # One trace drawn from samples, keyed `s<i>`, and one precomputed,
+    # keyed by place: a part is found again only among its trace's boxes,
+    # so two boxes of a trace sharing a key would share parts.
+    sample = np.random.default_rng(5).normal(0, 1, 40).tolist()
+    fig = go.Figure(
+        [
+            go.Box(x=["a"] * 20 + ["b"] * 20, y=sample, name="samples"),
+            go.Box(
+                x=["a", "b"],
+                q1=[-1, 0],
+                median=[0, 1],
+                q3=[1, 2],
+                lowerfence=[-2, -1],
+                upperfence=[2, 3],
+                name="precomputed",
+            ),
+        ],
+        layout={"boxmode": "group"},
+    )
+    page, errors = _open(browser, fig, tmp_path)
+    try:
+        before = page.evaluate(_FOLLOWERS)
+        page.set_viewport_size({"width": 700, "height": 600})
+        page.wait_for_timeout(1500)
+        after = page.evaluate(_FOLLOWERS)
+        for traces in (before, after):
+            assert [len(boxes) for boxes in traces] == [2, 2], traces
+            for boxes in traces:
+                keys = [_keys(box, _ALL) for box in boxes]
+                assert len(set(keys)) == 2, keys
+                for box in boxes:
+                    assert all(part["within"] for part in box["parts"]), box
+        moved = [
+            abs(a["x"] - b["x"])
+            for ta, tb in zip(after, before)
+            for a, b in zip(ta, tb)
+        ]
+        assert min(moved) > 10, moved
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_part_the_box_no_longer_has_is_taken_away_and_drawn_again(browser, tmp_path):
+    sample = np.random.default_rng(3).normal(0, 1, 40).tolist()
+    page, errors = _open(browser, go.Figure(go.Box(y=sample, name="b")), tmp_path)
+    try:
+        page.evaluate(
+            "document.querySelectorAll('[data-maidr-box-part]')"
+            ".forEach(p => { p.__maidrBefore = true; })"
+        )
+        # Drawn with no whiskers, the box has no caps or whiskers to mark.
+        page.evaluate(
+            "Plotly.restyle(document.querySelector('.js-plotly-plot'),"
+            " {showwhiskers: false})"
+        )
+        page.wait_for_timeout(500)
+        ((box,),) = page.evaluate(_FOLLOWERS)
+        _keys(box, ["iq", "q1", "q2", "q3"])
+        assert all(part["within"] for part in box["parts"]), box
+        page.evaluate(
+            "Plotly.restyle(document.querySelector('.js-plotly-plot'),"
+            " {showwhiskers: true})"
+        )
+        page.wait_for_timeout(500)
+        ((box,),) = page.evaluate(_FOLLOWERS)
+        _keys(box, _ALL)
+        assert all(part["within"] for part in box["parts"]), box
+        # The body and its edges stayed the same elements throughout.
+        kept = page.evaluate(
+            "[...document.querySelectorAll('[data-maidr-box-part]')]"
+            ".map(p => p.__maidrBefore === true)"
+        )
+        assert kept == [True, False, True, True, True, False], kept
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_a_part_whose_kind_of_shape_changed_is_drawn_anew(browser, tmp_path):
+    sample = np.random.default_rng(3).normal(0, 1, 40).tolist()
+    page, errors = _open(browser, go.Figure(go.Box(y=sample, name="b")), tmp_path)
+    try:
+        ((box,),) = page.evaluate(_FOLLOWERS)
+        assert [part["tag"] for part in box["parts"]] == ["path"] + ["line"] * 5
+        # A box in a shape this does not know is marked whole for every
+        # statistic: each line becomes a path. plotly is not asked to draw
+        # again, so the path it drew keeps the unknown shape.
+        page.evaluate(
+            """() => {
+              const gd = document.querySelector('.js-plotly-plot');
+              const box = gd.querySelector('.boxlayer path.box');
+              box.setAttribute('d', box.getAttribute('d') + 'C1,1 2,2 3,3');
+              gd.emit('plotly_afterplot');
+            }"""
+        )
+        ((box,),) = page.evaluate(_FOLLOWERS)
+        _keys(box, _ALL)
+        assert [part["tag"] for part in box["parts"]] == ["path"] * 6, box
+        assert {part["d"] for part in box["parts"]} == {box["d"]}, box
+        # plotly draws the box again in its own shape: lines once more.
+        page.evaluate(
+            "Plotly.relayout(document.querySelector('.js-plotly-plot'),"
+            " {width: 600})"
+        )
+        page.wait_for_timeout(500)
+        ((box,),) = page.evaluate(_FOLLOWERS)
+        _keys(box, _ALL)
+        assert [part["tag"] for part in box["parts"]] == ["path"] + ["line"] * 5
+        assert all(part["within"] for part in box["parts"]), box
+        assert not errors, errors
+    finally:
+        page.close()
