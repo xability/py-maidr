@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from typing import Any
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Iterator
 
 import wrapt
 
@@ -617,6 +619,12 @@ def _drew_outline_lines(
     narrower than the silence it replaces and is a decline rather than a
     density announced as a distribution.
 
+    That is this function's answer when asked with ``kde=True``. Its caller,
+    :func:`_register_outlined_panel`, asks with ``kde=False`` and the
+    densities already listed in ``before`` whenever
+    :func:`_densities_by_support` identified them, and then both elements
+    are read.
+
     Parameters
     ----------
     ax : Axes or None
@@ -758,7 +766,7 @@ def sns_hist(wrapped, instance, args, kwargs) -> Axes:
     outlines = _outlines_of(prospective)
     lines = _lines_of(prospective)
 
-    with ContextManager.set_internal_context():
+    with _collecting_supports() as supports, ContextManager.set_internal_context():
         drawn = _draw_quietly(wrapped, args, kwargs)
 
     if not _drew_bars(drawn, before):
@@ -775,12 +783,16 @@ def sns_hist(wrapped, instance, args, kwargs) -> Axes:
         # context -- which is what made the same figure readable through one
         # spelling and silent through the other (#522).
         axes = FigureManager.get_axes(drawn)
-        if _register_outlines(
+        horizontal = _asked_for_horizontal(kwargs)
+        if _register_outlined_panel(
             axes,
             outlines,
             lines,
             bool(kwargs.get("kde", False)),
-            _asked_for_horizontal(kwargs),
+            horizontal,
+            densities=_densities_by_support(
+                [axes], {id(axes): lines}, supports, horizontal
+            ),
         ):
             return drawn
         if _drew_mesh(axes, meshes):
@@ -945,19 +957,22 @@ def _register_outlines(
 
 def _drew_density_lines(ax: Axes | None, before: list) -> list:
     """
-    The ``kde=True`` curves this call drew over one panel's bars.
+    The ``Line2D`` artists this call added to one panel.
 
-    Meant for a panel that drew ``element="bars"`` and for no other. There
-    the plotter reaches ``Axes.plot`` only for the density -- the bars are
-    ``Rectangle`` patches -- so every ``Line2D`` the call added is a density
-    curve, one per hue level that has one. Measured on seaborn 0.13.2::
+    On a panel that drew ``element="bars"`` these are the ``kde=True``
+    curves and nothing else. There the plotter reaches ``Axes.plot`` only
+    for the density -- the bars are ``Rectangle`` patches -- so every
+    ``Line2D`` the call added is a density curve, one per hue level that has
+    one. The same holds over a *filled* ``step`` or ``poly`` outline, which
+    is a ``PolyCollection``. Measured on seaborn 0.13.2::
 
         displot(x=, kde=True)                      1 container, 1 line
         displot(x=, hue=, kde=True), three levels  3 containers, 3 lines
         displot(x=, kde=False)                     1 container, 0 lines
 
-    An unfilled ``step`` or ``poly`` outline is a ``Line2D`` too, which is
-    why this is not asked of those panels; see :func:`_drew_outline_lines`.
+    An unfilled ``step`` or ``poly`` outline is a ``Line2D`` too, so on
+    those panels the answer holds outlines and densities both, and
+    :func:`_densities_by_support` says which are which.
 
     Compared by identity against the snapshot, so a line the panel already
     held is not claimed.
@@ -1014,7 +1029,25 @@ def _register_density_overlay(ax: Axes, before: list, faceted: bool) -> None:
         Whether this panel is one of several, which lets a panel holding a
         single curve still be named (#608).
     """
-    curves = _drew_density_lines(ax, before)
+    _register_density_curves(ax, _drew_density_lines(ax, before), faceted)
+
+
+def _register_density_curves(ax: Axes, curves: list, faceted: bool) -> None:
+    """
+    Register the given density curves of one panel as SMOOTH layers.
+
+    The registration :func:`_register_density_overlay` describes, for a
+    caller that already knows which lines are the densities.
+
+    Parameters
+    ----------
+    ax : Axes
+        One panel.
+    curves : list
+        The density ``Line2D`` artists this call drew on it, in draw order.
+    faceted : bool
+        Whether this panel is one of several.
+    """
     names = deferred_names(lambda: _curve_names(ax, curves, faceted), len(curves))
     for line, name in zip(curves, names):
         if line.get_gid() is None:
@@ -1022,6 +1055,269 @@ def _register_density_overlay(ax: Axes, before: list, faceted: bool) -> None:
         FigureManager.create_maidr(
             ax, PlotType.SMOOTH, regression_line=line, **{GROUP_NAME: name}
         )
+
+
+#: The density supports seaborn computes while a patched histogram call
+#: draws: ``None`` outside such a call, otherwise a list that gains one entry
+#: per ``_compute_univariate_density`` call. See :func:`_densities_by_support`.
+_DENSITY_SUPPORTS: ContextVar = ContextVar("maidr_density_supports", default=None)
+
+
+@contextmanager
+def _collecting_supports() -> Iterator[list]:
+    """
+    Collect the density supports seaborn computes inside the ``with`` block.
+
+    Yields
+    ------
+    list
+        Empty until seaborn computes densities. Each computation appends one
+        entry: the list of supports it returned, one per density, or ``None``
+        when they could not be read.
+    """
+    collected: list = []
+    token = _DENSITY_SUPPORTS.set(collected)
+    try:
+        yield collected
+    finally:
+        _DENSITY_SUPPORTS.reset(token)
+
+
+def _supports_of(densities: Any) -> list | None:
+    """
+    The support of each density ``_compute_univariate_density`` returned.
+
+    seaborn returns a dict of ``pandas.Series``, one per hue level and facet
+    that has a density, indexed by the positions the density was evaluated
+    at. Those positions are what it then hands to ``Axes.plot``.
+
+    Parameters
+    ----------
+    densities : Any
+        What the plotter method returned.
+
+    Returns
+    -------
+    list or None
+        One float array per density, or ``None`` when the return value is
+        not the shape described above.
+    """
+    try:
+        return [np.asarray(curve.index, dtype=float) for curve in densities.values()]
+    except (AttributeError, TypeError, ValueError):
+        return None
+
+
+def sns_distribution_supports(wrapped, instance, args, kwargs) -> Any:
+    """
+    Record the supports of the densities a histogram's ``kde=True`` computes.
+
+    Wraps ``_DistributionPlotter._compute_univariate_density`` and returns
+    what it returns, unchanged. While :func:`_collecting_supports` is active
+    -- inside ``sns_hist`` and ``sns_distribution_hist`` -- the supports are
+    appended to its list. ``kdeplot`` and ``displot(kind="kde")`` reach the
+    same method with no collector active, and nothing is recorded.
+    """
+    densities = wrapped(*args, **kwargs)
+    collected = _DENSITY_SUPPORTS.get()
+    if collected is not None:
+        collected.append(_supports_of(densities))
+    return densities
+
+
+@wrapt.when_imported("seaborn")
+def _patch_density_supports(_seaborn: Any) -> None:
+    """Wrap the density computation; see :func:`sns_distribution_supports`."""
+    wrapt.wrap_function_wrapper(
+        "seaborn.distributions",
+        "_DistributionPlotter._compute_univariate_density",
+        sns_distribution_supports,
+    )
+
+
+def _lies_on_a_support(line: Line2D, supports: list, horizontal: bool) -> bool:
+    """
+    Whether a line's positions along the data axis are one of the supports.
+
+    Compared exactly: seaborn passes the support itself to ``Axes.plot``, so
+    a density line carries the same floats.
+
+    Parameters
+    ----------
+    line : Line2D
+        A line the call added.
+    supports : list
+        The float arrays seaborn evaluated its densities at.
+    horizontal : bool
+        Whether the distribution runs up the y axis, where the support is
+        the line's y data.
+
+    Returns
+    -------
+    bool
+        True when the positions equal a support, element for element.
+    """
+    data = line.get_ydata(orig=False) if horizontal else line.get_xdata(orig=False)
+    try:
+        positions = np.asarray(data, dtype=float)
+    except (TypeError, ValueError):
+        return False
+    return any(np.array_equal(positions, support) for support in supports)
+
+
+def _densities_by_support(
+    panels: list, before: dict, collected: list, horizontal: bool
+) -> dict | None:
+    """
+    The density curves one histogram call drew, panel by panel, if certain.
+
+    Needed where the outline is a ``Line2D`` too: ``fill=False`` with
+    ``element="step"`` or ``"poly"``. Nothing on the drawn lines separates
+    the two for certain. Measured on seaborn 0.13.2::
+
+        element="poly", fill=False, kde=True
+          outline   drawstyle default,    8 vertices, the group's color
+          density   drawstyle default,  200 vertices, the group's color
+        ... kde_kws={"gridsize": 8}
+          density   drawstyle default,    8 vertices
+        element="step", fill=False, kde=True, line_kws={"drawstyle": "steps-post"}
+          outline   drawstyle steps-post
+          density   drawstyle steps-post
+
+    So the vertex count and the drawstyle are both the caller's to move, and
+    a density passes :func:`~maidr.core.plot.outlined_histogram.reads` as an
+    evenly spaced outline does. The draw order (outline, then its density)
+    would separate them only if every group had a density, and a group of
+    one observation has none.
+
+    What is certain is where seaborn evaluated each density. It computes
+    them once per call, and the positions it evaluated at are the positions
+    it plots. So a line the call added is a density when its positions along
+    the data axis equal one of those supports.
+
+    Declined, by returning ``None``, unless the whole call is accounted for:
+
+    - the computation was seen exactly once and its supports were readable;
+    - the lines found number exactly the densities computed. seaborn draws
+      one line per density, so fewer means a curve was redrawn on another
+      grid (``multiple="stack"`` with ``common_bins=False``), and more means
+      an outline lies exactly on a support.
+
+    Parameters
+    ----------
+    panels : list
+        Every axes the call drew on.
+    before : dict
+        The lines each axes held before the call, keyed by ``id(ax)``.
+    collected : list
+        What :func:`_collecting_supports` gathered during the call.
+    horizontal : bool
+        Whether the distribution runs up the y axis.
+
+    Returns
+    -------
+    dict or None
+        The density lines of each panel in draw order, keyed by ``id(ax)``,
+        or ``None`` when they cannot be told apart for certain. A call with
+        ``kde=False`` computes nothing and is ``None`` too.
+    """
+    if len(collected) != 1 or collected[0] is None:
+        return None
+    supports = collected[0]
+    found = {
+        id(ax): [
+            line
+            for line in _drew_density_lines(ax, before.get(id(ax), []))
+            if _lies_on_a_support(line, supports, horizontal)
+        ]
+        for ax in panels
+    }
+    if sum(len(lines) for lines in found.values()) != len(supports):
+        return None
+    return found
+
+
+def _register_outlined_panel(
+    ax: Axes | None,
+    outlines: list,
+    lines: list,
+    kde: bool,
+    horizontal: bool,
+    faceted: bool = False,
+    densities: dict | None = None,
+) -> bool:
+    """
+    Register an outlined panel's distribution and the densities over it.
+
+    :func:`_register_outlines`, then one SMOOTH layer per ``kde=True`` curve,
+    after the panel's HIST layers, as the bars path registers them. Before,
+    both spellings registered the histogram and no curve -- measured::
+
+        histplot(element="step", kde=True)               hist
+        histplot(element="poly", kde=True)               hist
+        histplot(element="step", fill=False, kde=True)   hist
+        histplot(element="poly", fill=False, kde=True)   nothing
+
+    and ``displot`` the same. Which lines are the densities:
+
+    - **Filled.** The outline is a ``PolyCollection``, and seaborn reaches
+      ``Axes.plot`` only for the density, so every ``Line2D`` the call added
+      is one.
+    - **Unfilled.** The outline is a ``Line2D`` too, so the densities are
+      the ones :func:`_densities_by_support` found. The outlines are then
+      looked for among the remaining lines with no density left to confuse
+      them with, which is what lets ``element="poly"`` be read beside a
+      density, and keeps a density drawn ``steps-post`` from being read as a
+      second histogram.
+
+    Where the densities are not certain, the unfilled panel is registered as
+    it was: ``step`` outlines by drawstyle, ``poly`` not at all, no curve.
+
+    A curve is registered only beside a histogram that was. A panel whose
+    outline cannot be read (a ``poly`` over uneven bins) registers nothing.
+
+    Parameters
+    ----------
+    ax : Axes or None
+        One panel.
+    outlines : list
+        The filled outlines the panel held beforehand.
+    lines : list
+        The lines the panel held beforehand.
+    kde : bool
+        Whether the caller asked for a density overlay.
+    horizontal : bool
+        Whether the distribution runs up the y axis.
+    faceted : bool
+        Whether this panel is one of several.
+    densities : dict or None
+        What :func:`_densities_by_support` returned for this call.
+
+    Returns
+    -------
+    bool
+        Whether a histogram was registered, as :func:`_register_outlines`
+        returns it.
+    """
+    if ax is None or not kde:
+        return _register_outlines(ax, outlines, lines, kde, horizontal, faceted)
+
+    if _drew_outlines(ax, outlines):
+        curves = _drew_density_lines(ax, lines)
+        registered = _register_outlines(ax, outlines, lines, kde, horizontal, faceted)
+    elif densities is None:
+        return _register_outlines(ax, outlines, lines, kde, horizontal, faceted)
+    else:
+        # The densities are handed over as lines already accounted for, so
+        # the outline search skips them and need not allow for a density.
+        curves = densities.get(id(ax), [])
+        registered = _register_outlines(
+            ax, outlines, lines + curves, False, horizontal, faceted
+        )
+
+    if registered:
+        _register_density_curves(ax, curves, faceted)
+    return registered
 
 
 def sns_distribution_hist(wrapped, instance, args, kwargs) -> Any:
@@ -1084,7 +1380,7 @@ def sns_distribution_hist(wrapped, instance, args, kwargs) -> Any:
     outlines = {id(ax): _outlines_of(ax) for ax in panels}
     lines = {id(ax): _lines_of(ax) for ax in panels}
 
-    with ContextManager.set_internal_context():
+    with _collecting_supports() as supports, ContextManager.set_internal_context():
         drawn = _draw_quietly(wrapped, args, kwargs)
 
     # Which axis the distribution runs along, off the plotter rather than off
@@ -1093,17 +1389,24 @@ def sns_distribution_hist(wrapped, instance, args, kwargs) -> Any:
     # Only the unfilled outline needs it; see `OUTLINE_HORIZONTAL`.
     horizontal = getattr(instance, "data_variable", "x") == "y"
     kde = bool(kwargs.get("kde", False))
+    # Which lines are densities, asked once for the whole grid because the
+    # check that makes the answer certain counts every panel's lines against
+    # every support seaborn computed. Used by the outline panels only.
+    densities = _densities_by_support(
+        plotter_axes(instance), lines, supports, horizontal
+    )
 
     for ax in plotter_axes(instance):
         seen = before.get(id(ax), [])
         if not _drew_bars(ax, seen):
-            _register_outlines(
+            _register_outlined_panel(
                 ax,
                 outlines.get(id(ax), []),
                 lines.get(id(ax), []),
                 kde,
                 horizontal,
                 faceted,
+                densities,
             )
             continue
         # One layer per group here too; `displot(hue=...)` reaches only this
@@ -1134,9 +1437,8 @@ def sns_distribution_hist(wrapped, instance, args, kwargs) -> Any:
                 ax, PlotType.HIST, **{DRAWN_BARS: container, GROUP_NAME: name}
             )
         # The density overlay, after the bars it is drawn over, as
-        # `sns_hist` registers it. Only on this branch: over an outline
-        # `histplot` registers no curve either, and the two spellings are
-        # kept in step.
+        # `sns_hist` registers it. A panel drawn as an outline registers its
+        # curves in `_register_outlined_panel` above.
         if kde:
             _register_density_overlay(ax, lines.get(id(ax), []), faceted)
 

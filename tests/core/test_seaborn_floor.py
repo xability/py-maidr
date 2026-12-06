@@ -95,6 +95,14 @@ PATCHED_INTERNALS = [
         "plot_univariate_histogram",
         Version("0.11"),
     ),
+    # `histplot`/`displot` with `kde=True` over an unfilled outline: where
+    # seaborn evaluated each density is what tells it from the outline.
+    (
+        "seaborn.distributions",
+        "_DistributionPlotter",
+        "_compute_univariate_density",
+        Version("0.11"),
+    ),
     # `sns.displot(x=, y=)`: one heat layer per mesh, named per `hue` level.
     (
         "seaborn.distributions",
