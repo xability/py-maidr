@@ -533,6 +533,12 @@ class PlotlyMaidr:
         # every barmode plotly accepts is a non-empty string, so nothing valid
         # is falsy here.
         barmode = layout.get("barmode") or _PLOTLY_DEFAULT_BARMODE
+        # Which histograms plotly bins on one grid. Built from every trace,
+        # not only the drawn ones: a `"legendonly"` histogram's samples are
+        # in its group's pool though its bars are not on the chart.
+        from maidr.plotly.bin_groups import BinGroups
+
+        bin_groups = BinGroups(fig_dict.get("data", []), layout, barmode)
 
         # Group traces by their subplot axis pair
         axis_groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -801,7 +807,11 @@ class PlotlyMaidr:
                 )
 
                 plot = PlotlyGroupedHistogramPlot(
-                    histogram_traces, layout, _combined_type(), **axis_kwargs
+                    histogram_traces,
+                    layout,
+                    _combined_type(),
+                    bin_groups=bin_groups,
+                    **axis_kwargs,
                 )
                 # A categorical group declines rather than half-describing
                 # itself, and is left to the factory one trace at a time.
@@ -1463,6 +1473,11 @@ class PlotlyMaidr:
                         contour_trace,
                         layout,
                         layer_position=layer_position(group_traces, contour_trace),
+                        **(
+                            {"bin_groups": bin_groups}
+                            if build is PlotlyHistogram2dContourPlot
+                            else {}
+                        ),
                         **axis_kwargs,
                     )
                     plot.row_index = row
@@ -1506,7 +1521,23 @@ class PlotlyMaidr:
                         trace,
                         layout,
                         layer_position=layer_position(group_traces, trace),
+                        **(
+                            {"bin_groups": bin_groups}
+                            if build is PlotlyHistogram2dPlot
+                            else {}
+                        ),
                         **axis_kwargs,
+                    )
+                elif is_histogram_trace(trace):
+                    # Built here rather than by the factory, which sees one
+                    # trace: a histogram that shares a bin group with others
+                    # -- a facet of `px.histogram`, a colour under
+                    # `barmode="overlay"` -- is binned on the grid plotly
+                    # works out from all of them.
+                    from maidr.plotly.histogram import PlotlyHistogramPlot
+
+                    plot = PlotlyHistogramPlot(
+                        trace, layout, bin_groups=bin_groups, **axis_kwargs
                     )
                 else:
                     plot = PlotlyPlotFactory.create(trace, layout, **axis_kwargs)

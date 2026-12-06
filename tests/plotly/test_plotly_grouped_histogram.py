@@ -176,6 +176,14 @@ class TestTheGroupCountsTheWayASingleTraceDoes:
         The six samples run 1 .. 6 and the window closes at 6, so the sample
         *at* 6 is outside every bin plotly made -- the same reading a single
         trace has had since #650.
+
+        The second trace names no window of its own, and plotly closes its
+        bins at its own largest value, 2, as it does for every member of a
+        bin group whose ``end`` another member named
+        (``maidr/plotly/bin_groups.py``). So its 2 sits on its own end and is
+        dropped too. Measured in Chromium (``gd.calcdata``): one bar at 1
+        holding one. This test pinned ``[1, 1]`` before the bin groups were
+        read; that was the reading of a grid shared whole, not plotly's.
         """
         figure = go.Figure(
             [
@@ -187,7 +195,7 @@ class TestTheGroupCountsTheWayASingleTraceDoes:
         first, second = only_layer(figure)["data"]
 
         assert [point["y"] for point in first] == [1, 2, 2]
-        assert [point["y"] for point in second] == [1, 1]
+        assert [point["y"] for point in second] == [1]
 
     def test_an_aggregating_histfunc_agrees_with_the_count(self):
         """The path that was already right, asserted beside the one that was not.

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.plotly.contour import PlotlyContourPlot
-from maidr.plotly.histogram2d import binned_cells, cell_name
+from maidr.plotly.histogram2d import binned_cells, cell_name, shared_grid
 from maidr.plotly.plotly_plot import colorbar_title
+
+if TYPE_CHECKING:
+    from maidr.plotly.bin_groups import BinGroups
 
 
 class PlotlyHistogram2dContourPlot(PlotlyContourPlot):
@@ -38,6 +41,30 @@ class PlotlyHistogram2dContourPlot(PlotlyContourPlot):
     (measured, and the same nine plotly draws).
     """
 
+    def __init__(
+        self,
+        trace: dict,
+        layout: dict,
+        *,
+        bin_groups: BinGroups | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Parameters
+        ----------
+        trace : dict
+            A plotly ``histogram2dcontour`` trace dictionary.
+        layout : dict
+            The figure's layout dictionary.
+        bin_groups : BinGroups, optional
+            The figure's bin groups; see :mod:`maidr.plotly.bin_groups`.
+        **kwargs : Any
+            ``layer_position`` and the subplot's axis names, as
+            :class:`~maidr.plotly.contour.PlotlyContourPlot` takes them.
+        """
+        self._bin_groups = bin_groups
+        super().__init__(trace, layout, **kwargs)
+
     def _binned(self) -> tuple[list[list], Any, Any] | None:
         """The binning, worked out once.
 
@@ -47,7 +74,13 @@ class PlotlyHistogram2dContourPlot(PlotlyContourPlot):
         a large sample twice is real work for no answer that differs.
         """
         if getattr(self, "_binned_grid", None) is None:
-            self._binned_grid = (binned_cells(self._trace, extended=True),)
+            self._binned_grid = (
+                binned_cells(
+                    self._trace,
+                    extended=True,
+                    shared=shared_grid(self._bin_groups, self._trace),
+                ),
+            )
         return self._binned_grid[0]
 
     def _field(self) -> tuple[list[float], list[float], Any] | None:

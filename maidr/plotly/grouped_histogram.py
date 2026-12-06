@@ -9,6 +9,7 @@ trace on a grid of its own announced bins the chart never draws (#394).
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -34,6 +35,9 @@ from maidr.plotly.histogram import (
     paired_arrays,
 )
 from maidr.plotly.plotly_plot import PlotlyPlot
+
+if TYPE_CHECKING:
+    from maidr.plotly.bin_groups import BinGroups
 
 _logger = logging.getLogger(__name__)
 
@@ -98,8 +102,15 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         traces: list[dict],
         layout: dict,
         plot_type: PlotType,
+        *,
+        bin_groups: BinGroups | None = None,
         **kwargs: str,
     ) -> None:
+        # The figure's bin groups. Plotly's group for a stack can be wider
+        # than the stack -- the stacks of every facet of a faceted
+        # `px.histogram`, and a `"legendonly"` trace -- and then the grid
+        # comes from all of it; see `maidr.plotly.bin_groups`.
+        self._bin_groups = bin_groups
         # The first trace stands for the group when the base class needs a
         # title or an axis pair, as the grouped bar and multi-box layers do.
         super().__init__(traces[0], layout, plot_type, **kwargs)
@@ -225,6 +236,23 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         edges = date_bin_edges(pooled, bins, nbins)
         return edges if edges.size >= 2 else None
 
+    def _group_edges(self) -> list[np.ndarray] | None:
+        """Each trace's edges from the figure's bin groups, or None.
+
+        None when the reader was handed no bin groups, or when any trace
+        bins alone; the stack is then binned on its own traces' samples.
+        Each trace has its own window on the one grid, so the edges can
+        differ in where they start and stop but not in where they fall.
+        """
+        if self._bin_groups is None:
+            return None
+        found = [
+            self._bin_groups.shared_edges(trace, self._binned) for trace in self._traces
+        ]
+        if any(edges is None for edges in found):
+            return None
+        return [edges for edges in found if edges is not None]
+
     def over_dates(self) -> bool:
         """
         Whether plotly bins this group along a date axis.
@@ -281,20 +309,29 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 return []
             values.append(other)
 
-        edges = (
-            self._shared_date_edges(samples) if dates else self._shared_edges(samples)
-        )
-        if edges is None:
-            return []
+        grouped = self._group_edges()
+        if grouped is not None:
+            if any(edges.size < 2 for edges in grouped):
+                return []
+            edges_of = grouped
+        else:
+            edges = (
+                self._shared_date_edges(samples)
+                if dates
+                else self._shared_edges(samples)
+            )
+            if edges is None:
+                return []
+            edges_of = [edges] * len(self._traces)
         assign = date_bin_assignment if dates else _bin_assignment
 
         histfunc = self._traces[0].get("histfunc") or "count"
         histnorm = self._traces[0].get("histnorm")
         drop_empty = histfunc in _UNDEFINED_WHEN_EMPTY and not histnorm
-        widths = np.diff(edges)
 
         data: list[list[dict]] = []
-        for trace, sample, other in zip(self._traces, samples, values):
+        for trace, sample, other, edges in zip(self._traces, samples, values, edges_of):
+            widths = np.diff(edges)
             # Counted off the assignment rather than `np.histogram`, which
             # closes its final bin where the assignment does not: a value on
             # a shared window's `end` was dropped by one path and folded into
