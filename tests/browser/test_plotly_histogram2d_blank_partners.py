@@ -130,8 +130,8 @@ def test_the_grid_is_plotly_s(browser, tmp_path):
                     (found["xNames"], found["xBins"]),
                     (found["yNames"], found["yBins"]),
                 ):
-                    low = float(names[0].split(" – ")[0])
-                    high = float(names[-1].split(" – ")[1])
+                    low = float(names[0].split(" through ")[0])
+                    high = float(names[-1].split(" through ")[1])
                     assert low == pytest.approx(first, abs=1e-6), (name, names[0])
                     assert high == pytest.approx(last, abs=1e-6), (name, names[-1])
             assert not errors, (name, errors)
