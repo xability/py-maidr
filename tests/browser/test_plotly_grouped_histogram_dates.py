@@ -241,8 +241,8 @@ def test_a_histogram2d_over_dates_has_plotly_s_grid(browser, tmp_path, zone):
                 if isinstance(edges["first"], str):
                     first = edges["first"].removesuffix(" 00:00")
                     last = edges["last"].removesuffix(" 00:00")
-                    assert names[0].startswith(first + " – "), (name, names[0])
-                    assert names[-1].endswith(" – " + last), (name, names[-1])
+                    assert names[0].startswith(first + " through "), (name, names[0])
+                    assert names[-1].endswith(" through " + last), (name, names[-1])
             assert not errors, (name, errors)
         finally:
             page.close()
@@ -283,8 +283,8 @@ def test_a_histogram2d_over_dates_is_announced(browser, tmp_path, zone):
     page, errors = _open(browser, fig, tmp_path, zone)
     try:
         assert _walk(page, ["ArrowRight", "ArrowRight"]) == [
-            "X is 2023-12-31 – 2024-01-07, Y is 0.5 – 1.5, Count is 2",
-            "X is 2024-01-07 – 2024-01-14, Y is 0.5 – 1.5, Count is 0",
+            "X is 2023-12-31 through 2024-01-07, Y is 0.5 through 1.5, Count is 2",
+            "X is 2024-01-07 through 2024-01-14, Y is 0.5 through 1.5, Count is 0",
         ]
         assert not errors, errors
     finally:

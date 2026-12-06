@@ -98,8 +98,8 @@ def _edge(text: str) -> float:
 
 
 def _edges(labels: list[str]) -> list[float]:
-    """The edges a 2-D histogram's bin labels name, ``"0 – 5"`` and on."""
-    pairs = [[_edge(part) for part in label.split(" – ")] for label in labels]
+    """The edges a 2-D histogram's bin labels name, ``"0 through 5"`` and on."""
+    pairs = [[_edge(part) for part in label.split(" through ")] for label in labels]
     return [pairs[0][0]] + [high for _, high in pairs]
 
 

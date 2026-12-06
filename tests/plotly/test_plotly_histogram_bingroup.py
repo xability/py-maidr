@@ -64,10 +64,10 @@ class TestFacets:
         # facet "a" was three columns 2 wide, [[1, 0, 1], [1, 2, 0], ...].
         first, second = _layers(px.density_heatmap(FRAME, x="x", y="y", facet_col="f"))
 
-        assert first["data"]["x"] == ["0 – 5", "5 – 10"]
-        assert first["data"]["y"] == ["4 – 6", "2 – 4", "0 – 2"]
+        assert first["data"]["x"] == ["0 through 5", "5 through 10"]
+        assert first["data"]["y"] == ["4 through 6", "2 through 4", "0 through 2"]
         assert first["data"]["points"] == [[0, 0], [1, 1], [3, 0]]
-        assert second["data"]["x"] == ["0 – 5", "5 – 10"]
+        assert second["data"]["x"] == ["0 through 5", "5 through 10"]
         assert second["data"]["points"] == [[0, 2], [0, 1], [2, 0]]
 
     def test_histogram_facets_share_one_grid(self):

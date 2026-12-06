@@ -177,19 +177,27 @@ class TestHistogram2dOverDates:
 
         assert layer["type"] is PlotType.HEAT
         assert layer["data"][MaidrKey.X] == [
-            "2023-12-31 – 2024-01-07",
-            "2024-01-07 – 2024-01-14",
+            "2023-12-31 through 2024-01-07",
+            "2024-01-07 through 2024-01-14",
         ]
-        assert layer["data"][MaidrKey.Y] == ["2.5 – 3.5", "1.5 – 2.5", "0.5 – 1.5"]
+        assert layer["data"][MaidrKey.Y] == [
+            "2.5 through 3.5",
+            "1.5 through 2.5",
+            "0.5 through 1.5",
+        ]
         assert layer["data"][MaidrKey.POINTS] == [[1, 0], [2, 1], [2, 0]]
 
     def test_the_y_axis_too(self):
         (layer,) = _layers(go.Figure(go.Histogram2d(x=self.Y, y=self.X)))
 
-        assert layer["data"][MaidrKey.X] == ["0.5 – 1.5", "1.5 – 2.5", "2.5 – 3.5"]
+        assert layer["data"][MaidrKey.X] == [
+            "0.5 through 1.5",
+            "1.5 through 2.5",
+            "2.5 through 3.5",
+        ]
         assert layer["data"][MaidrKey.Y] == [
-            "2024-01-07 – 2024-01-14",
-            "2023-12-31 – 2024-01-07",
+            "2024-01-07 through 2024-01-14",
+            "2023-12-31 through 2024-01-07",
         ]
 
     def test_a_time_of_day_is_written(self):
@@ -202,7 +210,7 @@ class TestHistogram2dOverDates:
 
         assert layer["data"][MaidrKey.X][0].startswith("2024-01-01 ")
         assert all(
-            len(label) == len("2024-01-01 08:00 – 2024-01-01 10:00")
+            len(label) == len("2024-01-01 08:00 through 2024-01-01 10:00")
             for label in layer["data"][MaidrKey.X]
         )
 
