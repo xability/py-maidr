@@ -161,6 +161,27 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         # empty array to `_bin_counts` and raising out of it (#699).
         return edges if edges.size >= 2 else None
 
+    def over_dates(self) -> bool:
+        """
+        Whether plotly bins this group along a date axis.
+
+        Such a group forms no layer yet, and is not read one trace at a time
+        either: each trace would be binned on a grid of its own, where plotly
+        bins them on one.
+
+        Returns
+        -------
+        bool
+            True when any trace's sample is one plotly puts on a date axis.
+        """
+        axis_name = self._yaxis_name if self._binned == "y" else self._xaxis_name
+        axis = self._layout.get(axis_name)
+        axis_type = axis.get("type") if isinstance(axis, dict) else None
+        return any(
+            is_temporal_sample(trace.get(self._binned), axis_type)
+            for trace in self._traces
+        )
+
     def _extract_plot_data(self) -> list[list[dict]]:
         samples: list[np.ndarray] = []
         values: list[list | None] = []
@@ -170,10 +191,10 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
                 samples.append(np.empty(0))
                 values.append(None)
                 continue
-            # A date axis is binned by rules this does not port yet -- see
-            # `is_temporal_sample`. Declining the group as a whole, since
-            # every trace of it shares the one axis.
-            if is_temporal_sample(trace.get(self._binned)):
+            # A group over dates is not read yet -- see `over_dates`.
+            # Declining the group as a whole, since every trace of it shares
+            # the one axis.
+            if self.over_dates():
                 return []
             try:
                 samples.append(np.array(sample, dtype=float))
