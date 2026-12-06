@@ -32,6 +32,7 @@ from maidr.plotly.plotly_plot import (
     subplot_css_prefix,
 )
 from maidr.plotly.violin import (
+    PLACE_VIOLINS_JS,
     PlotlyViolinBoxPlot,
     PlotlyViolinKdePlot,
     collect_violins,
@@ -1927,10 +1928,17 @@ class PlotlyMaidr:
         draws_boxes = "box" in schema_trace_types(schema)
         split_boxes = SPLIT_BOXES_JS if draws_boxes else ""
         split_call = "maidrSplitBoxes(svg);" if draws_boxes else ""
+        # A violin's density curve is marked at each point's place on the
+        # outline plotly drew, which only the drawn chart knows: the places
+        # are written onto the payload here. See `PLACE_VIOLINS_JS`.
+        draws_violins = "violin_kde" in schema_trace_types(schema)
+        place_violins = PLACE_VIOLINS_JS if draws_violins else ""
+        place_call = "maidrPlaceViolins(svg, maidrSchema, gd);" if draws_violins else ""
         body = f"""
             var maidrSchema = {script_json(schema)};
             var gd = document.getElementById({script_json(plot_div_id or "")});
             {split_boxes}
+            {place_violins}
             var _maidrDone = false;
             function initMaidr() {{
                 if (_maidrDone) return;
@@ -1942,6 +1950,7 @@ class PlotlyMaidr:
                 _maidrDone = true;
 
                 {split_call}
+                {place_call}
                 svg.setAttribute('id', maidrSchema.id);
                 svg.setAttribute('maidr', JSON.stringify(maidrSchema));
             {loader}

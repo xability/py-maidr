@@ -34,6 +34,100 @@ _HORIZONTAL = "h"
 
 _logger = logging.getLogger(__name__)
 
+#: Places each point of a violin's density curve on the outline plotly drew,
+#: for maidr.js to mark it there. Run in the page by the init script, after
+#: plotly has drawn and before the payload is attached.
+#:
+#: maidr.js marks the point being read on a ``violin_kde`` layer with a
+#: circle at the point's ``svg_x``/``svg_y``, beside the element its selector
+#: names. A point without them is read and not marked, and a layer none of
+#: whose points has them is not outlined at all. Plotly lays the chart out in
+#: the browser, so the payload Python writes cannot carry them; they are
+#: written here, onto the payload, from the drawn chart.
+#:
+#: Each point goes where plotly puts the vertex of the outline it drew for
+#: that point (``traces/violin/plot.js``, read and measured against
+#: plotly.js 3.5.0, the copy plotly 6.7.0 ships): the value mapped onto the
+#: value axis, and the violin's centre moved by the density over the
+#: violin's scale along the other. The side is the one plotly draws first:
+#: the right of an upright violin, the top of one on its side, or the one
+#: side a half violin has.
+#:
+#: A curve is placed only where it is the one plotly drew for that path: the
+#: same number of points as the density plotly bound to the path, at the
+#: same values. Otherwise -- a ``bandwidth`` or ``span`` this reader does not
+#: follow, or a selector naming another violin -- the curve is left without
+#: places, so it is read and not outlined, and the page warns once. So is a
+#: curve one of whose points the axes place at no finite pixel: a curve
+#: marked at some of its points and not at others is not marked at all.
+PLACE_VIOLINS_JS = r"""
+    function maidrPlaceViolins(svg, schema, gd) {
+        var plots = gd && gd._fullLayout && gd._fullLayout._plots;
+        if (!plots) return;
+        var doubtful = false;
+        var rows = schema.subplots || [];
+        for (var r = 0; r < rows.length; r++) {
+            for (var c = 0; c < rows[r].length; c++) {
+                var layers = rows[r][c].layers || [];
+                for (var l = 0; l < layers.length; l++) {
+                    var layer = layers[l];
+                    if (layer.type !== 'violin_kde') continue;
+                    if (!Array.isArray(layer.selectors)) continue;
+                    for (var v = 0; v < layer.selectors.length; v++) {
+                        var curve = layer.data[v];
+                        var path = svg.querySelector(layer.selectors[v]);
+                        if (!curve || !path) continue;
+                        if (!maidrPlaceViolin(path, curve, plots)) doubtful = true;
+                    }
+                }
+            }
+        }
+        if (doubtful) {
+            console.warn('maidr: a violin\'s density curve does not match the '
+                + 'one plotly drew; it is read but not outlined.');
+        }
+    }
+
+    // Writes svg_x and svg_y on the points of one curve, or on none, and
+    // says whether the curve is the one plotly drew for the path.
+    function maidrPlaceViolin(path, curve, plots) {
+        var drawn = path.__data__;
+        var traces = path.parentNode && path.parentNode.__data__;
+        var first = traces && traces[0];
+        var trace = first && first.trace;
+        var t = first && first.t;
+        if (!drawn || !drawn.density || !trace || !t) return false;
+        var density = drawn.density;
+        if (density.length !== curve.length || !curve.length) return false;
+        var span = Math.abs(density[density.length - 1].t - density[0].t);
+        for (var i = 0; i < curve.length; i++) {
+            if (!(Math.abs(Number(curve[i].y) - density[i].t) <= 1e-6 * span)) {
+                return false;
+            }
+        }
+        var axes = plots[trace.xaxis + trace.yaxis];
+        var along = axes && axes[t.posLetter + 'axis'];
+        var across = axes && axes[t.valLetter + 'axis'];
+        var scale = drawn.posDensityScale / t.bdPos;
+        if (!along || !across || !(scale > 0)) return false;
+        var centre = along.c2l(drawn.pos + t.bPos, true);
+        var sign = trace.side === 'negative' ? -1 : 1;
+        var upright = t.posLetter === 'x';
+        var places = [];
+        for (var k = 0; k < curve.length; k++) {
+            var position = along.l2p(centre + sign * density[k].v / scale);
+            var value = across.l2p(across.c2l(density[k].t, true));
+            if (!isFinite(position) || !isFinite(value)) return false;
+            places.push(upright ? [position, value] : [value, position]);
+        }
+        for (var p = 0; p < curve.length; p++) {
+            curve[p].svg_x = places[p][0];
+            curve[p].svg_y = places[p][1];
+        }
+        return true;
+    }
+"""
+
 
 def is_violin_trace(trace: dict) -> bool:
     """
@@ -449,10 +543,11 @@ class PlotlyViolinKdePlot(_PlotlyViolinLayer):
         image would announce every value twice. This is the shape the
         browser-side plotly adapter emits.
 
-        ``svg_x`` / ``svg_y`` are omitted. They are optional on the point, and
-        they are pixel coordinates -- plotly lays the chart out in the browser,
-        so Python has no honest value for them. Their absence costs the
-        highlight's positioning, not the reading.
+        ``svg_x`` / ``svg_y`` are omitted. They are pixel coordinates, and
+        plotly lays the chart out in the browser, so Python has no honest
+        value for them. maidr.js marks a point only where it has them, so the
+        init script writes them onto the payload from the drawn chart before
+        attaching it (see :data:`PLACE_VIOLINS_JS`).
         """
         curves = []
         for violin in self._ordered():

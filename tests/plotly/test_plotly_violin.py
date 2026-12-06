@@ -121,9 +121,10 @@ def test_the_curve_carries_no_pixel_coordinates() -> None:
     """`svg_x`/`svg_y` are optional, and Python has no honest value for them.
 
     Plotly lays the chart out in the browser, so a coordinate emitted here
-    would be a guess at where the point ended up. Their absence costs the
-    highlight's positioning, not the reading -- and a wrong one would move the
-    highlight somewhere the value is not.
+    would be a guess at where the point ended up, and a wrong one would move
+    the highlight somewhere the value is not. The init script writes them in
+    the page, from the drawn chart; see
+    ``test_the_page_places_the_curve_before_attaching_it``.
     """
     layer = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_KDE)
 
@@ -654,3 +655,39 @@ def test_a_violin_beside_other_traces_is_unaffected() -> None:
         PlotType.BAR,
         PlotType.SCATTER,
     ]
+
+
+def _init_script(figure: go.Figure) -> str:
+    """The init script of a figure's page, from the payload to its end."""
+    html = str(
+        PlotlyMaidr(figure)
+        ._create_html_tag(use_iframe=False, use_cdn=False)
+        .get_html_string()
+    )
+    start = html.index("var maidrSchema = ")
+    return html[start : html.index("})();", start)]
+
+
+def test_the_page_places_the_curve_before_attaching_it(monkeypatch) -> None:
+    """maidr.js marks a curve's point only at its `svg_x`/`svg_y`.
+
+    Without them every point was read and none outlined, and maidr.js warned
+    that the layer's selectors resolved to nothing it could highlight. The
+    init script writes them from the drawn chart, so it has to do so before
+    the payload is attached. Where each point lands is measured in
+    ``tests/browser/test_plotly_violin_outline.py``.
+    """
+    monkeypatch.setenv("MAIDR_CDN_VERSION", "latest")
+    script = _init_script(go.Figure(go.Violin(y=LOWER, name="A")))
+
+    assert "function maidrPlaceViolins(svg, schema, gd)" in script
+    assert script.index("maidrPlaceViolins(svg, maidrSchema, gd);") < script.index(
+        "svg.setAttribute('maidr'"
+    )
+
+
+def test_a_page_without_violins_places_none(monkeypatch) -> None:
+    monkeypatch.setenv("MAIDR_CDN_VERSION", "latest")
+    script = _init_script(go.Figure(go.Box(y=LOWER, name="A")))
+
+    assert "maidrPlaceViolins" not in script
