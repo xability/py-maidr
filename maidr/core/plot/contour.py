@@ -42,7 +42,9 @@ class ContourPlot(MaidrPlot):
     stitched together and there is one fewer of them than there are levels --
     measured, three levels give two paths. Announcing such an outline as "the
     0.2 contour" would be right for half of its points. The patch declines it;
-    see ``maidr/patch/contour.py``.
+    see ``maidr/patch/contour.py``. seaborn's filled bivariate density is read
+    from the grid it was drawn from, not from its bands; see
+    :class:`~maidr.core.plot.filled_density.FilledDensityPlot`.
 
     Parameters
     ----------
@@ -83,20 +85,7 @@ class ContourPlot(MaidrPlot):
             can land on and be told nothing about.
         """
         levels = np.asarray(self._contour_set.levels, dtype=float)
-        paths = self._contour_set.get_paths()
-
-        # Every point is a vertex of its level's path, and maidr.js puts the
-        # highlight of a series' i-th point on that path's i-th vertex. But
-        # matplotlib drops the vertices it can merge from an open path of 128
-        # or more as it draws it -- an inline `clabel` opens every ring it
-        # labels -- so the gallery's outer levels were written with 136 of
-        # 202, 114 of 153 and 98 of 132 vertices, and their highlight stuck
-        # on the first point or crossed the ring. Set here, at render, as
-        # `clabel` replaces the paths after the `contour` call. It changes the
-        # caller's own paths, deliberately: the flag only says how a path is
-        # drawn, and the drawing is what the highlight is read from.
-        for path in paths:
-            path.should_simplify = False
+        paths = self._level_paths()
 
         self._series_levels = []
         data: list[list[dict]] = []
@@ -125,6 +114,37 @@ class ContourPlot(MaidrPlot):
                 self._series_levels.append(index)
 
         return data
+
+    def _level_paths(self) -> list[Path]:
+        """
+        One path per level, in the order of ``ContourSet.levels``.
+
+        The drawn paths, for a set of curves. Split out of
+        :meth:`_extract_plot_data` so that a set whose drawn paths are not its
+        level curves can hand over the curves instead; see
+        :class:`~maidr.core.plot.filled_density.FilledDensityPlot`.
+
+        Returns
+        -------
+        list of Path
+            The path holding each level's curves.
+        """
+        paths = self._contour_set.get_paths()
+
+        # Every point is a vertex of its level's path, and maidr.js puts the
+        # highlight of a series' i-th point on that path's i-th vertex. But
+        # matplotlib drops the vertices it can merge from an open path of 128
+        # or more as it draws it -- an inline `clabel` opens every ring it
+        # labels -- so the gallery's outer levels were written with 136 of
+        # 202, 114 of 153 and 98 of 132 vertices, and their highlight stuck
+        # on the first point or crossed the ring. Set here, at render, as
+        # `clabel` replaces the paths after the `contour` call. It changes the
+        # caller's own paths, deliberately: the flag only says how a path is
+        # drawn, and the drawing is what the highlight is read from.
+        for path in paths:
+            path.should_simplify = False
+
+        return paths
 
     def _get_selector(self) -> list[str]:
         """

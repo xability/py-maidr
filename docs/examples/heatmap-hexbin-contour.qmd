@@ -191,4 +191,12 @@ place they do not, because each closed island is its own curve to walk:
 A level that nothing on the surface reaches contributes no curve at all.
 
 A bivariate `sns.kdeplot(x=..., y=...)` draws its density the same way and
-gets the same reading.
+gets the same reading. So does the filled one, `fill=True`, and its
+figure-level spellings (`sns.displot(kind="kde")`, `sns.jointplot(kind="kde")`,
+`sns.pairplot(kind="kde")`): seaborn draws the bands between the levels, and
+maidr reads the level curves of the same density, the ones the unfilled call
+draws. A curve is highlighted along the edge of the band that starts at its
+level. Some curves are read without a highlight: every curve on a log axis, and
+a curve that is not the whole outer edge of a filled region, such as one the
+edge of the grid cuts short (`cut=0`, `clip=`). matplotlib's own `ax.contourf`
+is not read; see [Plot type stability](../stability.qmd#drawn-but-not-read).

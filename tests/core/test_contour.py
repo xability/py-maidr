@@ -18,8 +18,12 @@ defect xability/maidr#1079 describes for a gappy line.
 **A filled contour is a different chart.** `contourf` draws the bands *between*
 levels: three levels give two paths, and each outline runs along two different
 level curves stitched together. Announcing one as "the 0.2 contour" would be
-right for half of its points, so it is declined -- and so is a filled bivariate
-`kdeplot`, for the same reason.
+right for half of its points, so it is declined.
+
+A filled bivariate `kdeplot` was declined with it, and is read now -- not from
+its bands, which are as unreadable as ever, but from the density grid seaborn
+drew them from, whose level curves are the ones the unfilled spelling draws.
+`tests/core/plot/test_filled_bivariate_kde.py` pins that reading.
 """
 
 from __future__ import annotations
@@ -241,12 +245,20 @@ def test_a_bivariate_kdeplot_is_read_as_the_field_it_draws():
     assert len({curve[0]["level"] for curve in _series(fig)}) > 1
 
 
-def test_a_filled_bivariate_kdeplot_is_declined():
+def test_a_filled_bivariate_kdeplot_reads_the_curves_of_the_unfilled_one():
+    # This pinned a decline: `fill=True` draws with `contourf`, whose bands
+    # are not level curves, so the chart registered nothing. The bands are
+    # still not read. seaborn hands `contourf` the density grid and the
+    # levels, and the level curves of that grid are what `fill=False` draws,
+    # so those are read instead (`maidr/patch/filled_density.py`).
     fig, ax = plt.subplots()
-
     sns.kdeplot(data=_joint(), x="a", y="b", fill=True, ax=ax)
 
-    assert _layers(fig) == []
+    lines, line_ax = plt.subplots()
+    sns.kdeplot(data=_joint(), x="a", y="b", ax=line_ax)
+
+    assert [layer.type for layer in _layers(fig)] == [PlotType.CONTOUR]
+    assert _series(fig) == _series(lines)
 
 
 @pytest.mark.parametrize("fill", [False, True])
