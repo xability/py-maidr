@@ -231,7 +231,7 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
     * Note: For box plots, the categorical variable can be either single-class or multi-class. We support both cases.
 
-* `sns.violinplot()`: Violin plot having one x (categorical) and one y (numerical) axis, combining a KDE density curve with embedded box plot statistics. Supports vertical and horizontal orientations.
+* `sns.violinplot()`: Violin plot having one x (categorical) and one y (numerical) axis, combining a KDE density curve with embedded box plot statistics. Supports vertical and horizontal orientations. With `inner="point"` or `inner="stick"`, the observations drawn inside each violin are read as a layer of points per violin.
 
 * `sns.heatmap()`: Heatmap having one x (categorical) and one y (categorical) and z (numerical) axis.
 
