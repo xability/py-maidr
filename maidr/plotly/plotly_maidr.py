@@ -781,7 +781,13 @@ class PlotlyMaidr:
                 from maidr.plotly.grouped_bar import PlotlyGroupedBarPlot
 
                 plot = PlotlyGroupedBarPlot(
-                    bar_traces, layout, _combined_type(), **axis_kwargs
+                    bar_traces,
+                    layout,
+                    _combined_type(),
+                    layer_positions=[
+                        layer_position(group_traces, t) for t in bar_traces
+                    ],
+                    **axis_kwargs,
                 )
                 plot.row_index = row
                 plot.col_index = col
@@ -1534,6 +1540,17 @@ class PlotlyMaidr:
                     )
                 else:
                     plot = PlotlyPlotFactory.create(trace, layout, **axis_kwargs)
+                    # A bar or histogram read on its own names its own
+                    # `.trace.bars` group where another trace draws into the
+                    # same `barlayer`; the factory cannot know that.
+                    if plot is not None and hasattr(plot, "trace_group"):
+                        mates = [
+                            t
+                            for t in group_traces
+                            if t.get("type") in ("bar", "histogram")
+                        ]
+                        if len(mates) > 1:
+                            plot.trace_group = layer_position(group_traces, trace) + 1
                 if plot is not None:
                     plot.row_index = row
                     plot.col_index = col
