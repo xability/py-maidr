@@ -149,8 +149,9 @@ def test_the_pins_are_the_shipped_manifest():
 
 
 def test_the_pinned_liblouis_tables_have_the_published_size():
-    # The wasm loader uses byte offsets into this file. Keep the size check
-    # for the repacked tables shipped with the current SDK, not liblouis.data.
+    # The wasm loader uses byte offsets into this file. Keep an independent
+    # check of the published size: reading it from the same manifest would
+    # also pass if the manifest had been regenerated from truncated tables.
     assert dotpad.DOTPAD_SDK_FILES["lib/liblouis-tables.data"].bytes == 9_503_140
 
 
