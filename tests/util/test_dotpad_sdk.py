@@ -63,8 +63,8 @@ def fake_sdk(monkeypatch):
     """A three-file stand-in for the real manifest, with its bytes."""
     contents = {
         MODULE: b"export class DotPadSDK {}\n",
-        "lib/liblouis.js": b"// liblouis\n",
-        "lib/liblouis.data": b"tables" * 100,
+        "lib/ttb-engine.mjs": b"// tactile braille engine\n",
+        "lib/liblouis-tables.data": b"tables" * 100,
     }
     files = {
         name: dotpad.DotPadSdkFile(len(data), hashlib.sha256(data).hexdigest())
@@ -114,8 +114,13 @@ def test_the_pins_describe_one_commit_of_the_pinned_repository():
     assert dotpad.DOTPAD_SDK_MODULE == f"DotPadSDK-{dotpad.DOTPAD_SDK_VERSION}.js"
     names = set(dotpad.DOTPAD_SDK_FILES)
     assert dotpad.DOTPAD_SDK_MODULE in names
-    for engine in ("liblouis.js", "liblouis.wasm", "liblouis.data"):
-        assert dotpad.DOTPAD_SDK_ASSET_DIR + engine in names
+    for asset in (
+        "ttb-engine.mjs",
+        "ttb-engine.wasm",
+        "liblouis.wasm",
+        "liblouis-tables.data",
+    ):
+        assert dotpad.DOTPAD_SDK_ASSET_DIR + asset in names
     for name, entry in dotpad.DOTPAD_SDK_FILES.items():
         assert not name.startswith("/")
         assert entry.bytes > 0
@@ -143,18 +148,19 @@ def test_the_pins_are_the_shipped_manifest():
     assert re.fullmatch(r"[0-9a-f]{64}", manifest["upstream"]["sha256"])
 
 
-def test_the_pinned_liblouis_data_is_the_intact_one():
-    # The corrupt copy was 7,685 bytes short; this size is the vendor's own
-    # release, restored at the pinned commit.
-    assert dotpad.DOTPAD_SDK_FILES["lib/liblouis.data"].bytes == 13_751_594
+def test_the_pinned_liblouis_tables_have_the_published_size():
+    # The wasm loader uses byte offsets into this file. Keep the size check
+    # for the repacked tables shipped with the current SDK, not liblouis.data.
+    assert dotpad.DOTPAD_SDK_FILES["lib/liblouis-tables.data"].bytes == 9_503_140
 
 
-def test_the_lgpl_notice_and_wrapper_sources_travel_with_the_engine():
-    # What the vendor asks of anyone who redistributes the SDK.
+def test_the_braille_engine_notices_and_build_manifest_travel_with_it():
     names = set(dotpad.DOTPAD_SDK_FILES)
-    assert "lib/LICENSES/liblouis-LGPL-2.1.txt" in names
-    assert "lib/liblouis-web/liblouis_web.c" in names
-    assert "lib/liblouis-web/build_liblouis_web.sh" in names
+    assert {
+        "lib/LIBLOUIS-COPYING.LESSER",
+        "lib/MORPHOBR-NOTICE.txt",
+        "lib/build-manifest.json",
+    } <= names
 
 
 # ---------------------------------------------------------------------------
@@ -220,8 +226,8 @@ def test_a_file_entry_of_the_wrong_type_is_named_as_such():
         "~/.bashrc",
         "C:/Windows/System32/drivers/etc/hosts",
         "lib\\..\\..\\outside.js",
-        "lib//liblouis.js",
-        "./liblouis.js",
+        "lib//ttb-engine.mjs",
+        "./ttb-engine.mjs",
     ],
 )
 def test_a_path_that_leaves_its_directory_is_refused(escape):
@@ -485,16 +491,16 @@ def test_a_corrupt_download_is_refused_and_nothing_is_written(
     def fetch(url, timeout):
         data = fake_sdk[url[len(dotpad.DOTPAD_SDK_BASE_URL) :]]
         # The failure that motivated the pin: a file that arrives short.
-        return data[:-1] if url.endswith("liblouis.data") else data
+        return data[:-1] if url.endswith("liblouis-tables.data") else data
 
     monkeypatch.setattr(dotpad, "_fetch", fetch)
     target = tmp_path / "sdk"
 
     with pytest.raises(
-        RuntimeError, match=r"liblouis\.data .* expected 600 bytes, got 599"
+        RuntimeError, match=r"liblouis-tables\.data .* expected 600 bytes, got 599"
     ):
         maidr.download_dotpad_sdk(target)
-    assert not (target / "lib" / "liblouis.data").exists()
+    assert not (target / "lib" / "liblouis-tables.data").exists()
     assert not (target / "manifest.json").exists()
     assert maidr.dotpad_sdk_path(target) is None
 
@@ -504,7 +510,7 @@ def test_a_same_size_corruption_is_caught_by_its_digest(
 ):
     def fetch(url, timeout):
         data = fake_sdk[url[len(dotpad.DOTPAD_SDK_BASE_URL) :]]
-        return data[:-1] + b"X" if url.endswith("liblouis.js") else data
+        return data[:-1] + b"X" if url.endswith("ttb-engine.mjs") else data
 
     monkeypatch.setattr(dotpad, "_fetch", fetch)
     with pytest.raises(RuntimeError, match="expected sha256"):
@@ -515,10 +521,10 @@ def test_a_copy_is_complete_only_when_every_file_is_at_its_size(fake_sdk, local_
     assert maidr.dotpad_sdk_path() == local_sdk
     assert maidr.dotpad_sdk_path(local_sdk) == local_sdk
 
-    (local_sdk / "lib" / "liblouis.data").write_bytes(b"short")
+    (local_sdk / "lib" / "liblouis-tables.data").write_bytes(b"short")
     assert maidr.dotpad_sdk_path() is None
 
-    (local_sdk / "lib" / "liblouis.data").unlink()
+    (local_sdk / "lib" / "liblouis-tables.data").unlink()
     assert maidr.dotpad_sdk_path() is None
 
 
@@ -541,7 +547,7 @@ def test_an_offline_document_carries_the_copy_and_points_at_it(
 
     copied = out.parent / "lib" / SDK_FOLDER
     assert (copied / MODULE).read_bytes() == (local_sdk / MODULE).read_bytes()
-    assert (copied / "lib" / "liblouis.data").is_file()
+    assert (copied / "lib" / "liblouis-tables.data").is_file()
 
     html = out.read_text(encoding="utf-8")
     assert f'window.MAIDR_DOTPAD_SDK_URL = "lib/{SDK_FOLDER}/{MODULE}";' in html

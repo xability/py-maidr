@@ -16,9 +16,8 @@ produces as the globals ``maidr.js`` reads::
     window.MAIDR_DOTPAD_ASSET_BASE_URL   the directory holding liblouis
 
 And :func:`download_dotpad_sdk` fetches the pinned copy -- the module, the
-liblouis build, and the LGPL license text and wrapper sources the vendor
-asks redistributors to keep beside it -- verified against the digests in
-:data:`DOTPAD_SDK_FILES`, into a directory :func:`save_html` then copies
+braille engine, and its license notices and build information -- verified
+against the digests in :data:`DOTPAD_SDK_FILES`, into a directory :func:`save_html` then copies
 into ``lib/`` next to a ``use_cdn=False`` document. Dot Inc. permit MAIDR
 to redistribute the SDK; the package stays small because nothing here runs
 until it is asked to.
@@ -304,10 +303,10 @@ def set_dotpad_sdk(
         empty string falls back to ``MAIDR_DOTPAD_SDK_URL``, and then to the
         vendor's copy on the CDN.
     asset_base_url : str, optional
-        URL of the directory holding the braille engine (``liblouis.js``,
-        ``.wasm`` and ``.data``). Needed only when it is not the ``lib/``
-        folder beside the module. Falls back to
-        ``MAIDR_DOTPAD_ASSET_BASE_URL``.
+        URL of the directory holding the braille engine and its tables
+        (``ttb-engine.mjs``, the WASM files and ``liblouis-tables.data``).
+        Needed only when it is not the ``lib/`` folder beside the module.
+        Falls back to ``MAIDR_DOTPAD_ASSET_BASE_URL``.
 
     Notes
     -----

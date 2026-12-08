@@ -428,8 +428,8 @@ WALKS: dict[str, list[tuple[str, str, list[str]]]] = {
             ["SEL HexTile c=5 q=-5 r=3"],
         ),
     ],
-    # Escape leaves a subplot and clears its highlight; the next subplot
-    # entered highlights in its own figure.
+    # Escape leaves a subplot and clears its highlight. The overview keeps
+    # that subplot selected, so the first arrow moves to the next one.
     "Multi-Panel Layout (gridplot)": [
         ("Enter", "Entered subplot 1 of 2, Penguins per Species, bar plot.", []),
         (
@@ -445,12 +445,6 @@ WALKS: dict[str, list[tuple[str, str, list[str]]]] = {
         (
             "Escape",
             "Returned to figure overview, subplot 1 of 2, Penguins per Species.",
-            [],
-        ),
-        (
-            "ArrowRight",
-            "Subplot 1 of 2, Penguins per Species: This is a bar plot. "
-            "Press 'ENTER' to select this subplot.",
             [],
         ),
         (

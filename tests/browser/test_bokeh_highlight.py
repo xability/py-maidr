@@ -362,11 +362,14 @@ def test_leaving_a_subplot_clears_the_highlight(browser, tmp_path):
 
         # Back to the figure overview: MAIDR reports ``null``, and the
         # highlight must not follow the reader to the other panel.
-        _step(page, "Escape")
+        assert _step(page, "Escape").startswith(
+            "Returned to figure overview, subplot 1 of 2, left"
+        )
         assert page.evaluate(_SELECTED, bars.id) == []
 
-        _step(page, "ArrowRight")
+        # The overview retains the subplot we just left.
         assert _step(page, "ArrowRight").startswith("Subplot 2 of 2, right")
+        assert page.evaluate(_SELECTED, bars.id) == []
         assert _step(page, "Enter").startswith("Entered subplot 2 of 2, right")
         assert _step(page, "ArrowRight") == "X is 1, Y is 3"
         assert page.evaluate(_CURSOR) == [1, 3]
