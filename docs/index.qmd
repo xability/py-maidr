@@ -830,11 +830,10 @@ bundled copy is told, or `None` when it is told nothing.
 
 One thing an offline document still fetches: the SDK that drives a [DotPad
 tactile display](https://maidr.ai/docs/TACTILE_DISPLAY.html). `maidr.js` does
-not bundle it — its braille engine is a 14 MB liblouis build, which every page
-would carry for the few readers who own the device — and imports the vendor's
-published copy from jsDelivr, pinned by commit, the first time a DotPad is
-connected. Rendering, sonification and braille work offline regardless; only
-connecting the device reaches out.
+not bundle the SDK. It loads the pinned copy from jsDelivr the first time a
+DotPad is connected, so pages that do not use a tactile display need not carry
+the SDK and its braille assets. Rendering, sonification and braille work
+offline regardless; only connecting the device reaches out.
 
 To keep that offline too, download the pinned copy once and py-maidr carries
 it with every `use_cdn=False` document:
@@ -842,18 +841,17 @@ it with every `use_cdn=False` document:
 ```python
 import maidr
 
-maidr.download_dotpad_sdk()          # ~14 MB, once, into a per-user cache
+maidr.download_dotpad_sdk()          # once, into a per-user cache
 maidr.save_html(fig, "chart.html", use_cdn=False)
 ```
 
-The SDK is written to `lib/dotpad-sdk-<version>/` beside the file (so
-`lib/dotpad-sdk-3.0.3/` today), next to the `lib/maidr-<version>/` folder that
-already travels with it, and the document declares where to find it ahead of
-`maidr.js`. Ship the HTML with its `lib/` folder, as before. Every downloaded
-file is verified against the size and SHA-256 recorded for the pinned commit,
-and the copy includes the LGPL license text and wrapper sources the vendor asks
-redistributors to keep beside the braille engine. `MAIDR_DOTPAD_SDK_DIR` moves
-the cache somewhere else, for instance a directory shared by a whole machine.
+The SDK is written to `lib/dotpad-sdk-<version>/` beside the file, next to the
+`lib/maidr-<version>/` folder. The document declares its location before loading
+`maidr.js`. Ship the HTML with its `lib/` folder. Every downloaded file is
+verified against the size and SHA-256 recorded for the pinned commit. The copy
+includes the liblouis and MorphoBR license notices and the build manifest along
+with the engine and tables. `MAIDR_DOTPAD_SDK_DIR` moves the cache somewhere else,
+for instance a directory shared by a whole machine.
 
 The pins themselves — the SDK version, the repository and commit it is served
 from, and the digest of every file — come from `maidr/static/dotpad-sdk.json`,
@@ -868,7 +866,7 @@ produces then declares it:
 
 ```python
 maidr.set_dotpad_sdk(
-    "https://intranet.example/dotpad/DotPadSDK-3.0.3.js",
+    f"https://intranet.example/dotpad/DotPadSDK-{maidr.DOTPAD_SDK_VERSION}.js",
     "https://intranet.example/dotpad/lib/",
 )
 # or: MAIDR_DOTPAD_SDK_URL=... MAIDR_DOTPAD_ASSET_BASE_URL=...
