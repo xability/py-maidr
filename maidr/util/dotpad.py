@@ -484,9 +484,8 @@ def dotpad_sdk_dir() -> Path:
 def _mismatch(data: bytes, expected: DotPadSdkFile) -> Optional[str]:
     """Why ``data`` is not the file described, or ``None`` when it is.
 
-    Size first, because it is the failure with a story: the corrupt
-    ``liblouis.data`` that motivated the pin was 7,685 bytes short, and a
-    size says so where a digest only says "different".
+    Check size first so a truncated download reports how many bytes are
+    missing instead of only reporting a digest mismatch.
     """
     if len(data) != expected.bytes:
         return f"expected {expected.bytes} bytes, got {len(data)}"
@@ -527,8 +526,8 @@ def download_dotpad_sdk(
 
     Once downloaded, ``save_html(..., use_cdn=False)`` copies the directory
     into ``lib/`` next to the document and points ``maidr.js`` at it, so a
-    reader can connect a DotPad without the network. Around 14 MB, almost
-    all of it the braille engine's translation tables.
+    reader can connect a DotPad without the network. The download includes
+    the engine, translation tables, license notices, and build information.
 
     Parameters
     ----------

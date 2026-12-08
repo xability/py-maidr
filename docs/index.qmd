@@ -832,8 +832,8 @@ One thing an offline document still fetches: the SDK that drives a [DotPad
 tactile display](https://maidr.ai/docs/TACTILE_DISPLAY.html). `maidr.js` does
 not bundle the SDK. It loads the pinned copy from jsDelivr the first time a
 DotPad is connected, so pages that do not use a tactile display need not carry
-the SDK and its braille assets. Rendering, sonification and braille work offline regardless; only
-connecting the device reaches out.
+the SDK and its braille assets. Rendering, sonification and braille work
+offline regardless; only connecting the device reaches out.
 
 To keep that offline too, download the pinned copy once and py-maidr carries
 it with every `use_cdn=False` document:

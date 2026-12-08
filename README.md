@@ -138,12 +138,12 @@ apply to it, while `MAIDR_CDN_VERSION=bundled` still removes the lookup.
 
 A [DotPad tactile display](https://maidr.ai/docs/TACTILE_DISPLAY.html) needs the
 vendor's SDK, which `maidr.js` fetches from jsDelivr the first time a device is
-connected rather than bundling its 14 MB braille engine. To take that offline too,
-download the pinned copy once and every `use_cdn=False` document carries it in
-its `lib/` folder:
+connected, rather than bundling the engine and its tables in every page. To
+use it offline, download the pinned copy once. Every `use_cdn=False` document
+then carries it in its `lib/` folder:
 
 ```python
-maidr.download_dotpad_sdk()   # once; ~14 MB into a per-user cache
+maidr.download_dotpad_sdk()   # once, into a per-user cache
 maidr.save_html(fig, "chart.html", use_cdn=False)
 ```
 
