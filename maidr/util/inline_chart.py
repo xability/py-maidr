@@ -657,9 +657,9 @@ class InlineScope:
     id into words, and none of its words starts with ``m``.
 
     A selector that names nothing unique to the chart once that is done --
-    ``g[id^='maidr-'] path``, the fallback of a violin or regression layer
-    with no group of its own -- is scoped to the chart's own ``<svg>``, so it
-    cannot find another chart's marks. maidr.js 4.15.0 and later does as
+    ``g[id^='maidr-'] path``, which a violin or regression layer built by
+    hand with no gid emitted before #1030 -- is scoped to the chart's own
+    ``<svg>``, so it cannot find another chart's marks. maidr.js 4.15.0 and later does as
     much itself, resolving each chart's selectors inside the chart
     (xability/maidr#1386), and the scoping is harmless there; it is kept
     whatever ``compat`` says, because it lives in the chart's own schema,
