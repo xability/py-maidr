@@ -256,14 +256,14 @@ class TestWhatMustNotChange:
         assert types(fig) == ["violin_box", "violin_kde"]
         assert len(kde_names(fig)) == 1
 
-    def test_a_hue_without_a_category_is_not_paired(self) -> None:
-        # The box layer reads this chart as one pooled "Violin", where
-        # seaborn draws one body per hue level. Naming the bodies "u" and
-        # "v" would not agree with it either, so this is left as it was.
+    def test_a_hue_without_a_category_is_paired_by_level(self) -> None:
+        # This was left unpaired while the box layer read the chart as one
+        # pooled "Violin" and the density layer said "Group 1", "Group 2".
+        # Both layers now read one violin per hue level, named by the level
+        # (#1029); `tests/core/plot/test_violin_hue_no_category.py` pins it.
         fig = _figure(sns.violinplot(frame(), y="y", hue="h"))
 
-        assert box_names(fig) == ["Violin"]
-        assert kde_names(fig) == ["Group 1", "Group 2"]
+        assert box_names(fig) == kde_names(fig) == ["u", "v"]
 
     def test_the_matplotlib_violin(self) -> None:
         fig, ax = plt.subplots()

@@ -14,7 +14,19 @@ and, with ``hue="h"``, ``a_u`` ... ``b_v`` against ``Group 1`` ... ``Group 6``.
 
 :func:`body_names` names each body after the group seaborn drew it for, as
 the ``violin_box`` layer names its boxes, and returns ``None`` when the bodies
-cannot be paired with the groups; the layer then names them as before.
+cannot be paired with the groups; the layer then names them as before. A
+violin with a hue and no category (``sns.violinplot(df, y="y", hue="h")``) is
+named by its hue level, as its box is.
+
+:func:`drawn_bodies` leaves out a body with no extent along the value axis.
+seaborn draws one for a group whose observations are all equal but whose
+variance comes out a few units in the last place above zero (constant 5.0 on
+a linear axis, 7.0 on a log axis): the KDE fits, and the body is a polygon
+about 4e-15 tall at the value, drawn as a flat line. An exactly constant
+group (1.0, 2.0) gets the flat line itself and no body. Read as a body, it
+was a violin whose every point had the same value, and the group, having no
+variance, was not one of the groups the bodies are paired with, so the
+pairing failed and the layer fell back to ``Group 1``, ``Group 2``.
 """
 
 from __future__ import annotations
@@ -23,6 +35,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.collections import PolyCollection
 
 from maidr.patch.violin_observations import _violins
 from maidr.util.mixin import LineExtractorMixin
@@ -51,6 +64,60 @@ def _drawn_as_a_body(values: np.ndarray) -> bool:
         True when the group has at least two distinct values.
     """
     return len(values) >= 2 and bool(np.ptp(values) > 0)
+
+
+def _is_flat(body: Any, along_y: bool) -> bool:
+    """
+    Whether a body spans no more than float rounding along the value axis.
+
+    Parameters
+    ----------
+    body : PolyCollection
+        One density body.
+    along_y : bool
+        True for a vertical violin, whose values lie along y.
+
+    Returns
+    -------
+    bool
+        True when the body's finite vertices lie within 64 units in the last
+        place of their magnitude. The flat bodies measured span 4.
+    """
+    paths = body.get_paths()
+    if not paths:
+        return False
+    values = np.asarray(paths[0].vertices, dtype=float)[:, 1 if along_y else 0]
+    values = values[np.isfinite(values)]
+    if not len(values):
+        return False
+    return bool(np.ptp(values) <= 64 * np.spacing(np.abs(values).max()))
+
+
+def drawn_bodies(collections: Sequence[Any], orientation: str) -> list[Any]:
+    """
+    The collections a violin call drew, less its flat density bodies.
+
+    Parameters
+    ----------
+    collections : sequence
+        The collections the call added to the panel, in draw order.
+    orientation : str
+        ``"vert"`` or ``"horz"``.
+
+    Returns
+    -------
+    list
+        ``collections`` in the same order, without each ``PolyCollection``
+        that :func:`_is_flat` holds to be a line.
+    """
+    along_y = orientation != "horz"
+    return [
+        collection
+        for collection in collections
+        if not (
+            isinstance(collection, PolyCollection) and _is_flat(collection, along_y)
+        )
+    ]
 
 
 def _centre(body: Any, along_y: bool) -> float | None:
@@ -109,11 +176,16 @@ def body_names(
     list of str or None
         One name per body, or ``None`` when the groups do not account for
         the bodies one for one or a body sits at another category's tick.
-        Also ``None`` for a violin with no category (one distribution, or
-        one per hue level only), which this does not name.
+        Also ``None`` for a single violin with no category or hue, which
+        this does not name. With a hue and no category there is no category
+        tick to check, and the bodies are paired with the hue levels in
+        draw order.
     """
     violins = _violins(panel, plotter)
-    if not violins or any(v.category is None or v.name is None for v in violins):
+    if not violins or any(v.name is None for v in violins):
+        return None
+    hue_only = all(v.category is None for v in violins)
+    if not hue_only and any(v.category is None for v in violins):
         return None
 
     drawn = [violin for violin in violins if _drawn_as_a_body(violin.values)]
@@ -122,7 +194,7 @@ def body_names(
 
     along_y = getattr(plotter, "orient", "x") != "y"
     ticks = LineExtractorMixin._category_tick_labels(ax, "x" if along_y else "y")
-    if ticks:
+    if ticks and not hue_only:
         for body, violin in zip(bodies, drawn):
             centre = _centre(body, along_y)
             if centre is None:
