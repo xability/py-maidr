@@ -6,14 +6,14 @@ at the 25th, 50th and 75th percentile of the group, each as wide as the body
 is at that value. A group with no variance gets neither: seaborn draws one
 flat line for it and moves on.
 
-What the bundled maidr.js (4.18.1) does with a ``violin_box`` layer decides
-the rest:
+What maidr.js does with a ``violin_box`` layer decides the rest (measured
+with the bundled 5.0.0, and 4.18.1 where it differs):
 
 * its sections are minimum, 25%, 50%, 75% and maximum. The minimum cannot be
   left out: it is the section a reader lands on when entering the layer and
   when moving from one violin to the next, and a point without ``min`` puts
-  ``undefined`` into the layer's value range. Measured in a browser with
-  ``min`` and ``max`` removed from this layer: every arrow key raised
+  ``undefined`` into the layer's value range. Measured in a browser (4.18.1)
+  with ``min`` and ``max`` removed from this layer: every arrow key raised
   ``Failed to set the 'value' property on 'AudioParam'`` and no point was
   announced. ``min`` and ``max`` are therefore emitted, as the smallest and
   largest observation of the group, read from seaborn's own frame. They are
@@ -21,11 +21,13 @@ the rest:
   on the chart, so they carry no selector. Tukey whisker ends, which the
   default ``inner="box"`` layer emits because seaborn draws them there, would
   be values that are neither drawn nor the extremes, and are not used;
-* it outlines the median from ``q2``, and the 25% and 75% stops from the two
-  ends of the one element named ``iq``. No element of this chart spans the
-  quartiles, so ``iq`` is empty and those two stops are announced without an
-  outline. The selectors still name the two lines under ``q1`` and ``q3``,
-  the keys the ``box`` model of the same bundle reads.
+* it outlines the median from ``q2``, and, since 5.0.0 (xability/maidr#1796),
+  the 25% and 75% stops from ``q1`` and ``q3``, the keys its ``box`` model
+  reads. The selectors name the two lines there, so each quartile stop is
+  outlined on its own line. ``iq`` is empty: no element of this chart spans
+  the quartiles. 4.18.1 took the 25% and 75% outlines from the two ends of
+  the ``iq`` element only, and announced those two stops without an
+  outline.
 
 The quartiles are read from the lines, not recomputed. The group's data is
 used to decide which violin a trio belongs to and to supply the extremes.

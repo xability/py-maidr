@@ -3,24 +3,22 @@
 The schema tests in ``tests/core/plot/test_violin_inner_quart.py`` show that
 the quartile selectors name the three drawn lines. They cannot show what
 maidr.js does with them. Measured in a browser with the bundled maidr.js
-(4.18.1), on two violins:
+(5.0.0), on two violins:
 
     Group is first, Minimum Value is 8        no outline
-    Group is first, 25% Value is 9            no outline
+    Group is first, 25% Value is 9            the 25% line
     Group is first, 50% Value is 9.75         the median line
-    Group is first, 75% Value is 10.41        no outline
+    Group is first, 75% Value is 10.41        the 75% line
     Group is first, Maximum Value is 12.43    no outline
 
 * the minimum and maximum are the group's smallest and largest observation.
   Nothing is drawn for them, and nothing is outlined;
-* the median is outlined on the violin's own median line;
-* the 25% and 75% stops are announced with the drawn lines' values. This
-  bundle's violin model takes their outline from the two ends of one ``iq``
-  element, which this chart does not have, and does not read the ``q1`` and
-  ``q3`` selectors its box model reads. So they have no outline here. The
-  test accepts an outline only on the line the stop names, so a bundle that
-  starts reading those selectors passes and one that outlines anything else
-  fails.
+* each quartile stop is outlined on its own line, and on nothing else. Since
+  maidr.js 5.0.0 (xability/maidr#1796) the violin model reads the ``q1`` and
+  ``q3`` selectors, as its box model does. With 4.18.1 it took the 25% and
+  75% outlines from the two ends of one ``iq`` element, which this chart does
+  not have, so those two stops were announced without an outline, and this
+  test fails on that bundle.
 """
 
 from __future__ import annotations
@@ -168,12 +166,11 @@ def test_each_stop_is_announced_and_only_its_own_line_is_outlined(
                 assert spoken.endswith(f"Value is {_spoken_value(value)}"), spoken
 
                 outlines = page.evaluate(_OUTLINES)
-                if key == "q2":
-                    assert len(outlines) == 1, spoken
                 if key is None:
                     assert outlines == [], spoken
-                for outline in outlines:
-                    assert _same_box(outline, drawn[name][key]), spoken
+                    continue
+                assert len(outlines) == 1, spoken
+                assert _same_box(outlines[0], drawn[name][key]), spoken
         assert not errors, errors
     finally:
         page.close()
