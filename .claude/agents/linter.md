@@ -13,13 +13,13 @@ py-maidr uses Ruff (v0.3.4) with an 88-character line length, configured in `pyp
 
 ## Commands
 
-- **Check for issues**: `ruff check --diff`
+- **Check for issues**: `ruff check`
 - **Auto-fix issues**: `ruff check --fix`
-- **Check specific file**: `ruff check maidr/core/maidr.py --diff`
+- **Check specific file**: `ruff check maidr/core/maidr.py`
 
 ## Workflow
 
-1. Run `ruff check --diff` to see all current issues
+1. Run `ruff check` to see all current issues
 2. Report findings organized by severity:
    - **Errors** (E): syntax/import errors
    - **Warnings** (W): style issues
