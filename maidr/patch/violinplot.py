@@ -42,7 +42,8 @@ from maidr.patch.common import (
     resolve_orientation,
     wrap_seaborn,
 )
-from maidr.patch.violin_body_names import body_names
+from maidr.patch.violin_body_names import body_names, drawn_bodies
+from maidr.patch.violin_box_lines import box_lines_in_draw_order
 from maidr.patch.violin_observations import register_inner_observations
 from maidr.patch.violin_observations import _restates
 from maidr.util.mixin.extractor_mixin import LevelExtractorMixin
@@ -150,7 +151,9 @@ def _panel_groups(
     strings (#449).
 
     Group labels follow the axes-level convention exactly, including the
-    ``"Violin"`` placeholder for a single ungrouped distribution and the
+    ``"Violin"`` placeholder for a single ungrouped distribution, the hue
+    level for a violin with a hue and no category (:func:`_hue_level_groups`)
+    and the
     ``f"{category}_{hue}"`` join -- collapsed to the category alone when the
     hue *is* the category, which is seaborn's own idiom for coloring a plain
     violin and would otherwise announce "a_a".
@@ -196,6 +199,8 @@ def _panel_groups(
     # `sns.violinplot(x=["a", "b", ...], y=[...])`, which does have groups to
     # name. "Violin" is the placeholder the axes-level path has always used.
     invented = variables.get(category_column) is None and categories == [""]
+    if (category_column not in columns or invented) and "hue" in columns:
+        return _hue_level_groups(panel, levels.get("hue"), value_column)
     if category_column not in columns or invented:
         return ["Violin"], [panel[value_column].dropna().to_numpy()]
 
@@ -246,6 +251,45 @@ def _panel_groups(
         groups.append(
             str(name) if hue is None or hue_is_category else f"{name}_{hue}"
         )
+        values.append(measured.to_numpy())
+    return groups, values
+
+
+def _hue_level_groups(
+    panel: pd.DataFrame, declared: Any, value_column: str
+) -> tuple[list[str], list[np.ndarray]]:
+    """
+    One group per hue level, for a violin drawn with a hue and no category.
+
+    ``sns.violinplot(df, y="y", hue="h")`` draws one body per hue level, in
+    the hue order. Measured on seaborn 0.13.2 before this was read: the box
+    layer pooled every level into one ``"Violin"`` and the density layer
+    named the bodies ``Group 1``, ``Group 2``. Each level is now a group of
+    its own, named by the level, as ``violin_observations._violins`` already
+    names the observations ``inner="point"`` draws for it. A level with no
+    measurement is skipped: seaborn draws nothing for it.
+
+    Parameters
+    ----------
+    panel : pandas.DataFrame
+        One panel's rows of ``plot_data``.
+    declared : Any
+        ``plotter.var_levels["hue"]``, or None.
+    value_column : str
+        ``"x"`` or ``"y"``, whichever holds the measurement.
+
+    Returns
+    -------
+    tuple[list[str], list[numpy.ndarray]]
+        ``(groups, values)`` in the order seaborn drew the violins.
+    """
+    groups: list[str] = []
+    values: list[np.ndarray] = []
+    for hue in _levels(declared, panel["hue"]):
+        measured = panel.loc[panel["hue"] == hue, value_column].dropna()
+        if measured.empty:
+            continue
+        groups.append(str(hue))
         values.append(measured.to_numpy())
     return groups, values
 
@@ -336,6 +380,12 @@ def sns_categorical_violins(
                 for line in panel_ax.lines
                 if line not in before.get(id(panel_ax), set())
             ]
+            # In draw order when every line fits its group, which holds two
+            # violins at one position apart (split, `dodge=False`); by
+            # position otherwise, as before. See `violin_box_lines`.
+            box_lines = box_lines_in_draw_order(panel_ax, added, values, orientation)
+            if box_lines is None:
+                box_lines = _classify_sns_box_lines(added, orientation)
             _register_box_layer(
                 panel_ax,
                 groups,
@@ -343,7 +393,7 @@ def sns_categorical_violins(
                 orientation,
                 use_full_range=False,
                 violin_options=None,
-                sns_box_lines=_classify_sns_box_lines(added, orientation),
+                sns_box_lines=box_lines,
             )
         elif is_quartile_inner(inner):
             _register_quartile_layer(
@@ -366,11 +416,16 @@ def sns_categorical_violins(
         _register_kde_layer(
             panel_ax,
             orientation,
-            [
-                collection
-                for collection in panel_ax.collections
-                if collection not in before_polys.get(id(panel_ax), set())
-            ],
+            # A body with no extent along the value axis is drawn as a flat
+            # line, and read as one; see `violin_body_names.drawn_bodies`.
+            drawn_bodies(
+                [
+                    collection
+                    for collection in panel_ax.collections
+                    if collection not in before_polys.get(id(panel_ax), set())
+                ],
+                orientation,
+            ),
             # Each body named after the group it was drawn for, rather than
             # after the category axis; see `violin_body_names`.
             names=functools.partial(body_names, panel_ax, panel, instance),
