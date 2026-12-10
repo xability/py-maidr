@@ -16,9 +16,14 @@ statistics, so py-maidr exposes it as two layers (switch with Page Up and
 Page Down): the KDE outline is read as a smooth curve and the inner box as a
 box plot. With seaborn's `inner="quart"` the three quartile lines are read in
 the inner box's place, with the group's smallest and largest value as the
-minimum and maximum. A seaborn violin drawn with `inner="point"` or
-`inner="stick"` shows its observations instead of a box, and each violin's
-observations are read as a layer of points after the KDE layer. A boxen plot
+minimum and maximum. Each of the 25%, 50% and 75% stops is outlined on its own
+line; the minimum and maximum are not marked on the chart and are not
+outlined. The outline on the 25% and 75% lines needs maidr.js 5.0.0 or newer:
+a page that loads an older one, through `maidr.set_cdn_version()` or
+`MAIDR_CDN_VERSION`, announces those two stops without an outline. A seaborn
+violin drawn with `inner="point"` or `inner="stick"` shows its observations
+instead of a box, and each violin's observations are read as a layer of
+points after the KDE layer. A boxen plot
 extends the box to a ladder of quantile pairs, and each rung is announced as
 the percentile it actually is.
 
