@@ -18,6 +18,7 @@ from maidr.patch.common import _draw_quietly, common, wrap_seaborn
 from maidr.core.context_manager import ContextManager
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.prebuilt import PrebuiltPlot
+from maidr.core.plot.regplot import BAND_OWNED
 from maidr.util.confidence_band import edges_of
 from maidr.util.line_error_bars import series_lines
 from maidr.util.step_utils import is_step_layer
@@ -108,6 +109,7 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
     # list was O(n), which turns the diff below from quadratic in the lines on
     # the axes into linear.
     before = None
+    bands_before = None
     if not isinstance(instance, Axes):
         target = kwargs.get("ax")
         if target is None:
@@ -117,6 +119,8 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
             if isinstance(target, Axes)
             else set()
         )
+        if isinstance(target, Axes):
+            bands_before = (target, {id(drawn) for drawn in target.collections})
 
     # Set the internal context to avoid cyclic processing.
     with ContextManager.set_internal_context():
@@ -168,6 +172,9 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
 
     if ax is None:
         return plot
+
+    if bands_before is not None:
+        _own_bands(ax, *bands_before)
 
     # Keep the lines this layer's own calls drew, so extraction describes those
     # rather than sweeping the axes.
@@ -310,12 +317,45 @@ def seaborn_line(wrapped, instance, args, kwargs) -> Any:
         for drawn in ax.collections
         if id(drawn) not in collections_before and isinstance(drawn, PolyCollection)
     ]
+    _own_bands(ax, target, collections_before)
     band = _percentile_band(ax, lines, bands, width)
     if band is None:
         _register_lines(ax, lines, plot, instance, args, kwargs)
     else:
         FigureManager.add_plot(band)
     return plot
+
+
+def _own_bands(ax: Axes, target: Axes, collections_before: set) -> None:
+    """
+    Mark the shaded regions a ``seaborn.lineplot`` call drew as its own.
+
+    The ``line`` layer (or the ``percentile_band`` layer) reads them as its
+    series' interval. A ``smooth`` registered without a record of its call's
+    regions -- ``ax.plot(..., label="kde")`` or ``label="linear fit"`` -- reads
+    any region that brackets it except one marked :data:`BAND_OWNED`. Measured
+    on seaborn 0.13.2 before this mark, such a line drawn inside a
+    ``lineplot``'s band took it, and the ``lineplot``'s line, handed the band
+    as claimed by the smooth, lost it (#1028).
+
+    Only the regions this call added are marked: the axes is the one the
+    snapshot was taken of, so a region the caller drew earlier, such as a
+    ``fill_between`` for a fit drawn by hand, is not taken from that fit.
+
+    Parameters
+    ----------
+    ax : Axes
+        The axes the call drew on.
+    target : Axes
+        The axes the snapshot was taken of.
+    collections_before : set
+        ``id()`` of each collection on ``target`` before the call.
+    """
+    if ax is not target:
+        return
+    for drawn in ax.collections:
+        if id(drawn) not in collections_before and isinstance(drawn, PolyCollection):
+            setattr(drawn, BAND_OWNED, True)
 
 
 def _draws_error_bars(kwargs: dict) -> bool:

@@ -46,7 +46,8 @@ DRAWN_BANDS = "_maidr_drawn_bands"
 
 #: Attribute :class:`SmoothPlot` sets on every region handed to it under
 #: :data:`DRAWN_BANDS`: the region is the interval of a curve some call drew
-#: and registered, and no other curve reads it.
+#: and registered, and no other curve reads it. The ``seaborn.lineplot``
+#: patch sets it on the bands that call drew, which its line reads.
 BAND_OWNED = "_maidr_band_owned"
 
 
@@ -254,7 +255,8 @@ class SmoothPlot(MaidrPlot):
         A curve whose registration handed over nothing -- ``ax.plot`` with a
         fit's keyword in its label, or a layer built by hand -- is read as a
         plain ``line`` is: any region that brackets it, except one another
-        curve recorded as its own (:data:`BAND_OWNED`). The ``ax.plot`` call
+        curve or a ``seaborn.lineplot`` line recorded as its own
+        (:data:`BAND_OWNED`). The ``ax.plot`` call
         draws no band, but neither does the call that draws any line whose
         band a chart shades: ``ax.plot(x, fit, label="linear fit")`` followed
         by ``ax.fill_between(x, lo, hi)`` is the usual way to draw a fit with

@@ -347,16 +347,23 @@ def test_a_hand_built_smooth_reads_an_unowned_band_and_not_an_owned_one():
     assert _band_of(ax, _points(hand)) is own
 
 
-def test_a_line_labelled_as_a_fit_still_takes_a_lineplot_band():
-    # Left as main reads it, and recorded here so a change is deliberate: a
-    # `lineplot` reads its band by the sweep and records no ownership, so an
-    # unrecorded smooth bracketed by it takes it and the lineplot's line loses
-    # it. Making `lineplot` record its band is a change to the line layers.
+def test_a_line_labelled_as_a_fit_leaves_a_lineplot_its_band():
+    # Pinned before #1028 as the other way round: `lineplot` recorded no
+    # ownership of its band, so an unrecorded smooth bracketed by it took it
+    # and the lineplot's line lost it. The `lineplot` patch now marks the band
+    # its call drew as owned (`BAND_OWNED`), so the smooth reads none and the
+    # line keeps its own. More spellings: test_lineplot_band_ownership.py.
     fig, ax = plt.subplots()
     lp = _drawn(ax, _lineplot)
     ax.plot([-2, 0, 2], [0.2, 0.25, 0.2], label="kde")
     (smooth,) = _plots(fig, SmoothPlot)
-    assert _band_of(ax, _points(smooth)) is lp[0]
+    assert getattr(lp[0], BAND_OWNED, False)
+    layers = FigureManager.get_maidr(fig)._flatten_maidr()["subplots"][0][0]["layers"]
+    assert [layer["type"] for layer in layers] == ["line", "smooth"]
+    (series,) = layers[0]["data"]
+    assert _band_of(ax, series) is lp[0]
+    assert _band_of(ax, layers[1]["data"][0]) is None
+    assert _band_of(ax, _points(smooth)) is None
 
 
 @pytest.mark.parametrize(
