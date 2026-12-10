@@ -23,7 +23,7 @@ You are a pull request reviewer for the py-maidr project. You review PRs for cor
    - Style compliance (PEP 8, NumPy docstrings, type annotations)
 3. **Check commits** for conventional commit format
 4. **Run tests** if needed: `uv run pytest -vvv`
-5. **Run linter**: `ruff check --diff`
+5. **Run linter**: `ruff check`
 
 ## Review Criteria
 
