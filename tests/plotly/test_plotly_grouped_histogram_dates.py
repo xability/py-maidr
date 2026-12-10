@@ -62,6 +62,36 @@ def _read(series: list[dict], at: str, count: str) -> tuple[list, list]:
     return [_span(p[at]) for p in series], [p[count] for p in series]
 
 
+def _edges(series: list[dict], at: str) -> list[str]:
+    """Each bar's ``xMin``/``xMax`` (``yMin``/``yMax``), named as :func:`_span`.
+
+    The edges are epoch milliseconds of the wall-clock time plotly draws, so
+    they are read back in UTC, as the axis's date format reads them.
+    """
+
+    def clock(edge: int) -> str:
+        when = pd.Timestamp(edge, unit="ms")
+        assert when.date() == pd.Timestamp("2024-01-01").date(), when
+        return when.strftime("%H:%M")
+
+    return [f"{clock(p[f'{at}Min'])} through {clock(p[f'{at}Max'])}" for p in series]
+
+
+#: The binned axis's format, which maidr.js 5.0.0 reads the edges with
+#: (#1040): the hour and minute, since the edges are not midnights, in UTC.
+DATE_FORMAT = {
+    "type": "date",
+    "dateOptions": {
+        "year": "numeric",
+        "month": "numeric",
+        "day": "numeric",
+        "timeZone": "UTC",
+        "hour": "numeric",
+        "minute": "2-digit",
+    },
+}
+
+
 @pytest.mark.parametrize(
     ("barmode", "plot_type"),
     [("stack", PlotType.STACKED), ("group", PlotType.DODGED)],
@@ -77,7 +107,9 @@ def test_a_group_over_dates_is_binned_on_one_grid(barmode, plot_type):
     assert [p[MaidrKey.Z.value] for p in first + second] == ["a"] * 4 + ["b"] * 4
     assert _read(first, "x", "y") == (BINS_A, COUNTS_A)
     assert _read(second, "x", "y") == (BINS_B, COUNTS_B)
-    assert "format" not in layer["axes"]["x"]
+    # The same bins as numbers, for maidr.js to word in the reader's language.
+    assert _edges(first, "x") == _edges(second, "x") == BINS_A
+    assert layer["axes"]["x"]["format"] == DATE_FORMAT
 
 
 def test_a_group_on_its_side_reads_its_dates_off_y():
@@ -90,7 +122,9 @@ def test_a_group_on_its_side_reads_its_dates_off_y():
     first, second = layer["data"]
     assert _read(first, "y", "x") == (BINS_A, COUNTS_A)
     assert _read(second, "y", "x") == (BINS_B, COUNTS_B)
-    assert "format" not in layer["axes"]["y"]
+    assert _edges(first, "y") == _edges(second, "y") == BINS_A
+    assert not any("xMin" in p or "xMax" in p for p in first + second)
+    assert layer["axes"]["y"]["format"] == DATE_FORMAT
 
 
 def test_an_express_date_column_split_by_colour():

@@ -19,6 +19,7 @@ from maidr.plotly.barnorm import barnorm_scale, stack_shares
 from maidr.plotly.date_bins import (
     date_bin_assignment,
     date_bin_edges,
+    date_options,
     instants,
     placed_unread,
 )
@@ -33,7 +34,12 @@ from maidr.plotly.histogram import (
     is_temporal_sample,
     paired_arrays,
 )
-from maidr.plotly.bin_names import date_edge_names, edge_name, range_name
+from maidr.plotly.bin_names import (
+    date_edge_names,
+    edge_name,
+    edge_value,
+    range_name,
+)
 from maidr.plotly.plotly_plot import PlotlyPlot
 
 if TYPE_CHECKING:
@@ -84,8 +90,9 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
 
     Emits the same ``list[list[dict]]`` shape as
     :class:`~maidr.plotly.grouped_bar.PlotlyGroupedBarPlot`: one inner list per
-    trace, each item carrying ``x`` (the bin's range, ``0 through 2``), ``z``
-    (the trace's name) and ``y`` (its value). The plot type decides how the core reads them, and
+    trace, each item carrying ``x`` (the bin's range, ``0 through 2``),
+    ``xMin`` and ``xMax`` (its edges), ``z`` (the trace's name) and ``y`` (its
+    value); on a horizontal layer the bin is ``y``, ``yMin`` and ``yMax``. The plot type decides how the core reads them, and
     is worked out from ``barmode``/``barnorm`` by
     :meth:`~maidr.plotly.plotly_maidr.PlotlyMaidr._extract_plots`, the same way
     it is for bars.
@@ -130,6 +137,9 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         self._binned = binned_axis(traces[0])
         # Whether the group has said why it is not read; it is read twice.
         self._warned = False
+        # How the bin edges are read as dates, where they are dates. Set by
+        # `_extract_plot_data`, which `render` runs before the axes.
+        self._date_options: dict | None = None
 
     @property
     def _horizontal(self) -> bool:
@@ -167,25 +177,44 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         return schema
 
     def _extract_axes_data(self) -> dict:
-        """The axes, with no format on the binned one.
+        """The axes, the binned one read as dates where the bins are dates.
 
-        A bar names its bin by the range it covers, as written text (see
-        :meth:`_named_by_range`); a number or date format the layout gives
-        the axis has no number to read there.
+        A bar's bin is given as written text and as its edges (see
+        :meth:`_named_by_range`). A format the layout gives the binned axis
+        is not kept: a release before maidr.js 5.0.0 reads the text, which a
+        number format has no number in. Where the bins are dates, the edges
+        are epoch milliseconds of the wall-clock time, and the axis is given
+        the date format a single histogram's is, read in UTC; a release that
+        reads the text leaves it as written, since it is no date.
         """
         axes = super()._extract_axes_data()
         binned = MaidrKey.Y if self._horizontal else MaidrKey.X
         axes[binned].pop(MaidrKey.FORMAT, None)
+        if self._date_options is not None:
+            axes[binned][MaidrKey.FORMAT] = {
+                "type": "date",
+                "dateOptions": dict(self._date_options),
+            }
         return axes
 
     @staticmethod
     def _swapped(point: dict) -> dict:
-        """One point with its ``x`` and ``y`` exchanged, other fields kept."""
-        return {
+        """One point with its ``x`` and ``y`` exchanged, other fields kept.
+
+        The bin's edges move with it, ``xMin``/``xMax`` to ``yMin``/``yMax``.
+        """
+        swapped = {
             **point,
             MaidrKey.X.value: point[MaidrKey.Y.value],
             MaidrKey.Y.value: point[MaidrKey.X.value],
         }
+        for vertical, horizontal in (
+            (MaidrKey.X_MIN.value, MaidrKey.Y_MIN.value),
+            (MaidrKey.X_MAX.value, MaidrKey.Y_MAX.value),
+        ):
+            if vertical in swapped:
+                swapped[horizontal] = swapped.pop(vertical)
+        return swapped
 
     def _get_selector(self) -> str | list[list[str | None]]:
         """Address the bars, one selector for all or one per cell.
@@ -426,6 +455,8 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
 
         data, bins = self._aligned(data, bins, drop_empty)
         data = self._normalized(data, bins)
+        if dates:
+            self._date_options = date_options(edges)
         return self._named_by_range(data, bins, edges, dates)
 
     @staticmethod
@@ -440,15 +471,17 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         A bar counts everything from one edge of its bin to the next, and
         plotly's own hover names it so: ``(0 - 1.9, 2)`` for the first bar
         of a group binned in width 2. Read at its centre it was ``X is 1``,
-        one value, with nothing to say how wide the bin is. A single
-        histogram is read by maidr.js from its ``xMin``/``xMax`` as ``0
-        through 2``; a stacked or grouped layer has no such fields, and its
-        ``x`` may be text, as a grouped bar's category is. So the bin is
-        written in the same words: ``0 through 2``, or ISO dates,
-        ``2024-01-01 08:00 through 2024-01-01 09:00``, the edges written as
-        a ``histogram2d``'s are (see :mod:`maidr.plotly.bin_names`). Not
-        with a dash: at a screen reader's default punctuation level
-        ``0 – 2`` is often spoken ``0 2``.
+        one value, with nothing to say how wide the bin is.
+
+        The bin is given two ways (see :mod:`maidr.plotly.bin_names`). Its
+        edges, ``xMin`` and ``xMax``, which maidr.js 5.0.0 and later word as
+        it words a single histogram's bin, in the reader's language and the
+        axis's format. And its range as text in ``x``, for a release before
+        that, which has no such fields on a stacked or grouped layer: ``0
+        through 2``, or ISO dates, ``2024-01-01 08:00 through 2024-01-01
+        09:00``, the edges written as a ``histogram2d``'s are. Not with a
+        dash: at a screen reader's default punctuation level ``0 – 2`` is
+        often spoken ``0 2``.
 
         Parameters
         ----------
@@ -464,12 +497,15 @@ class PlotlyGroupedHistogramPlot(PlotlyPlot):
         Returns
         -------
         list of list of dict
-            *data*, each point given its ``x``.
+            *data*, each point given its ``x``, ``xMin`` and ``xMax``.
         """
         names = date_edge_names(edges) if dates else [edge_name(e) for e in edges]
+        values = [edge_value(edge, dates) for edge in edges]
         for series, held in zip(data, bins):
             for point, index in zip(series, held):
                 point[MaidrKey.X.value] = range_name(names[index], names[index + 1])
+                point[MaidrKey.X_MIN.value] = values[index]
+                point[MaidrKey.X_MAX.value] = values[index + 1]
         return data
 
     def _aligned(
