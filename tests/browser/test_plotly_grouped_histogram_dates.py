@@ -6,7 +6,9 @@ in two zones on either side of Greenwich, and what the reader emits is held
 to plotly's own ``gd.calcdata``: for a stack or group, each trace's bin
 centres and heights; for a ``histogram2d``, every cell of its grid and the
 edges each axis's bins are named by. One of each is then walked with the
-keyboard.
+keyboard. Its bins are worded by maidr.js from the edges py-maidr gives it
+(#1040), each edge in the axis's date format, read in UTC: the wall-clock
+time plotly draws, the day alone where every edge is a midnight.
 
 plotly.js is linked from ``cdn.plot.ly``; the page is handed the copy the
 installed ``plotly`` package ships instead, so nothing here needs a network.
@@ -267,9 +269,9 @@ def test_a_stack_over_dates_is_announced(browser, tmp_path, zone):
     page, errors = _open(browser, fig, tmp_path, zone)
     try:
         assert _walk(page, ["ArrowRight", "ArrowRight", "ArrowUp"]) == [
-            "X is 2024-01-01 08:00 through 2024-01-01 09:00, Y is 2, Series is a",
-            "X is 2024-01-01 09:00 through 2024-01-01 10:00, Y is 1, Series is a",
-            "X is 2024-01-01 09:00 through 2024-01-01 10:00, Y is 1, Series is b",
+            "X is 1/1/2024, 8:00 AM through 1/1/2024, 9:00 AM, Y is 2, Series is a",
+            "X is 1/1/2024, 9:00 AM through 1/1/2024, 10:00 AM, Y is 1, Series is a",
+            "X is 1/1/2024, 9:00 AM through 1/1/2024, 10:00 AM, Y is 1, Series is b",
         ]
         assert not errors, errors
     finally:
@@ -283,8 +285,8 @@ def test_a_histogram2d_over_dates_is_announced(browser, tmp_path, zone):
     page, errors = _open(browser, fig, tmp_path, zone)
     try:
         assert _walk(page, ["ArrowRight", "ArrowRight"]) == [
-            "X is 2023-12-31 through 2024-01-07, Y is 0.5 through 1.5, Count is 2",
-            "X is 2024-01-07 through 2024-01-14, Y is 0.5 through 1.5, Count is 0",
+            "X is 12/31/2023 through 1/7/2024, Y is 0.5 through 1.5, Count is 2",
+            "X is 1/7/2024 through 1/14/2024, Y is 0.5 through 1.5, Count is 0",
         ]
         assert not errors, errors
     finally:

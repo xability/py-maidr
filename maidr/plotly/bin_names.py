@@ -4,6 +4,12 @@ Shared by the readers that name a bin by the range it covers rather than by
 its centre: a ``histogram2d``'s rows and columns
 (:mod:`maidr.plotly.histogram2d`) and a stacked or grouped histogram's bars
 (:mod:`maidr.plotly.grouped_histogram`).
+
+Each bin is handed to maidr.js twice: as text, ``0 through 2``, which every
+release reads, and as its two edges in numbers (:func:`edge_value`), which
+maidr.js 5.0.0 and later word itself, in the reader's language and each edge
+in the axis's format: ``0 bis 2`` in German. A release before 5.0.0 does not
+know the numbers and reads the text (#1040).
 """
 
 from __future__ import annotations
@@ -48,6 +54,31 @@ def edge_name(value: Any) -> str:
         return str(value)
     rounded = float(f"{number:.{EDGE_FIGURES}g}")
     return str(int(rounded)) if rounded == int(rounded) else str(rounded)
+
+
+def edge_value(value: Any, dates: bool) -> float | int:
+    """
+    One edge as the number maidr.js words a bin with.
+
+    Parameters
+    ----------
+    value : Any
+        The edge.
+    dates : bool
+        Whether the edge is a date, in epoch milliseconds of the wall-clock
+        time (see :func:`~maidr.plotly.date_bins.instants`), which the axis's
+        date format reads in UTC. A date is kept exact; a number is rounded
+        as :func:`edge_name` writes it, so the two never disagree.
+
+    Returns
+    -------
+    float or int
+        The edge, a whole number as an ``int``.
+    """
+    number = float(value)
+    if not dates and math.isfinite(number):
+        number = float(f"{number:.{EDGE_FIGURES}g}")
+    return int(number) if math.isfinite(number) and number == int(number) else number
 
 
 def date_edge_names(edges: np.ndarray) -> list[str]:

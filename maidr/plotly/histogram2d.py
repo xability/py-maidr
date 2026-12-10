@@ -5,10 +5,16 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
-from maidr.plotly.bin_names import date_edge_names, edge_name, range_name
+from maidr.plotly.bin_names import (
+    date_edge_names,
+    edge_name,
+    edge_value,
+    range_name,
+)
 from maidr.plotly.date_bins import (
     date_bin_assignment,
     date_bin_edges,
+    date_options,
     instants,
     placed_unread,
 )
@@ -29,7 +35,9 @@ if TYPE_CHECKING:
 #: what a sighted reader takes off the axis. r-maidr settled the same question
 #: the same way for `geom_bin_2d` (xability/r-maidr#136). It is written as
 #: :func:`~maidr.plotly.bin_names.range_name` writes it, ``-3 through -2``
-#: (#1024).
+#: (#1024). The edges go beside the labels as ``xEdges`` and ``yEdges``,
+#: which maidr.js 5.0.0 and later word in the reader's language instead
+#: (#1040).
 
 #: What the cells hold, said plainly, when the author named no color bar.
 #: ``histnorm`` decides the units when it is set -- measured, a ``histfunc``
@@ -111,6 +119,9 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
             :class:`~maidr.plotly.heatmap.PlotlyHeatmapPlot` takes them.
         """
         self._bin_groups = bin_groups
+        # How each axis's bin edges are read as dates, where they are dates.
+        # Set by `_extract_plot_data`, which `render` runs before the axes.
+        self._date_options: dict[str, dict] = {}
         super().__init__(trace, layout, **kwargs)
 
     def _extract_plot_data(self) -> dict:
@@ -119,19 +130,34 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
         Returns
         -------
         dict
-            ``{"points": [[...]], "x": [...], "y": [...]}`` with the rows
-            top-first, which is the schema's order and what the core turns
-            over again so its own row 0 is the bottom of the drawing.
-            Empty when there is nothing to bin, which leaves the figure with
-            no layer rather than an empty one (#636).
+            ``{"points": [[...]], "x": [...], "y": [...], "xEdges": [...],
+            "yEdges": [...]}`` with the rows top-first, which is the
+            schema's order and what the core turns over again so its own
+            row 0 is the bottom of the drawing; the edges, one more than the
+            labels, run in the labels' order. Empty when there is nothing to
+            bin, which leaves the figure with no layer rather than an empty
+            one (#636).
         """
-        grid = _binned_grid(
-            self._trace, self._dates(), shared_grid(self._bin_groups, self._trace)
+        dates = self._dates()
+        binned = binned_cells(
+            self._trace, dates=dates, shared=shared_grid(self._bin_groups, self._trace)
         )
-        if grid is None:
+        if binned is None:
             return {}
 
-        counts, x_labels, y_labels = grid
+        counts, x_bin_edges, y_bin_edges = binned
+        x_labels = _bin_labels(x_bin_edges, dates[0])
+        y_labels = _bin_labels(y_bin_edges, dates[1])
+        x_edges = [edge_value(edge, dates[0]) for edge in x_bin_edges]
+        y_edges = [edge_value(edge, dates[1]) for edge in y_bin_edges]
+        self._date_options = {
+            letter: date_options(edges)
+            for letter, edges, is_date in (
+                ("x", x_bin_edges, dates[0]),
+                ("y", y_bin_edges, dates[1]),
+            )
+            if is_date
+        }
 
         # The schema's rows run top-first and the core reverses them, so the
         # bottom-first grid built above turns over -- unless the y axis is
@@ -141,14 +167,18 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
         if not self._axis_runs_backwards(self._yaxis_name):
             counts.reverse()
             y_labels = list(reversed(y_labels))
+            y_edges = list(reversed(y_edges))
         if self._axis_runs_backwards(self._xaxis_name):
             counts = [list(reversed(row)) for row in counts]
             x_labels = list(reversed(x_labels))
+            x_edges = list(reversed(x_edges))
 
         return {
             MaidrKey.POINTS: counts,
             MaidrKey.X: x_labels,
             MaidrKey.Y: y_labels,
+            MaidrKey.X_EDGES: x_edges,
+            MaidrKey.Y_EDGES: y_edges,
         }
 
     def _dates(self) -> tuple[bool, bool]:
@@ -170,9 +200,17 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
         a grid of bare numbers with no word for what they count.
 
         The author's color bar title still wins where there is one.
+
+        An axis binned along dates is given the date format a single
+        histogram's is: its edges are epoch milliseconds of the wall-clock
+        time, read in UTC. A release before maidr.js 5.0.0 reads the label
+        instead, which it leaves as written, since it is no date.
         """
         axes = super()._extract_axes_data()
         axes.setdefault(MaidrKey.Z, self._axis_config(label=cell_name(self._trace)))
+        for letter, options in self._date_options.items():
+            axis = MaidrKey.X if letter == "x" else MaidrKey.Y
+            axes[axis][MaidrKey.FORMAT] = {"type": "date", "dateOptions": dict(options)}
         return axes
 
 
@@ -216,37 +254,6 @@ def shared_grid(
     if bin_groups is None:
         return None, None
     return bin_groups.shared_edges(trace, "x"), bin_groups.shared_edges(trace, "y")
-
-
-def _binned_grid(
-    trace: dict,
-    dates: tuple[bool, bool] = (False, False),
-    shared: tuple[np.ndarray | None, np.ndarray | None] = (None, None),
-) -> tuple[list[list], list[str], list[str]] | None:
-    """Bin a trace's samples and name each bin by the range it covers.
-
-    Parameters
-    ----------
-    trace : dict
-        One ``histogram2d`` trace.
-    dates : tuple of bool
-        Whether the x and the y samples are on a date axis.
-    shared : tuple, optional
-        Edges from the trace's bin groups; see :func:`binned_cells`.
-
-    Returns
-    -------
-    tuple or None
-        ``(counts, x_labels, y_labels)`` with ``counts`` **bottom-first**,
-        matching plotly's own ``calcdata``. None when there is nothing to
-        bin -- see :func:`binned_cells`.
-    """
-    binned = binned_cells(trace, dates=dates, shared=shared)
-    if binned is None:
-        return None
-
-    counts, x_edges, y_edges = binned
-    return counts, _bin_labels(x_edges, dates[0]), _bin_labels(y_edges, dates[1])
 
 
 def _bin_labels(edges: np.ndarray, dates: bool) -> list[str]:
