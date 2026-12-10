@@ -21,7 +21,7 @@ py-maidr uses Ruff with an 88-character line length, configured in `pyproject.to
 |------|---------|
 | Check for issues | `ruff check` |
 | Auto-fix issues | `ruff check --fix` |
-| Check specific file | `ruff check maidr/core/maidr.py --diff` |
+| Check specific file | `ruff check maidr/core/maidr.py` |
 
 ## Workflow
 
