@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from typing import Optional
 
 from matplotlib.axes import Axes
@@ -102,12 +103,15 @@ class SmoothPlot(MaidrPlot):
         a reader hearing the identical announcement twice.
         """
         schema = super().render()
+        if schema.get(MaidrKey.SELECTOR) is None:
+            # Nothing of this layer's own to name; see `_get_selector`.
+            schema.pop(MaidrKey.SELECTOR, None)
         name = self._group_name() if callable(self._group_name) else self._group_name
         if name:
             schema[MaidrKey.NAME] = name
         return schema
 
-    def _get_selector(self):
+    def _get_selector(self) -> Optional[list[str]]:
         """
         Return the CSS selector for highlighting the regression line or PolyCollection in the SVG output.
 
@@ -117,13 +121,30 @@ class SmoothPlot(MaidrPlot):
         It named the template, and maidr.js puts the markers it reads at each
         point's ``svg_x``/``svg_y`` beside the element named, so they went
         into ``<defs>`` and never drew: every point announced, none outlined.
+
+        A line is named by its gid, which extraction gives it when it has
+        none. Every patch that registers a ``smooth`` sets one; only a layer
+        built by hand, with ``FigureManager.create_maidr``, handed over a line
+        without one, and the selector it was then given, ``g[id^='maidr-']
+        path``, matched every path of every maidr group in the figure:
+        measured, 13 paths beside a three-point scatter and three bars (#1030).
+        A fill registered without the gid of its group is declined: the line
+        read for it is its boundary, which is never drawn, so its gid would
+        name nothing either.
+
+        Returns
+        -------
+        list of str or None
+            One selector, or None to emit no selector.
         """
-        if self._is_polycollection and self._poly_gid:
+        if self._is_polycollection:
             gid = self._poly_gid
+            if not gid:
+                return None
             return [f"g[id='{gid}'] > path, g[id='{gid}'] > g > use"]
         if self._smooth_gid:
             return [line_selector(self._smooth_gid, self._smooth_line)]
-        return ["g[id^='maidr-'] path"]
+        return None
 
     def _thin_to_even_steps(
         self, x_data: np.ndarray, y_data: np.ndarray
@@ -297,6 +318,10 @@ class SmoothPlot(MaidrPlot):
         if regression_line is None:
             raise ExtractionError(PlotType.SMOOTH, self.ax)
         self._elements.append(regression_line)
+        # As `MultiLinePlot` does for its series: a line with no gid is given
+        # one, so the selector names this line alone (see `_get_selector`).
+        if regression_line.get_gid() is None:
+            regression_line.set_gid(f"maidr-{uuid.uuid4()}")
         self._smooth_gid = regression_line.get_gid()
         self._smooth_line = regression_line
         xydata = np.asarray(regression_line.get_xydata())

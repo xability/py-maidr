@@ -80,9 +80,16 @@ class ViolinKdePlot(MaidrPlot):
         template matplotlib puts in ``<defs>``. The descendant form this was
         matched that template as well, and only worked because maidr.js
         prefers a ``<use>`` when a violin's selector matches both.
+
+        Without the gids no violin can be named, and no selector is emitted
+        (:meth:`render`). The ``violinplot`` patches always pass them; only a
+        layer built by hand reaches this, and the selector it was given,
+        ``g[id^='maidr-'] path``, matched every path of every maidr group in
+        the figure: measured, 10 paths for one violin beside a three-point
+        scatter (#1030).
         """
         if not self._poly_gids:
-            return ["g[id^='maidr-'] path"]
+            return []
 
         gids = (
             list(reversed(self._poly_gids))
@@ -156,8 +163,10 @@ class ViolinKdePlot(MaidrPlot):
     # Rendering
     # ------------------------------------------------------------------
     def render(self) -> dict:
-        """Add ``orientation`` to the base schema."""
+        """Add ``orientation`` to the base schema, and drop an empty selector."""
         schema = super().render()
+        if not schema.get(MaidrKey.SELECTOR):
+            schema.pop(MaidrKey.SELECTOR, None)
         schema[MaidrKey.ORIENTATION] = self._orientation
         return schema
 
