@@ -31,22 +31,6 @@ from maidr.util import dependencies
 from maidr.util import warn as warn_module
 
 
-# `maidr_css_cdn_url` is deprecated (#333) and warns on every call. These tests
-# call it incidentally -- as a second helper sharing the version-resolution
-# cache with `maidr_js_cdn_url`, which is the property under test -- so the
-# warning is noise here rather than the subject. Matched by message, so any
-# other FutureWarning still surfaces.
-# The message field is matched with ``re.match``, so it is anchored at the
-# start.  The leading ``.*`` skips whatever module path the warning happens to
-# spell the function with -- that path has changed once already, which silently
-# killed this filter -- while the rest stays specific enough to mute only this
-# deprecation.  ``test_the_cdn_version_suite_really_silences_the_deprecation``
-# in ``test_offline_bundle.py`` fails if it ever stops matching again.
-pytestmark = pytest.mark.filterwarnings(
-    r"ignore:.*maidr_css_cdn_url\(\) is deprecated:FutureWarning"
-)
-
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -107,10 +91,6 @@ def test_set_cdn_version_pins_concrete_version():
         cdn.maidr_js_cdn_url()
         == "https://cdn.jsdelivr.net/npm/maidr@3.74.0/dist/maidr.js"
     )
-    assert (
-        cdn.maidr_css_cdn_url()
-        == "https://cdn.jsdelivr.net/npm/maidr@3.74.0/dist/maidr.css"
-    )
     # No render path emits this one -- maidr.js resolves the maths
     # stylesheet against its own URL -- but a page that inlines the bundle
     # has to name it for `window.maidrMathStylesheetUrl`, and it resolves
@@ -165,7 +145,7 @@ def test_bundled_version_file_is_read_once(monkeypatch):
         maidr.set_cdn_version("bundled")
         for _ in range(10):
             cdn.maidr_js_cdn_url()
-            cdn.maidr_css_cdn_url()
+            cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
         assert reads["n"] == 1, f"read VERSION {reads['n']} times, expected 1"
     finally:
         # Drop the value cached through the counting stub.
@@ -357,7 +337,7 @@ def test_invalid_pin_logs_once_not_once_per_render(resolvable, caplog):
     with caplog.at_level(logging.WARNING, logger=warn_module.__name__):
         for _ in range(5):
             cdn.maidr_js_cdn_url()
-            cdn.maidr_css_cdn_url()
+            cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
 
     complaints = [r for r in caplog.records if "invalid CDN version pin" in r.message]
     assert len(complaints) == 1, f"logged {len(complaints)} times, expected 1"
@@ -452,7 +432,7 @@ def test_no_render_path_references_the_unresolved_constants():
     ]
     assert not offenders, (
         f"{offenders} name the unresolved @latest CDN constants; "
-        "call maidr_js_cdn_url()/maidr_css_cdn_url()/cdn_url() instead. "
+        "call maidr_js_cdn_url()/cdn_url() instead. "
         "This scan matches raw text, so if the hit is only a docstring or "
         "comment mention, reword it rather than loosening the check"
     )
@@ -475,7 +455,7 @@ def test_latest_is_resolved_to_a_concrete_version(resolvable):
 def test_resolution_is_cached_for_the_process(resolvable):
     for _ in range(5):
         cdn.maidr_js_cdn_url()
-        cdn.maidr_css_cdn_url()
+        cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
 
     assert len(resolvable) == 1, "version lookup must not repeat per render"
 
@@ -536,7 +516,7 @@ def test_offline_falls_back_to_the_bundled_version(monkeypatch):
     # Failure is cached too, so an offline session does not stall on a
     # doomed request for every figure it renders.
     cdn.maidr_js_cdn_url()
-    cdn.maidr_css_cdn_url()
+    cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
     assert len(calls) == len(cdn._RESOLVER_ENDPOINTS)
 
 

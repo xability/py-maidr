@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 #
-# Resolve, download, and verify the bundled ``maidr.js``, ``maidr.css`` and
+# Resolve, download, and verify the bundled ``maidr.js`` and
 # ``maidr-math.css`` assets, plus the ``dotpad-sdk.json`` manifest when the
-# release ships one.  Shared by the release workflow
-# (``release.yml``, release-time refresh) and the manual refresh workflow
-# (``update-maidr-js.yml``) so the
+# release ships one.  The tarball's ``maidr.css`` is left behind on purpose:
+# since maidr 3.75.1 it is a placeholder with no rules in it, and py-maidr
+# stopped shipping it when ``bundled_css_path()`` was removed (#333).
+#
+# Shared by the release workflow (``release.yml``, release-time refresh) and
+# the manual refresh workflow (``update-maidr-js.yml``) so the
 # download + integrity-check logic lives in exactly one place and cannot
 # drift between the two.
 #
@@ -173,10 +176,9 @@ if ! grep -qx 'package/dist/maidr-math.css' <<<"$TARBALL_FILES"; then
 fi
 
 tar -xzf "$TGZ" -C "$WORK" \
-  package/dist/maidr.js package/dist/maidr.css package/dist/maidr-math.css
+  package/dist/maidr.js package/dist/maidr-math.css
 mkdir -p "$DEST_DIR"
 cp "$WORK/package/dist/maidr.js" "$DEST_DIR/maidr.js"
-cp "$WORK/package/dist/maidr.css" "$DEST_DIR/maidr.css"
 cp "$WORK/package/dist/maidr-math.css" "$DEST_DIR/maidr-math.css"
 printf "%s\n" "$VERSION" > "$DEST_DIR/VERSION"
 
@@ -230,10 +232,9 @@ fi
 # masquerading as JS / CSS.  The check is a positive match: fail when the
 # payload *starts* with an HTML marker.
 test -s "$DEST_DIR/maidr.js"
-test -s "$DEST_DIR/maidr.css"
 test -s "$DEST_DIR/maidr-math.css"
 test -s "$DEST_DIR/VERSION"
-for asset in maidr.js maidr.css maidr-math.css; do
+for asset in maidr.js maidr-math.css; do
   if head -c 128 "$DEST_DIR/${asset}" | grep -qiE "^[[:space:]]*<!DOCTYPE|^[[:space:]]*<html"; then
     echo "${asset} looks like an HTML error page" >&2
     exit 1
