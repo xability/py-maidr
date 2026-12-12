@@ -235,6 +235,8 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
     * Note: With `inner="quart"`, the three quartile lines are read in place of the inner box: the 25%, 50% and 75% values are the lines' own and each is outlined on its line, and the minimum and maximum are the group's smallest and largest value, which the chart does not mark. The outline on the 25% and 75% lines needs maidr.js 5.0.0 or newer.
 
+    * Note: On a log axis (`log_scale=`, or axes already log-scaled when the violin is drawn), seaborn computes the inner box on the logarithms of the values and draws it back in data units, and the box is read as drawn: the median of an even-sized group is the geometric mean of the middle two values, not their average, and the whiskers reach 1.5 times the interquartile range of the logarithms. The same holds for the lines of `inner="quart"`. A scale set after the call (`ax.set_yscale("log")`) does not change what seaborn drew, and the box is read on the values.
+
     * Note: With `hue=` and no categorical variable (`sns.violinplot(df, y="y", hue="h")`), each hue level is read as a violin of its own, named by the level, as seaborn draws it.
 
     * Note: With `inner="point"` or `inner="stick"`, the observations drawn inside each violin are read as a layer of points per violin, after the KDE layer, and there is no box layer.
