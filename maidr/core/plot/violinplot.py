@@ -245,7 +245,13 @@ class ViolinBoxStatsCalculator:
         """
         Compute Tukey box stats (seaborn convention).
 
-        Min/max are the extreme values *within* the Tukey fences.
+        Min/max are the whisker ends ``matplotlib.cbook.boxplot_stats``
+        gives, which is what seaborn's inner box draws: the most extreme
+        observation *within* the Tukey fences, or the quartile itself when
+        that observation lies inside the box. Without the second rule a
+        small or lopsided group read a whisker end the chart does not draw,
+        on the wrong side of its quartile: for ``[1, 2, 3, 10]`` the maximum
+        read 3.0 while q3 read 4.75 and the whisker is drawn to 4.75.
         """
         values = np.asarray(values)
         values = values[~np.isnan(values)]
@@ -269,6 +275,9 @@ class ViolinBoxStatsCalculator:
         else:
             min_val = float(values.min())
             max_val = float(values.max())
+        # boxplot_stats: a whisker never ends inside the box.
+        min_val = min(min_val, q1)
+        max_val = max(max_val, q3)
 
         return {
             MaidrKey.MIN.value: min_val,
