@@ -298,6 +298,8 @@ class TestTheCandlestickWithAGap:
     def test_a_highlight_after_the_gap_lands_on_its_own_candle(self):
         from lxml.cssselect import CSSSelector
 
+        from tests.core.plot.drawn_css import for_cssselect
+
         frame, plot = self._candlestick(gap=1)
         root = self._svg(plot.ax.get_figure())
         tree = root.getroottree()
@@ -321,7 +323,7 @@ class TestTheCandlestickWithAGap:
             ("wickLow", wicks[2]),
             ("wickHigh", wicks[len(frame) + 2]),
         ):
-            found = CSSSelector(selectors[key][1])(root)
+            found = CSSSelector(for_cssselect(selectors[key][1]))(root)
             assert [tree.getpath(e) for e in found] == [tree.getpath(drawn)]
 
     def test_every_candle_owns_one_body_and_two_wicks(self):
@@ -329,6 +331,8 @@ class TestTheCandlestickWithAGap:
         # candle resolves to a single path with geometry for each kind, and
         # its two wicks stand at the same x, so none of them is the gap's.
         from lxml.cssselect import CSSSelector
+
+        from tests.core.plot.drawn_css import for_cssselect
 
         _, plot = self._candlestick(gap=1)
         root = self._svg(plot.ax.get_figure())
@@ -339,7 +343,7 @@ class TestTheCandlestickWithAGap:
         for index in range(len(candles)):
             wick_x = set()
             for key in ("body", "wickLow", "wickHigh"):
-                found = CSSSelector(selectors[key][index])(root)
+                found = CSSSelector(for_cssselect(selectors[key][index]))(root)
                 assert len(found) == 1
                 geometry = found[0].get("d")
                 assert geometry is not None

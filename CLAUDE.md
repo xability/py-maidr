@@ -14,7 +14,7 @@ py-maidr (`maidr`) is a Python library that makes matplotlib/seaborn visualizati
 | Run all tests | `uv run pytest -vvv` |
 | Run single test file | `uv run pytest tests/core/test_figure_manager.py -vvv` |
 | Run single test by name | `uv run pytest tests/core/test_figure_manager.py::test_get_axes_from_none -vvv` |
-| Lint (check) | `ruff check --diff` |
+| Lint (check) | `ruff check` |
 | Lint (auto-fix) | `ruff check --fix` |
 | Check lockfile | `uv lock --check` |
 

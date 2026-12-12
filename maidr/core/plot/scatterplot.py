@@ -15,6 +15,7 @@ from maidr.core.plot import MaidrPlot
 from maidr.core.plot.maidr_plot import group_name_of
 from maidr.exception import ExtractionError
 from maidr.util.artist_label import series_name
+from maidr.util.drawn_selector import nth_drawn
 from maidr.util.grid_axes import tick_step
 from maidr.util.hue_groups import grouped_by_name
 from maidr.util.mixin import CollectionExtractorMixin, LineExtractorMixin
@@ -516,6 +517,16 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
         in a given collection, and the optimized form has no ``<path>``
         child (its ``<defs>`` path is a grandchild), so ``path:nth-of-type``
         counts the points and nothing else.
+
+        The inline form is counted among the paths matplotlib drew
+        (:func:`~maidr.util.drawn_selector.nth_drawn`). maidr.js resolves one
+        layer after another and puts a copy of each point it found straight
+        after it, in the same ``<g>``, so the second group's
+        ``path:nth-of-type(n)`` counted the first group's copies: measured in
+        Chromium on ``scatterplot(hue=, style=)``, four of the second group's
+        six points were outlined on the first group's markers. The ``<use>``
+        form is left as it is: a ``<use>``'s copy goes inside the point's own
+        ``<g>``, so the count of ``<g>`` children never changes.
         """
         if self._group_members is None:
             return ["g[maidr='true'] > g > use, g[maidr='true'] > path"]
@@ -528,7 +539,7 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
                 return []
             selectors.append(
                 f"g[id='{gid}'] > g:nth-of-type({position + 1}) > use, "
-                f"g[id='{gid}'] > path:nth-of-type({position + 1})"
+                + nth_drawn(f"g[id='{gid}']", position + 1)
             )
         return selectors
 

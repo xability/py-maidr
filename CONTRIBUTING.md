@@ -58,7 +58,7 @@ Ruff is the only linter and formatter. It is pinned to the same version in
 
 ```sh
 uv run ruff check --fix   # what the pre-commit hook runs
-uv run ruff check --diff  # what CI checks
+uv run ruff check         # what CI checks: fails on any finding
 uv run ruff format        # reformat
 ```
 
@@ -66,7 +66,7 @@ Style: PEP 8 with 88-character lines, type annotations on every function, and
 NumPy-style docstrings on every public function and class. The package still
 supports Python 3.9, so a module that writes `X | Y` in an annotation needs
 `from __future__ import annotations` at the top (ruff rule `FA102` flags this,
-and CI checks it separately).
+and CI fails on it).
 
 ## Dependencies
 

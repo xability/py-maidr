@@ -50,6 +50,11 @@ class ViolinBoxPlot(MaidrPlot):
         sns_box_lines : list[dict] | None
             Per-violin classified Line2D objects from seaborn inner box.
             Each dict has keys ``whisker``, ``iq``, ``median``.
+        value_transform : matplotlib.transforms.Transform | None
+            The measurement axis' scale transform when seaborn drew the
+            violins, given only when that axis was not linear. The Tukey
+            statistics are then taken on the scaled axis, as seaborn draws
+            them; see ``ViolinBoxStatsCalculator.compute_on_scale``.
     """
 
     def __init__(self, ax: Axes, **kwargs) -> None:
@@ -60,6 +65,7 @@ class ViolinBoxPlot(MaidrPlot):
         self._orientation: str = kwargs.get("orientation", "vert")
         self._violin_options: dict[str, Any] | None = kwargs.get("violin_options", None)
         self._use_full_range: bool = kwargs.get("use_full_range", False)
+        self._value_transform = kwargs.get("value_transform", None)
 
         # Artist references for selector extraction.
         self._mpl_artists: dict | None = kwargs.get("mpl_artists", None)
@@ -140,6 +146,10 @@ class ViolinBoxPlot(MaidrPlot):
         for group, vals in zip(groups, self._values):
             if self._use_full_range:
                 stats = ViolinBoxStatsCalculator.compute_full_range(vals)
+            elif self._value_transform is not None:
+                stats = ViolinBoxStatsCalculator.compute_on_scale(
+                    vals, self._value_transform
+                )
             else:
                 stats = ViolinBoxStatsCalculator.compute(vals)
 

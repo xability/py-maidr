@@ -41,7 +41,7 @@ mark their own docs the same way.
 | `LINE` | `line` | `ax.plot`, `sns.lineplot` |
 | `PIE` | `pie` | `ax.pie` |
 | `SCATTER` | `point` | `ax.scatter`, `sns.scatterplot` |
-| `SMOOTH` | `smooth` | `sns.regplot`, `sns.lmplot` |
+| `SMOOTH` | `smooth` | `sns.regplot`, `sns.lmplot`, `sns.residplot(lowess=True)` |
 | `STACKED` | `stacked_bar` | stacked bars |
 | `STEP` | `step` | `ax.step` |
 | `VIOLIN_BOX` | `violin_box` | `sns.violinplot` |
@@ -267,6 +267,13 @@ that does read keeps that chart's reading untouched.
 
 `ax.table` draws no marks at all, so a figure holding only a table is reported
 as empty, which is accurate.
+
+seaborn's filled bivariate density, `sns.kdeplot(x=..., y=..., fill=True)` and
+its figure-level spellings, draws through `ax.contourf` and is read all the
+same, as `contour`. Its bands are not what is read: seaborn hands `contourf` the
+density grid and the levels, and maidr reads the level curves of that grid,
+which are the curves the unfilled call draws. A `contourf` called directly
+stays unread.
 
 Every other `Axes` method that draws marks is read as one of the types above:
 `imshow`, `matshow`, `spy`, `specgram` and `hist2d` as `heat`; `stem`, `acorr` and `xcorr`

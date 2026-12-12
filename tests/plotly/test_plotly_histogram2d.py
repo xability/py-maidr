@@ -32,6 +32,7 @@ import pytest
 # does, so a minimal install skips rather than failing at collection.
 pytest.importorskip("plotly")
 
+import numpy as np  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
 
 from maidr.core.enum.plot_type import PlotType  # noqa: E402
@@ -93,8 +94,8 @@ def test_a_cell_is_named_by_the_range_it_covers() -> None:
     """
     (layer,) = _layers(_histogram2d(**CORNER, **BINS))
 
-    assert layer["data"]["x"] == ["0 – 2", "2 – 4"]
-    assert layer["data"]["y"] == ["2 – 4", "0 – 2"]
+    assert layer["data"]["x"] == ["0 through 2", "2 through 4"]
+    assert layer["data"]["y"] == ["2 through 4", "0 through 2"]
 
 
 def test_a_two_dimensional_axis_is_binned_more_coarsely() -> None:
@@ -110,7 +111,11 @@ def test_a_two_dimensional_axis_is_binned_more_coarsely() -> None:
 
     (layer,) = _layers(_histogram2d(x=values, y=values))
 
-    assert layer["data"]["x"] == ["-0.5 – 9.5", "9.5 – 19.5", "19.5 – 29.5"]
+    assert layer["data"]["x"] == [
+        "-0.5 through 9.5",
+        "9.5 through 19.5",
+        "19.5 through 29.5",
+    ]
 
 
 def test_an_nbins_hint_is_honored() -> None:
@@ -124,12 +129,12 @@ def test_an_nbins_hint_is_honored() -> None:
     (layer,) = _layers(_histogram2d(x=values, y=values, nbinsx=6, nbinsy=6))
 
     assert layer["data"]["x"] == [
-        "-0.5 – 4.5",
-        "4.5 – 9.5",
-        "9.5 – 14.5",
-        "14.5 – 19.5",
-        "19.5 – 24.5",
-        "24.5 – 29.5",
+        "-0.5 through 4.5",
+        "4.5 through 9.5",
+        "9.5 through 14.5",
+        "14.5 through 19.5",
+        "19.5 through 24.5",
+        "24.5 through 29.5",
     ]
 
 
@@ -180,9 +185,9 @@ def test_a_cell_nothing_landed_in_is_a_zero_or_a_blank_by_histfunc() -> None:
     on a cell the chart leaves unpainted.
     """
     counted = _layers(_histogram2d(**CORNER, **BINS))[0]
-    averaged = _layers(
-        _histogram2d(**CORNER, z=[10, 20, 30], histfunc="avg", **BINS)
-    )[0]
+    averaged = _layers(_histogram2d(**CORNER, z=[10, 20, 30], histfunc="avg", **BINS))[
+        0
+    ]
 
     assert counted["data"]["points"][0][1] == 0.0
     assert averaged["data"]["points"][0][1] is None
@@ -247,9 +252,7 @@ def test_histnorm_rescales_a_cell_the_way_plotly_does(
     [
         pytest.param({}, "Count", id="the-default"),
         pytest.param({"histnorm": "percent"}, "Percent", id="a-normalization"),
-        pytest.param(
-            {"z": [1, 2, 3], "histfunc": "max"}, "Maximum", id="an-aggregate"
-        ),
+        pytest.param({"z": [1, 2, 3], "histfunc": "max"}, "Maximum", id="an-aggregate"),
         pytest.param(
             {"z": [1, 2, 3], "histfunc": "sum", "histnorm": "density"},
             "Density",
@@ -276,9 +279,7 @@ def test_the_third_axis_is_named_for_what_a_cell_holds(
 def test_a_color_bar_the_author_titled_wins() -> None:
     """It is the one thing they may have written about the cells."""
     (layer,) = _layers(
-        _histogram2d(
-            **CORNER, **BINS, colorbar={"title": {"text": "Sightings"}}
-        )
+        _histogram2d(**CORNER, **BINS, colorbar={"title": {"text": "Sightings"}})
     )
 
     assert layer["axes"]["z"]["label"] == "Sightings"
@@ -297,7 +298,7 @@ def test_a_reversed_y_axis_already_counts_from_the_top() -> None:
     (layer,) = _layers(figure)
 
     assert layer["data"]["points"] == [[1.0, 1.0], [1.0, 0.0]]
-    assert layer["data"]["y"] == ["0 – 2", "2 – 4"]
+    assert layer["data"]["y"] == ["0 through 2", "2 through 4"]
 
 
 def test_a_reversed_x_axis_turns_the_columns_over() -> None:
@@ -308,7 +309,7 @@ def test_a_reversed_x_axis_turns_the_columns_over() -> None:
     (layer,) = _layers(figure)
 
     assert layer["data"]["points"] == [[0.0, 1.0], [1.0, 1.0]]
-    assert layer["data"]["x"] == ["2 – 4", "0 – 2"]
+    assert layer["data"]["x"] == ["2 through 4", "0 through 2"]
 
 
 def test_a_histogram2d_on_a_second_subplot_is_scoped_to_it() -> None:
@@ -317,9 +318,7 @@ def test_a_histogram2d_on_a_second_subplot_is_scoped_to_it() -> None:
 
     figure = make_subplots(rows=1, cols=2)
     figure.add_trace(go.Bar(x=["a"], y=[1]), row=1, col=1)
-    figure.add_trace(
-        go.Histogram2d(showscale=False, **CORNER, **BINS), row=1, col=2
-    )
+    figure.add_trace(go.Histogram2d(showscale=False, **CORNER, **BINS), row=1, col=2)
 
     grid = PlotlyMaidr(figure)._flatten_maidr()["subplots"]
 
@@ -376,9 +375,7 @@ def test_a_z_shorter_than_the_samples_shortens_the_pairing() -> None:
     the 1-D path, arrived at again.
     """
     (layer,) = _layers(
-        _histogram2d(
-            x=[1, 1, 1, 3], y=[1, 1, 3, 1], z=[10, 30], histfunc="avg", **BINS
-        )
+        _histogram2d(x=[1, 1, 1, 3], y=[1, 1, 3, 1], z=[10, 30], histfunc="avg", **BINS)
     )
 
     assert layer["data"]["points"] == [[None, None], [20.0, None]]
@@ -408,8 +405,8 @@ def test_a_grid_of_one_cell_is_still_a_grid() -> None:
     )
 
     assert layer["data"]["points"] == [[2.0]]
-    assert layer["data"]["x"] == ["0 – 2"]
-    assert layer["data"]["y"] == ["0 – 2"]
+    assert layer["data"]["x"] == ["0 through 2"]
+    assert layer["data"]["y"] == ["0 through 2"]
 
 
 @pytest.mark.parametrize("histfunc", ["avg", "min", "max"])
@@ -495,3 +492,37 @@ def test_a_normalized_aggregate_scales_its_populated_cells_too(
     )
 
     assert layer["data"]["points"] == expected
+
+
+class TestABlankPartner:
+    """An axis is binned from its own values, a blank partner included.
+
+    Measured against plotly's ``xbins``/``ybins`` in Chromium over 120
+    samples with blanks in either array: binned from the pairs with both
+    coordinates, 19 grids came out other than plotly's.
+    """
+
+    @staticmethod
+    def _figure() -> go.Figure:
+        rng = np.random.default_rng(5)
+        rng.uniform(0, 10, 150)
+        rng.integers(0, 60, 150)
+        v = rng.normal(0, 1, 150)
+        x = [*rng.uniform(0, 10, 40).tolist(), None, "n/a"]
+        return go.Figure(go.Histogram2d(x=x, y=[*v[:40].tolist(), 1, 2]))
+
+    def test_the_other_axis_keeps_plotly_s_bins(self):
+        # Plotly bins y from -2.5 in steps of 1, counting the 1 and the 2
+        # whose x is blank; from the full pairs alone the bins began at -3.
+        layer = PlotlyMaidr(self._figure())._flatten_maidr()["subplots"][0][0][
+            "layers"
+        ][0]
+
+        assert layer["data"]["x"] == ["0 through 5", "5 through 10"]
+        assert list(reversed(layer["data"]["y"])) == [
+            "-2.5 through -1.5",
+            "-1.5 through -0.5",
+            "-0.5 through 0.5",
+            "0.5 through 1.5",
+            "1.5 through 2.5",
+        ]

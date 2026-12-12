@@ -408,13 +408,13 @@ class TestTheRoundUpIsStrict:
         layer = PlotlyMaidr(figure)._flatten_maidr()["subplots"][0][0]["layers"][0]
 
         assert layer["data"]["x"] == [
-            "-2.5 – 2.5",
-            "2.5 – 7.5",
-            "7.5 – 12.5",
-            "12.5 – 17.5",
-            "17.5 – 22.5",
-            "22.5 – 27.5",
-            "27.5 – 32.5",
+            "-2.5 through 2.5",
+            "2.5 through 7.5",
+            "7.5 through 12.5",
+            "12.5 through 17.5",
+            "17.5 through 22.5",
+            "22.5 through 27.5",
+            "27.5 through 32.5",
         ]
 
 

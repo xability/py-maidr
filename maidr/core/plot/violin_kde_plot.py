@@ -42,6 +42,9 @@ class ViolinKdePlot(MaidrPlot):
             Categorical X-axis labels captured at patch time (fallback).
         orientation : str
             ``"vert"`` (default) or ``"horz"``.
+        group_names : list[str] | None
+            One name per violin, in the order of ``kde_lines``, from the
+            groups that drew them. Preferred over the axis when given.
     """
 
     def __init__(self, ax: Axes, **kwargs) -> None:
@@ -52,6 +55,7 @@ class ViolinKdePlot(MaidrPlot):
         self._poly_gids = kwargs.get("poly_gids", [])
         self._x_levels = kwargs.get("x_levels", None)
         self._orientation = kwargs.get("orientation", "vert")
+        self._group_names = kwargs.get("group_names", None)
 
     # ------------------------------------------------------------------
     # Selector
@@ -76,9 +80,16 @@ class ViolinKdePlot(MaidrPlot):
         template matplotlib puts in ``<defs>``. The descendant form this was
         matched that template as well, and only worked because maidr.js
         prefers a ``<use>`` when a violin's selector matches both.
+
+        Without the gids no violin can be named, and no selector is emitted
+        (:meth:`render`). The ``violinplot`` patches always pass them; only a
+        layer built by hand reaches this, and the selector it was given,
+        ``g[id^='maidr-'] path``, matched every path of every maidr group in
+        the figure: measured, 10 paths for one violin beside a three-point
+        scatter (#1030).
         """
         if not self._poly_gids:
-            return ["g[id^='maidr-'] path"]
+            return []
 
         gids = (
             list(reversed(self._poly_gids))
@@ -152,8 +163,10 @@ class ViolinKdePlot(MaidrPlot):
     # Rendering
     # ------------------------------------------------------------------
     def render(self) -> dict:
-        """Add ``orientation`` to the base schema."""
+        """Add ``orientation`` to the base schema, and drop an empty selector."""
         schema = super().render()
+        if not schema.get(MaidrKey.SELECTOR):
+            schema.pop(MaidrKey.SELECTOR, None)
         schema[MaidrKey.ORIENTATION] = self._orientation
         return schema
 
@@ -162,7 +175,8 @@ class ViolinKdePlot(MaidrPlot):
     # ------------------------------------------------------------------
     def _resolve_x_levels(self) -> list[str] | None:
         """
-        Resolve categorical labels with a 3-strategy fallback chain.
+        Resolve categorical labels: the group names the patch paired with
+        the bodies when it could, then a 3-strategy fallback chain.
 
         For vertical violins categories are on the X-axis; for horizontal
         violins they are on the Y-axis.
@@ -193,6 +207,15 @@ class ViolinKdePlot(MaidrPlot):
         tick_getter = self.ax.get_yticklabels if is_horz else self.ax.get_xticklabels
         maidr_key = MaidrKey.Y if is_horz else MaidrKey.X
         violin_count = len(self._kde_lines)
+
+        # The groups that drew the violins, when the patch could pair them
+        # (seaborn; see `maidr/patch/violin_body_names.py`). Ahead of the
+        # axis, whose ticks name categories rather than violins: a hue puts
+        # several violins at one tick, and a group without variance has a
+        # tick and no violin, so a count that happens to agree would still
+        # pair the ticks with the wrong violins.
+        if self._group_names and len(self._group_names) == violin_count:
+            return list(self._group_names)
 
         # Strategy 1 — current tick labels on the axes.
         try:

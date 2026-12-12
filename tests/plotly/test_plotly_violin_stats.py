@@ -245,3 +245,60 @@ def test_a_shifted_sample_shifts_its_curve() -> None:
     assert math.isclose(original.bandwidth, shifted.bandwidth, rel_tol=1e-12)
     assert np.allclose(original.positions + shift, shifted.positions)
     assert np.allclose(original.density, shifted.density)
+
+
+class TestATraceSOwnDensityOptions:
+    """A trace's own ``bandwidth``, ``spanmode`` and ``span`` (#1035).
+
+    Ported from plotly.js's ``calcBandwidth`` and ``calcSpan``. Measured
+    against plotly's ``calcdata`` in Chromium over 80 generated traces, every
+    position and density agreed; ``tests/browser/test_plotly_violin_outline.py``
+    marks such curves only where they are the one plotly bound to the path.
+    These pin the rules.
+    """
+
+    SAMPLE = np.array([0.0, 1.0, 1.5, 2.0, 4.0])
+
+    def test_a_bandwidth_is_used_as_given(self):
+        stats = violin_stats(self.SAMPLE, bandwidth=0.6)
+
+        assert stats.bandwidth == 0.6
+        assert stats.positions[0] == pytest.approx(-1.2)
+        assert stats.positions[-1] == pytest.approx(5.2)
+
+    def test_a_bandwidth_is_kept_above_a_ten_thousandth_of_the_range(self):
+        assert violin_stats(self.SAMPLE, bandwidth=1e-9).bandwidth == 4e-4
+
+    def test_a_bandwidth_of_nothing_is_the_rule(self):
+        assert violin_stats(self.SAMPLE, bandwidth=0).bandwidth == (
+            violin_stats(self.SAMPLE).bandwidth
+        )
+
+    def test_a_hard_span_runs_from_the_least_value_to_the_greatest(self):
+        stats = violin_stats(self.SAMPLE, spanmode="hard")
+
+        assert stats.positions[0] == 0.0
+        assert stats.positions[-1] == pytest.approx(4.0)
+
+    def test_a_span_given_is_manual(self):
+        stats = violin_stats(self.SAMPLE, span=(-1.0, 3.0))
+
+        assert stats.positions[0] == -1.0
+        assert stats.positions[-1] == pytest.approx(3.0)
+
+    def test_an_end_that_is_none_is_the_soft_one(self):
+        soft = violin_stats(self.SAMPLE)
+        stats = violin_stats(self.SAMPLE, spanmode="manual", span=(math.nan, 3.0))
+
+        assert stats.positions[0] == soft.positions[0]
+
+    def test_a_span_running_backwards_draws_nothing(self):
+        assert violin_stats(self.SAMPLE, span=(3.0, -1.0)) is None
+
+    def test_one_value_with_a_bandwidth_is_a_curve(self):
+        # Plotly computes a density for it, where without a bandwidth it
+        # draws a single point.
+        stats = violin_stats(np.array([2.0, 2.0, 2.0]), bandwidth=0.3)
+
+        assert len(stats.positions) > 1
+        assert stats.positions[0] == pytest.approx(1.4)

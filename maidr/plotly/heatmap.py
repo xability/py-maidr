@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
+from maidr.plotly.date_bins import instants
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list, colorbar_title
 
 class PlotlyHeatmapPlot(PlotlyPlot):
@@ -114,6 +116,29 @@ class PlotlyHeatmapPlot(PlotlyPlot):
                 return [float(v) for v in cells]
         return [self._to_native(v) for v in cells]
 
+    def _cell_position(self, letter: str, index: int) -> Any:
+        """Where plotly places cell ``index`` of a trace that names no cells.
+
+        Parameters
+        ----------
+        letter : str
+            ``"x"`` or ``"y"``.
+        index : int
+            The cell's index in the trace's ``z``.
+
+        Returns
+        -------
+        Any
+            ``x0 + index * dx`` (``y0``/``dy`` on y), or ``index`` when
+            either is not a number -- a date ``x0``, which this does not
+            place.
+        """
+        start = self._trace.get(f"{letter}0", 0)
+        step = self._trace.get(f"d{letter}", 1)
+        if not (self._looks_numeric(start) and self._looks_numeric(step)):
+            return index
+        return self._to_native(start) + index * self._to_native(step)
+
     def _extract_plot_data(self) -> dict:
         # ``z`` is the one two-dimensional array a trace carries, so it is
         # also the one whose exported spec names a ``shape``; decoding it
@@ -124,6 +149,8 @@ class PlotlyHeatmapPlot(PlotlyPlot):
 
         # Convert z matrix to list of lists of native floats
         points = [self._native_row(row) for row in z]
+        if self._trace.get("transpose"):
+            points = _transposed(points)
 
         x_labels = [self._to_native(v) for v in as_list(x)] if x is not None else None
         y_labels = [self._to_native(v) for v in as_list(y)] if y is not None else None
@@ -136,6 +163,10 @@ class PlotlyHeatmapPlot(PlotlyPlot):
 
         y_backwards = self._axis_runs_backwards(self._yaxis_name)
         x_backwards = self._axis_runs_backwards(self._xaxis_name)
+        y_descends = self._coordinates_descend("y", self._yaxis_name, len(points))
+        x_descends = rectangular and self._coordinates_descend(
+            "x", self._xaxis_name, width
+        )
 
         # The trace's order is not necessarily the drawn one: ``categoryorder``
         # sorts an axis and leaves ``x``, ``y`` and ``z`` alone (#489). Both of
@@ -145,6 +176,8 @@ class PlotlyHeatmapPlot(PlotlyPlot):
             resolved = self._drawn_category_order(self._yaxis_name, y_labels)
             if resolved is not None:
                 rows = resolved
+        if y_descends:
+            rows.reverse()
 
         cols = list(range(width))
         if rectangular:
@@ -152,6 +185,8 @@ class PlotlyHeatmapPlot(PlotlyPlot):
                 resolved = self._drawn_category_order(self._xaxis_name, x_labels)
                 if resolved is not None:
                     cols = resolved
+            if x_descends:
+                cols.reverse()
             # Inside the guard with the sort: reversing a ragged grid's columns
             # would index past the end of its short rows.
             if x_backwards:
@@ -179,19 +214,85 @@ class PlotlyHeatmapPlot(PlotlyPlot):
         if x_labels is not None:
             if len(x_labels) == width:
                 result[MaidrKey.X] = [x_labels[col] for col in cols]
-            elif x_backwards:
+            elif x_backwards != x_descends:
                 result[MaidrKey.X] = list(reversed(x_labels))
             else:
                 result[MaidrKey.X] = x_labels
         if y_labels is not None:
             if len(y_labels) == len(rows):
                 result[MaidrKey.Y] = [y_labels[row] for row in rows]
-            elif y_backwards:
+            elif y_backwards != y_descends:
                 result[MaidrKey.Y] = y_labels
             else:
                 result[MaidrKey.Y] = list(reversed(y_labels))
 
+        # maidr.js cannot open a heat layer that lacks either: measured with
+        # the bundled 4.18.1, a page for ``go.Heatmap(z=...)`` or
+        # ``px.imshow(array)`` stopped with "t.x is not iterable" and no
+        # key reached the chart. Plotly places such a trace's cells at
+        # ``x0 + i * dx`` (``0, 1, 2, ...`` by default) and ticks them so.
+        if x_labels is None:
+            result[MaidrKey.X] = [self._cell_position("x", col) for col in cols]
+        if y_labels is None:
+            result[MaidrKey.Y] = [self._cell_position("y", row) for row in rows]
+
         return result
+
+    def _coordinates_descend(self, letter: str, axis_name: str, count: int) -> bool:
+        """Whether the trace places its cells from the far end of an axis back.
+
+        Plotly draws a heatmap's cell ``i`` at its ``i``-th coordinate, not at
+        the ``i``-th place from the axis origin. On a numeric or date axis a
+        coordinate list that falls -- ``y=[2020, 2010]``, or a ``dy`` below
+        zero -- puts the first row at the top and the first column at the
+        right. Measured in Chromium on plotly.js: ``go.Heatmap(z=[[1, 2, 3],
+        [4, 5, 6]], y=[10, 0])`` draws ``[1, 2, 3]`` on top, and
+        ``x=[3, 2, 1]`` draws each row right to left.
+
+        A category axis places its categories in the order the trace names
+        them whatever their values (measured: ``y=[10, 5, 0]`` with
+        ``type="category"`` draws ``10`` at the bottom), and its sorts are
+        :meth:`_drawn_category_order`'s. A list that neither rises nor falls
+        throughout draws cells that overlap one another, which has no single
+        order to read, so it is left as the trace gives it.
+
+        Parameters
+        ----------
+        letter : str
+            ``"x"`` or ``"y"``.
+        axis_name : str
+            The layout key for the axis, e.g. ``"yaxis2"``.
+        count : int
+            How many cells the grid has along this axis.
+
+        Returns
+        -------
+        bool
+            True when the coordinates fall all the way along the axis.
+        """
+        axis = self._layout.get(axis_name, {})
+        if isinstance(axis, dict) and axis.get("type") == "category":
+            return False
+
+        coordinates = self._trace.get(letter)
+        if coordinates is None or self._trace.get(f"{letter}type") == "scaled":
+            # Placed from ``x0``/``dx`` (``y0``/``dy``): one step per cell.
+            try:
+                return float(self._trace.get(f"d{letter}", 1)) < 0
+            except (TypeError, ValueError):
+                return False
+
+        labels = as_list(coordinates)
+        # Centres, one per cell, or edges, one more than the cells.
+        if count < 2 or len(labels) not in (count, count + 1):
+            return False
+        if all(self._looks_numeric(label) for label in labels):
+            positions = [float(label) for label in labels]
+        else:
+            positions = [float(v) for v in instants(coordinates)]
+            if any(math.isnan(v) for v in positions):
+                return False
+        return all(a > b for a, b in zip(positions, positions[1:]))
 
     def _extract_axes_data(self) -> dict:
         """Extract per-axis ``AxisConfig`` objects, including ``z`` for heatmaps.
@@ -205,3 +306,28 @@ class PlotlyHeatmapPlot(PlotlyPlot):
         if z_label:
             base[MaidrKey.Z] = self._axis_config(label=z_label)
         return base
+
+
+def _transposed(rows: list[list]) -> list[list]:
+    """A ``transpose=True`` trace's grid as plotly draws it.
+
+    Plotly reads such a trace's ``z[i][j]`` as the cell in column ``i`` and
+    row ``j``, and labels the drawn columns with ``x``. A short row leaves the
+    cells it lacks blank, as plotly draws them (measured:
+    ``[[1, 2], [3], [5, 6]]`` draws a blank between ``2`` and ``6``).
+
+    Parameters
+    ----------
+    rows : list of list
+        The trace's ``z``, one list per entry.
+
+    Returns
+    -------
+    list of list
+        The drawn grid, row ``0`` at the axis origin.
+    """
+    height = max((len(row) for row in rows), default=0)
+    return [
+        [row[index] if index < len(row) else None for row in rows]
+        for index in range(height)
+    ]

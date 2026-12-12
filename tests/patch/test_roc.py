@@ -215,8 +215,8 @@ def test_each_curve_gets_a_selector_naming_its_own_line():
     selectors = layers(fig)[0][MaidrKey.SELECTOR]
 
     assert selectors == [
-        f"g[id='{first.line_.get_gid()}'] path",
-        f"g[id='{second.line_.get_gid()}'] path",
+        f"g[id='{first.line_.get_gid()}'] > path",
+        f"g[id='{second.line_.get_gid()}'] > path",
     ]
 
 

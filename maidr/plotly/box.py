@@ -9,6 +9,8 @@ import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
+from maidr.plotly.date_bins import date_options, instants, placed_unread
+from maidr.plotly.histogram import as_numeric, is_temporal_sample
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
 from maidr.plotly.violin_stats import QUANTILE_METHOD
 
@@ -35,13 +37,21 @@ _logger = logging.getLogger(__name__)
 #: had before. Each box's ``g.points``, which holds its outliers, carries the
 #: same key as ``data-maidr-box-points``.
 #:
+#: When plotly draws the chart again (``plotly_afterplot``: a responsive
+#: figure resized), the parts are drawn again in place: the same elements
+#: take the new geometry, which maidr.js's outline follows as of
+#: xability/maidr#1871. Measured before: after the page narrowed from 1200 to
+#: 700 pixels, a part stayed where the box had been.
+#:
 #: The key is read off the data plotly bound to the element it drew. A box
 #: drawn from samples is keyed by the first of them in the trace's arrays,
 #: ``s7``, which pairs it with the box the reader made of the same samples
 #: whatever order plotly drew the boxes in -- including the orders the reader
 #: cannot resolve, an aggregate ``categoryorder``. A box with no samples of
 #: its own, a precomputed one, is keyed by its place among its trace's boxes,
-#: which plotly draws in the order the trace lists them.
+#: which plotly draws in the order the trace lists them. A part is looked up
+#: only among its trace's group (``.boxlayer > g``), where no two boxes share
+#: a key: a sample belongs to one box, and places differ and carry no ``s``.
 SPLIT_BOXES_JS = r"""
     function maidrSplitBoxes(svg) {
         // Scoped as the selectors are: a range slider's copy of the plot
@@ -143,32 +153,61 @@ SPLIT_BOXES_JS = r"""
         return parts;
     }
 
+    // Draws the box's parts beside it, or, where they are there already --
+    // plotly has drawn the chart again -- gives the same elements the new
+    // geometry, so maidr.js's outline of a part follows it. A part whose
+    // kind of shape changed is replaced, and one the box no longer has is
+    // taken away.
     function maidrSplitBox(box, key) {
         var svgNS = 'http://www.w3.org/2000/svg';
         var d = box.getAttribute('d') || '';
         var parts = maidrBoxParts(d);
         var names = ['iq', 'min', 'q1', 'q2', 'q3', 'max'];
         var after = box;
+        // The parts drawn for this box before, by name, in one pass.
+        var drawn = {};
+        var siblings = box.parentNode ? box.parentNode.children : [];
+        for (var s = 0; s < siblings.length; s++) {
+            var named = siblings[s].getAttribute('data-maidr-box-part');
+            if (named !== null) drawn[named] = siblings[s];
+        }
         for (var i = 0; i < names.length; i++) {
+            var name = key + ' ' + names[i];
+            var part = drawn[name] || null;
             var shape = parts ? parts[names[i]] : d;
+            var tag = typeof shape === 'string' ? 'path' : 'line';
+            if (part && (shape === undefined || part.tagName.toLowerCase() !== tag)) {
+                part.parentNode.removeChild(part);
+                part = null;
+            }
             if (shape === undefined) continue;
-            var part;
-            if (typeof shape === 'string') {
-                part = document.createElementNS(svgNS, 'path');
+            if (!part) {
+                part = document.createElementNS(svgNS, tag);
+                part.setAttribute('visibility', 'hidden');
+                part.setAttribute('data-maidr-box-part', name);
+                after.insertAdjacentElement('afterend', part);
+            }
+            if (tag === 'path') {
                 part.setAttribute('d', shape);
             } else {
-                part = document.createElementNS(svgNS, 'line');
                 part.setAttribute('x1', shape[0]);
                 part.setAttribute('y1', shape[1]);
                 part.setAttribute('x2', shape[2]);
                 part.setAttribute('y2', shape[3]);
             }
             part.setAttribute('style', box.getAttribute('style') || '');
-            part.setAttribute('visibility', 'hidden');
-            part.setAttribute('data-maidr-box-part', key + ' ' + names[i]);
-            after.insertAdjacentElement('afterend', part);
             after = part;
         }
+    }
+
+    // Draws the parts again in place each time plotly draws the chart
+    // again (a responsive figure's resize), with one listener per chart.
+    function maidrWatchBoxes(svg, gd) {
+        if (!gd || !gd.on || gd.__maidrBoxesWatched) return;
+        gd.__maidrBoxesWatched = true;
+        gd.on('plotly_afterplot', function() {
+            maidrSplitBoxes(svg);
+        });
     }
 """
 
@@ -356,6 +395,133 @@ def first_samples(positions: list, samples: list) -> dict:
         if math.isfinite(value):
             first[position] = index
     return first
+
+
+def samples_on_dates(
+    plot: PlotlyPlot, traces: list[dict], axis_traces: list[dict] | None = None
+) -> bool:
+    """
+    Whether plotly reads the boxes' samples on a date axis.
+
+    Parameters
+    ----------
+    plot : PlotlyPlot
+        The layer, for its axes and the layout.
+    traces : list[dict]
+        The layer's box traces.
+    axis_traces : list[dict], optional
+        Every drawn trace on the layer's axes, in the figure's order, which
+        plotly types an axis from; the layer's own traces where not given.
+
+    Returns
+    -------
+    bool
+        True when the value axis is a date axis to plotly: declared one, or
+        left to plotly and given dates by the first trace that has values
+        on it (see :func:`~maidr.plotly.histogram.is_temporal_sample`).
+    """
+    horizontal = any(_trace_is_horizontal(trace) for trace in traces)
+    axis = plot._layout.get(plot._xaxis_name if horizontal else plot._yaxis_name)
+    return axis_holds_dates(axis, "x" if horizontal else "y", axis_traces or traces)
+
+
+def axis_holds_dates(axis: Any, letter: str, traces: list[dict]) -> bool:
+    """
+    Whether plotly makes an axis a date axis, as its ``setAutoType`` does.
+
+    Parameters
+    ----------
+    axis : Any
+        The layout's entry for the axis.
+    letter : str
+        ``"x"`` or ``"y"``, which of a trace's arrays the axis reads.
+    traces : list[dict]
+        The drawn traces on the axis, in the figure's order.
+
+    Returns
+    -------
+    bool
+        True for an axis declared a date axis, and for one left to plotly
+        whose first trace with values on it gives dates.
+    """
+    axis_type = axis.get("type") if isinstance(axis, dict) else None
+    first = next((t.get(letter) for t in traces if t.get(letter) is not None), None)
+    if first is None:
+        # No trace holds values on it -- precomputed boxes carry theirs in
+        # `q1`, `median` and `q3` -- so only a declared type makes it one.
+        return axis_type == "date"
+    return is_temporal_sample(first, axis_type)
+
+
+def box_samples(values: list, dates: bool, label: str) -> np.ndarray | None:
+    """
+    A box's samples as the numbers plotly computes its statistics on.
+
+    On a date axis a sample is the instant plotly places it at: the
+    wall-clock time written in it, as epoch milliseconds in UTC (see
+    :func:`~maidr.plotly.date_bins.instants`). A word or a blank is no
+    sample to plotly there, as a word is none on a numeric axis.
+
+    Parameters
+    ----------
+    values : list
+        The samples as the trace holds them.
+    dates : bool
+        Whether the value axis is a date axis, from :func:`samples_on_dates`.
+    label : str
+        The box's name, for the warning when it is dropped.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        The samples, ``nan`` where plotly reads none; ``None``, with a
+        warning, where a sample is a date plotly places and this does not
+        read (a two-digit year, a number), so the box is dropped rather than
+        summarized without it.
+    """
+    if not dates:
+        return as_numeric(values)
+    sample = instants(values)
+    if placed_unread(values, sample):
+        _logger.warning(
+            "maidr: box %r holds a date maidr cannot place as plotly does; "
+            "dropping it.",
+            label or "<unnamed>",
+        )
+        return None
+    return sample
+
+
+def date_axis_format(boxes: list[dict]) -> dict:
+    """
+    The format of a value axis whose statistics are instants.
+
+    Parameters
+    ----------
+    boxes : list[dict]
+        The boxes' statistics, in epoch milliseconds.
+
+    Returns
+    -------
+    dict
+        A ``date`` format read in UTC, naming the time of day where any
+        statistic has one.
+    """
+    values = [
+        value
+        for box in boxes
+        for key in (
+            MaidrKey.MIN,
+            MaidrKey.Q1,
+            MaidrKey.Q2,
+            MaidrKey.Q3,
+            MaidrKey.MAX,
+            MaidrKey.LOWER_OUTLIER,
+            MaidrKey.UPPER_OUTLIER,
+        )
+        for value in np.atleast_1d(box.get(key.value, []))
+    ]
+    return {"type": "date", "dateOptions": date_options(np.array(values, float))}
 
 
 def placed_at(trace: dict) -> list:
@@ -682,6 +848,98 @@ def _precomputed_box(
     return result
 
 
+def precomputed_boxes(trace: dict, dates: bool = False) -> list[tuple]:
+    """
+    Read a trace's precomputed boxes, in the order the trace lists them.
+
+    The order the trace lists them is the order plotly draws them in. Each
+    box comes with where it stands (see `_precomputed_positions`) and the
+    key its marks are found by (see :func:`box_key`).
+
+    Only as many boxes are described as every statistic has a value for.
+    The five arrays are decoded independently, so one of them failing -- a
+    corrupt typed-array spec comes back empty -- would otherwise leave the
+    loop indexing past the end of it. A short layer is the same answer the
+    rest of this module gives to data it cannot read; a crash would take the
+    whole figure with it.
+
+    A box whose quartiles are missing or out of order is dropped too: plotly
+    draws only a flat line there, with nothing to read -- see
+    `_precomputed_box`. The boxes after it keep their places.
+
+    On a date axis plotly reads each statistic as the instant it places a
+    date at, as it reads a sample (see :func:`box_samples`): the wall-clock
+    time written in it, as epoch milliseconds in UTC. A statistic that is
+    not a date is none to plotly there either, so a quartile that is not
+    one costs the box and a fence that is not one gives way to its
+    quartile, as on a numeric axis. A box holding a value plotly places as
+    a date and this does not read (a two-digit year, a number) is dropped,
+    with a warning, rather than read without it.
+
+    Parameters
+    ----------
+    trace : dict
+        The plotly box trace, with ``q1``, ``median`` and ``q3``.
+    dates : bool
+        Whether the value axis is a date axis, from :func:`samples_on_dates`.
+
+    Returns
+    -------
+    list of tuple
+        ``(stats, position, key)`` for each box read.
+    """
+    q1_vals = as_list(trace.get("q1"))
+    median_vals = as_list(trace.get("median"))
+    q3_vals = as_list(trace.get("q3"))
+    lowerfence = as_list(trace.get("lowerfence")) or q1_vals
+    upperfence = as_list(trace.get("upperfence")) or q3_vals
+
+    count = min(
+        len(q1_vals),
+        len(median_vals),
+        len(q3_vals),
+        len(lowerfence),
+        len(upperfence),
+    )
+    if count < len(median_vals):
+        _logger.warning(
+            "maidr: box has %d medians but only %d complete boxes; "
+            "describing those and dropping the rest.",
+            len(median_vals),
+            count,
+        )
+
+    name = trace.get("name") or "box"
+    announced = _precomputed_labels(trace, count)
+    stands_at = _precomputed_positions(trace, count)
+    results = []
+    for i in range(count):
+        label = f"{name} {i + 1}"
+        given = [
+            q1_vals[i],
+            median_vals[i],
+            q3_vals[i],
+            lowerfence[i],
+            upperfence[i],
+        ]
+        if dates:
+            read = instants(given)
+            if placed_unread(given, read):
+                _logger.warning(
+                    "maidr: box %r holds a date maidr cannot place as plotly "
+                    "does; dropping it.",
+                    label,
+                )
+                continue
+            values = [float(value) for value in read]
+        else:
+            values = [PlotlyPlot._to_native(value) for value in given]
+        box = _precomputed_box(*values, label=label, z=announced[i])
+        if box is not None:
+            results.append((box, stands_at[i], box_key(None, i + 1)))
+    return results
+
+
 def _precomputed_labels(trace: dict, count: int) -> list[str]:
     """
     What each of a precomputed trace's boxes is announced as.
@@ -879,9 +1137,12 @@ class PlotlyBoxPlot(PlotlyPlot):
         layout: dict,
         *,
         layer_position: int = 0,
+        axis_traces: list[dict] | None = None,
         **kwargs: str,
     ) -> None:
         super().__init__(trace, layout, PlotType.BOX, **kwargs)
+        # Every drawn trace on the box's axes, which plotly types them from.
+        self._axis_traces = axis_traces
         # Zero-based position of this trace's group among the boxlayer's
         # children. Defaulted for the factory, which sees one trace and has
         # no idea what shares its layer -- the same reason
@@ -894,6 +1155,10 @@ class PlotlyBoxPlot(PlotlyPlot):
         # `box_key`), in the order of the data.
         self._outlier_counts: list[tuple[int, int]] = []
         self._keys: list[str] = []
+        # Whether the samples are dates, and the value axis's format then.
+        # Set by `_extract_plot_data`, which `render()` runs before the axes.
+        self._dates = False
+        self._date_format: dict | None = None
 
     def _get_selector(self) -> list[dict]:
         """Return structured per-box selectors with split outliers.
@@ -913,6 +1178,14 @@ class PlotlyBoxPlot(PlotlyPlot):
                 self._keys or ["1"], self._outlier_counts or [(0, 0)]
             )
         ]
+
+    def _extract_axes_data(self) -> dict:
+        """The axes, the value axis read as dates where the samples are."""
+        axes = super()._extract_axes_data()
+        if self._date_format is not None:
+            value = MaidrKey.X if self._is_horizontal() else MaidrKey.Y
+            axes[value][MaidrKey.FORMAT] = self._date_format
+        return axes
 
     def _position_axis(self) -> str:
         """The layout key of the axis this trace's boxes stand along."""
@@ -944,9 +1217,10 @@ class PlotlyBoxPlot(PlotlyPlot):
         :func:`drawn_positions`.
         """
         drawn = drawn_positions(self, self._position_axis(), placed_at(self._trace))
+        self._dates = samples_on_dates(self, [self._trace], self._axis_traces)
         # Plotly box traces can have pre-computed stats or raw data
         if _has_precomputed_stats(self._trace):
-            boxes = self._extract_precomputed()
+            boxes = precomputed_boxes(self._trace, self._dates)
         else:
             boxes = self._extract_from_raw_data(drawn)
         placed = in_drawn_order(boxes, drawn)
@@ -960,65 +1234,9 @@ class PlotlyBoxPlot(PlotlyPlot):
             )
             for d in data
         ]
+        if self._dates and data:
+            self._date_format = date_axis_format(data)
         return data
-
-    def _extract_precomputed(self) -> list[tuple]:
-        """
-        Extract box stats from pre-computed values in the trace.
-
-        Each box comes with where it stands (see `_precomputed_positions`),
-        in the order the trace lists them, which is the order plotly draws
-        them in.
-
-        Only as many boxes are described as every statistic has a value for.
-        The five arrays are decoded independently, so one of them failing --
-        a corrupt typed-array spec comes back empty -- would otherwise leave
-        the loop indexing past the end of it. A short layer is the same answer
-        the rest of this module gives to data it cannot read; a crash would
-        take the whole figure with it.
-
-        A box whose quartiles are missing or out of order is dropped too:
-        plotly draws only a flat line there, with nothing to read -- see
-        `_precomputed_box`. The boxes after it keep their places.
-        """
-        q1_vals = as_list(self._trace.get("q1"))
-        median_vals = as_list(self._trace.get("median"))
-        q3_vals = as_list(self._trace.get("q3"))
-        lowerfence = as_list(self._trace.get("lowerfence")) or q1_vals
-        upperfence = as_list(self._trace.get("upperfence")) or q3_vals
-
-        count = min(
-            len(q1_vals),
-            len(median_vals),
-            len(q3_vals),
-            len(lowerfence),
-            len(upperfence),
-        )
-        if count < len(median_vals):
-            _logger.warning(
-                "maidr: box has %d medians but only %d complete boxes; "
-                "describing those and dropping the rest.",
-                len(median_vals),
-                count,
-            )
-
-        name = self._trace.get("name") or "box"
-        announced = _precomputed_labels(self._trace, count)
-        stands_at = _precomputed_positions(self._trace, count)
-        results = []
-        for i in range(count):
-            box = _precomputed_box(
-                self._to_native(q1_vals[i]),
-                self._to_native(median_vals[i]),
-                self._to_native(q3_vals[i]),
-                self._to_native(lowerfence[i]),
-                self._to_native(upperfence[i]),
-                label=f"{name} {i + 1}",
-                z=announced[i],
-            )
-            if box is not None:
-                results.append((box, stands_at[i], box_key(None, i + 1)))
-        return results
 
     def _extract_from_raw_data(self, drawn: list | None = None) -> list[tuple]:
         """Compute box plot statistics from raw data.
@@ -1053,7 +1271,9 @@ class PlotlyBoxPlot(PlotlyPlot):
         if data is not None:
             name = self._trace.get("name", "")
             values = as_list(data)
-            arr = np.array(values, dtype=float)
+            arr = box_samples(values, self._dates, name)
+            if arr is None:
+                return []
             stats = _compute_stats(
                 arr,
                 label=name,
@@ -1061,7 +1281,7 @@ class PlotlyBoxPlot(PlotlyPlot):
             )
             if stats is None:
                 return []
-            first = first_samples([None] * len(values), values).get(None)
+            first = first_samples([None] * len(values), list(arr)).get(None)
             return [(stats, name or None, box_key(first, 1))]
 
         return []
@@ -1096,7 +1316,10 @@ class PlotlyBoxPlot(PlotlyPlot):
             ``(stats, position, key)`` for each position, in drawn order.
         """
         positions = as_list(positions)
-        samples = as_list(samples)
+        read = box_samples(as_list(samples), self._dates, self._trace.get("name"))
+        if read is None:
+            return []
+        samples = list(read)
         first = first_samples(positions, samples)
         groups: dict[Any, list] = {cat: [] for cat in dict.fromkeys(positions)}
         for position, sample in zip(positions, samples):

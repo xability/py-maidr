@@ -2,26 +2,25 @@
 
 ``maidr.js`` can draw a chart onto a Dot Pad, a refreshable tactile display,
 through the vendor's SDK. It does not bundle that SDK: the braille engine
-inside it is a 14 MB liblouis build, and every wheel and every page would
-carry it for the few readers who own the device. So by default ``maidr.js``
-imports the vendor's published copy from a CDN, pinned to a commit, the
-first time a DotPad is connected -- which is the one path an offline
-document (``use_cdn=False``) still takes to the network.
+and its tables would add a large download to every wheel and page, even
+for readers who do not use a DotPad. By default, ``maidr.js`` imports
+the commit-pinned copy from a CDN the first time a DotPad is connected.
+That is the one path an offline document (``use_cdn=False``) still takes
+to the network.
 
 This module is the Python side of closing that path. Two settings name a
 copy the page should use instead, and travel into every document py-maidr
 produces as the globals ``maidr.js`` reads::
 
     window.MAIDR_DOTPAD_SDK_URL          the SDK ES module
-    window.MAIDR_DOTPAD_ASSET_BASE_URL   the directory holding liblouis
+    window.MAIDR_DOTPAD_ASSET_BASE_URL   the directory holding the braille assets
 
 And :func:`download_dotpad_sdk` fetches the pinned copy -- the module, the
-liblouis build, and the LGPL license text and wrapper sources the vendor
-asks redistributors to keep beside it -- verified against the digests in
-:data:`DOTPAD_SDK_FILES`, into a directory :func:`save_html` then copies
-into ``lib/`` next to a ``use_cdn=False`` document. Dot Inc. permit MAIDR
-to redistribute the SDK; the package stays small because nothing here runs
-until it is asked to.
+braille engine, and its license notices and build information -- verified
+against the digests in :data:`DOTPAD_SDK_FILES`. :func:`save_html` copies
+that directory into ``lib/`` next to a ``use_cdn=False`` document. Dot Inc.
+permit MAIDR to redistribute the SDK. The package stays small because
+nothing is downloaded until requested.
 
 The pins are read at import from ``maidr/static/dotpad-sdk.json``: the
 manifest ``maidr.js`` ships as ``dist/dotpad-sdk.json`` in its npm package
@@ -224,9 +223,9 @@ DOTPAD_SDK_VERSION: str = _pins["version"]
 #: archive path and archive SHA-256 they were checked against.
 #:
 #: Pinning a commit matters beyond immutability. An earlier vendor commit
-#: carried a corrupt ``liblouis.data``: the repository's ``.gitattributes``
-#: said ``* text=auto`` and the file is braille-table text with no NUL
-#: byte in it, so git rewrote its line endings on commit. It is an
+#: carried a corrupt ``liblouis.data`` from the old bundle layout. Its
+#: ``.gitattributes`` used ``* text=auto`` and the file had no NUL bytes,
+#: so git rewrote its line endings on commit. It was an
 #: Emscripten package addressed by absolute byte offsets, so every table
 #: after the first dropped byte was read from the wrong place and the
 #: braille line silently fell back to grade 1. The digests below are the
@@ -244,10 +243,8 @@ DOTPAD_SDK_ASSET_DIR: str = _pins["assetDir"]
 
 #: Every file a copy of the SDK consists of, relative to the base URL.
 #:
-#: The liblouis build is LGPL-2.1-or-later. Its license text and the
-#: sources of the WebAssembly wrapper are here because the vendor's README
-#: asks anyone who redistributes the SDK to keep them beside the runtime
-#: files, which is the LGPL's relinking requirement.
+#: The published manifest includes the liblouis and MorphoBR notices and
+#: build information alongside the engine and table files.
 DOTPAD_SDK_FILES: dict[str, DotPadSdkFile] = _pins["files"]
 
 #: The record :func:`download_dotpad_sdk` writes beside the files, so a copy
@@ -304,10 +301,10 @@ def set_dotpad_sdk(
         empty string falls back to ``MAIDR_DOTPAD_SDK_URL``, and then to the
         vendor's copy on the CDN.
     asset_base_url : str, optional
-        URL of the directory holding the braille engine (``liblouis.js``,
-        ``.wasm`` and ``.data``). Needed only when it is not the ``lib/``
-        folder beside the module. Falls back to
-        ``MAIDR_DOTPAD_ASSET_BASE_URL``.
+        URL of the directory holding the braille engine and its tables
+        (``ttb-engine.mjs``, the WASM files and ``liblouis-tables.data``).
+        Needed only when it is not the ``lib/`` folder beside the module.
+        Falls back to ``MAIDR_DOTPAD_ASSET_BASE_URL``.
 
     Notes
     -----
@@ -487,9 +484,8 @@ def dotpad_sdk_dir() -> Path:
 def _mismatch(data: bytes, expected: DotPadSdkFile) -> Optional[str]:
     """Why ``data`` is not the file described, or ``None`` when it is.
 
-    Size first, because it is the failure with a story: the corrupt
-    ``liblouis.data`` that motivated the pin was 7,685 bytes short, and a
-    size says so where a digest only says "different".
+    Check size first so a truncated download reports how many bytes are
+    missing instead of only reporting a digest mismatch.
     """
     if len(data) != expected.bytes:
         return f"expected {expected.bytes} bytes, got {len(data)}"
@@ -530,8 +526,8 @@ def download_dotpad_sdk(
 
     Once downloaded, ``save_html(..., use_cdn=False)`` copies the directory
     into ``lib/`` next to the document and points ``maidr.js`` at it, so a
-    reader can connect a DotPad without the network. Around 14 MB, almost
-    all of it the braille engine's translation tables.
+    reader can connect a DotPad without the network. The download includes
+    the engine, translation tables, license notices, and build information.
 
     Parameters
     ----------

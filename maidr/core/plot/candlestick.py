@@ -9,6 +9,7 @@ from maidr.core.enum import PlotType
 from maidr.core.plot import MaidrPlot
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.exception import ExtractionError
+from maidr.util.drawn_selector import nth_drawn
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -320,14 +321,23 @@ class CandlestickPlot(MaidrPlot):
             # silence "open" for the whole chart; it takes the gap's high minus
             # low as a volatility of 0; and it finds the chart's range with
             # `Math.min` over the prices, where null counts as 0.
+            #
+            # Counted among the paths matplotlib drew (`nth_drawn`), not among
+            # every child. maidr.js resolves a list of candlestick selectors
+            # one at a time and puts a copy of each element straight after it
+            # before resolving the next, so `:nth-child(2)` counted the first
+            # candle's copy. Measured in Chromium on eight candles with one
+            # gap: 18 of the 21 selectors resolved to a copy or to another
+            # candle's path, and every high and low after the first candle
+            # was outlined on the wrong wick.
             drawn = self._drawn_rows
             if drawn is not None and len(drawn) != N:
+                bodies = f"g[id='{self._maidr_body_gid}']"
+                wicks = f"g[id='{self._maidr_wick_gid}']"
                 return {
-                    "body": [f"{body}:nth-child({row + 1})" for row in drawn],
-                    "wickLow": [f"{wick}:nth-child({row + 1})" for row in drawn],
-                    "wickHigh": [
-                        f"{wick}:nth-child({N + row + 1})" for row in drawn
-                    ],
+                    "body": [nth_drawn(bodies, row + 1) for row in drawn],
+                    "wickLow": [nth_drawn(wicks, row + 1) for row in drawn],
+                    "wickHigh": [nth_drawn(wicks, N + row + 1) for row in drawn],
                 }
 
             selectors = {

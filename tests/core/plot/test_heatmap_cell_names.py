@@ -133,7 +133,8 @@ def test_a_binned_grid_is_named_by_the_centers_of_its_bins():
 
     layer = _layer(fig)
     expected_x = [(x_edges[i] + x_edges[i + 1]) / 2 for i in range(3)]
-    expected_y = [(y_edges[i] + y_edges[i + 1]) / 2 for i in range(2)]
+    # Top row first as drawn (#985): the y axis runs up, so the last bin first.
+    expected_y = [(y_edges[i] + y_edges[i + 1]) / 2 for i in (1, 0)]
 
     # Six significant figures, which is what a name is rounded to.
     assert [float(name) for name in layer[MaidrKey.DATA][MaidrKey.X]] == pytest.approx(
@@ -176,15 +177,16 @@ def test_an_image_drawn_from_the_bottom_names_its_rows_in_the_order_it_emits_the
     ``get_extent()`` reports its ends bottom-then-top whichever way up the
     image is drawn -- ``(-0.5, 2.5, 1.5, -0.5)`` for ``upper`` and
     ``(-0.5, 2.5, -0.5, 1.5)`` for ``lower`` -- so reading them in the order
-    given names the rows backwards for one of the two. The values are emitted
-    in array order either way, so the names have to be.
+    given names the rows backwards for one of the two. The names follow the
+    values: since #985 both are emitted top row first as drawn, which on this
+    upright axis is array row 1 (they were array order before).
     """
     fig, ax = plt.subplots()
     ax.imshow(GRID, origin="lower")
     layer = _layer(fig)
 
-    assert layer[MaidrKey.DATA][MaidrKey.POINTS][0] == [0.0, 1.0, 2.0]
-    assert [float(name) for name in layer[MaidrKey.DATA][MaidrKey.Y]] == [0.0, 1.0]
+    assert layer[MaidrKey.DATA][MaidrKey.POINTS][0] == [3.0, 4.0, 5.0]
+    assert [float(name) for name in layer[MaidrKey.DATA][MaidrKey.Y]] == [1.0, 0.0]
 
 
 def test_a_caller_who_names_the_cells_themselves_keeps_their_names():
@@ -204,7 +206,8 @@ def test_a_caller_who_names_the_cells_themselves_keeps_their_names():
     layer = _layer(fig)
 
     assert layer[MaidrKey.DATA][MaidrKey.X] == ["left", "middle", "right"]
-    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["bottom", "top"]
+    # Top row first as drawn (#985).
+    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["top", "bottom"]
 
 
 def test_ticks_that_merely_count_right_do_not_become_the_names():
@@ -237,7 +240,8 @@ def test_a_mesh_is_named_by_the_centers_between_its_own_coordinates():
     layer = _layer(fig)
 
     assert layer[MaidrKey.DATA][MaidrKey.X] == ["0.5", "1.5", "2.5"]
-    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["0.5", "1.5"]
+    # Top row first as drawn (#985).
+    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["1.5", "0.5"]
 
 
 def test_a_mesh_whose_columns_do_not_share_an_x_is_not_given_column_names():
@@ -250,10 +254,11 @@ def test_a_mesh_whose_columns_do_not_share_an_x_is_not_given_column_names():
     row that happens to come first would give a reader a coordinate that is
     true of one row of the grid and of no other.
 
-    What it falls back to -- the axis ticks -- is the reading #526 is about,
-    and for this one shape it is unchanged: a grid whose cells cannot be
-    located is left exactly as it was rather than given names invented for
-    it.
+    It fell back to the axis ticks, the reading #526 is about: measured, 4
+    x names and 7 y names for this 2 x 3, so no name belonged to its cell.
+    It is now named by each cell's index in the array, one name per cell,
+    as an unlocatable image of uneven cells is (#993) -- what the cell is,
+    not a coordinate it is not at.
     """
     columns, rows = np.meshgrid(np.arange(4.0), np.arange(3.0))
     sheared = columns + 0.3 * rows
@@ -262,7 +267,9 @@ def test_a_mesh_whose_columns_do_not_share_an_x_is_not_given_column_names():
     ax.pcolormesh(sheared, rows, GRID)
     layer = _layer(fig)
 
-    assert len(layer[MaidrKey.DATA][MaidrKey.X]) != 3
+    assert layer[MaidrKey.DATA][MaidrKey.X] == ["0", "1", "2"]
+    # Top row first as drawn (#985): array row 1 is at the top.
+    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["1", "0"]
 
 
 def test_cells_too_close_to_separate_at_six_figures_get_longer_names():
@@ -297,7 +304,8 @@ def test_a_pcolor_grid_is_named_like_the_mesh_it_shares_a_contract_with():
     layer = _layer(fig)
 
     assert layer[MaidrKey.DATA][MaidrKey.X] == ["0.5", "1.5", "2.5"]
-    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["0.5", "1.5"]
+    # Top row first as drawn (#985).
+    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["1.5", "0.5"]
 
 
 def test_a_gouraud_shaded_mesh_is_named_at_its_coordinates_not_between_them():
@@ -319,4 +327,5 @@ def test_a_gouraud_shaded_mesh_is_named_at_its_coordinates_not_between_them():
     layer = _layer(fig)
 
     assert layer[MaidrKey.DATA][MaidrKey.X] == ["0", "1", "2"]
-    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["0", "1"]
+    # Top row first as drawn (#985).
+    assert layer[MaidrKey.DATA][MaidrKey.Y] == ["1", "0"]

@@ -11,6 +11,7 @@ from matplotlib.collections import PatchCollection
 
 from maidr.core.plot.histogram import HistPlot
 from maidr.exception import ExtractionError
+from maidr.util.drawn_selector import nth_drawn
 
 #: The keyword the drawn collection is handed over under.
 DRAWN_BINS = "bins"
@@ -120,6 +121,13 @@ class BarsHistPlot(HistPlot):
         rather than against this layer's bins, which is what keeps the
         second group's selectors pointing at the second group's paths.
 
+        Counted among the paths matplotlib drew (:func:`nth_drawn`), not
+        among every ``<path>``: maidr.js resolves one layer after another and
+        puts a copy of each bin it found straight after it, so the second
+        group's ``path:nth-of-type(n)`` counted the first group's copies.
+        Measured in Chromium on a two-color ``so.Bars()`` histogram: three of
+        the second group's bins resolved to a copy or to another bin.
+
         Setting the gid here is the whole of the tagging. ``SegmentLinePlot``
         also puts its artist in ``_elements``, but it has stand-ins to
         displace; there is nothing here to displace, and measured, the gid
@@ -136,8 +144,7 @@ class BarsHistPlot(HistPlot):
             self._collection.set_gid(gid)
 
         return [
-            f"g[id='{gid}'] > path:nth-of-type({position + 1})"
-            for position in self._positions()
+            nth_drawn(f"g[id='{gid}']", position + 1) for position in self._positions()
         ]
 
     def _positions(self) -> list[int]:

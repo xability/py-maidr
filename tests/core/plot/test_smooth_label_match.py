@@ -6,8 +6,10 @@ one, so ``fit`` answered to Profit, Benefit and Fitness, ``kde`` to Kde and
 ``density`` to Density, and each such line registered as a SMOOTH layer.
 
 That alone would be a mild mis-typing. What made it a loss is the per-axes
-rule in ``Maidr._superseded_line_layers`` (#378): an axes holding a smooth
-drops every LINE layer on it, as the duplicate of the curve. Measured::
+rule in ``Maidr._superseded_line_layers`` (#378), which then dropped every
+LINE layer on an axes holding a smooth, as the duplicate of the curve. (It now
+drops only the series a smooth reads; see ``test_line_beside_fit.py``.)
+Measured::
 
     ax.plot(..., label="Profit"); ax.plot(..., label="Revenue")
         smooth(1 series)          -- Revenue is not in the schema at all

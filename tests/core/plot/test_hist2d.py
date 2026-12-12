@@ -20,8 +20,10 @@ one place rather than discovered per bug report:
   asserted here because this is where a reader comes looking for it.
 - ``sns.kdeplot(x=, y=)`` renders contours. The line form reads as a
   ``contour`` layer -- the level is the navigable object, and seaborn computes
-  it exactly -- while the **filled** form does not, because it draws the bands
-  *between* levels rather than the levels themselves.
+  it exactly. The **filled** form draws the bands *between* levels rather than
+  the levels themselves, so its bands are not read; it reads as the same
+  ``contour`` layer, from the density grid seaborn drew the bands from
+  (``tests/core/plot/test_filled_bivariate_kde.py``).
 """
 
 from __future__ import annotations
@@ -97,8 +99,10 @@ def test_hist2d_extracts_the_bin_counts_as_a_grid():
 
     points = _plots(fig)[0]._extract_plot_data()["points"]
 
-    # `hist2d` counts are indexed [x, y]; the drawn mesh is [y, x].
-    assert points == counts.T.tolist()
+    # `hist2d` counts are indexed [x, y]; the drawn mesh is [y, x], its row 0
+    # at the bottom of the upright y axis. Rows are emitted top first as
+    # drawn (#985), so the last row of `counts.T` comes first.
+    assert points == counts.T[::-1].tolist()
 
 
 def test_hist2d_supports_highlighting():
@@ -188,16 +192,19 @@ def test_bivariate_kdeplot_is_read_as_a_contour():
     assert [plot.type for plot in plots] == [PlotType.CONTOUR]
 
 
-def test_a_filled_bivariate_kdeplot_is_still_declined():
+def test_a_filled_bivariate_kdeplot_is_read_as_a_contour_too():
     """
-    A filled 2D KDE draws the bands *between* levels, which is a different
-    chart.
+    A filled 2D KDE draws the bands *between* levels, and reads as its levels.
 
-    Each outline runs along two different level curves stitched together, so
-    announcing one as a level's own curve would be right for half of its
-    points -- the reason `ax.contourf` is declined too.
+    This pinned a decline. Each band's outline runs along two different level
+    curves stitched together, so announcing one as a level's own curve would
+    be right for half of its points -- the reason `ax.contourf` is declined,
+    and still is. The outlines are not what is read: seaborn hands `contourf`
+    the density grid and its levels, and the level curves of that grid are
+    the ones the unfilled call draws.
     """
     fig, ax = plt.subplots()
     sns.kdeplot(x=X, y=Y, fill=True, ax=ax)
 
-    assert _plots(fig) == []
+    plots = _plots(fig)
+    assert [plot.type for plot in plots] == [PlotType.CONTOUR]

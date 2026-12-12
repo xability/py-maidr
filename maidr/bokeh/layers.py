@@ -70,22 +70,12 @@ from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.histogram import HistPlot
 from maidr.util.named_pr_curve import named_pr_curve
+from maidr.util.schedule_axis import schedule_format, schedule_unit
 
 #: Bokeh's ``Step.mode`` in MAIDR's ``stepDirection`` vocabulary. ``after``
 #: holds each value until the next sample, as matplotlib's ``steps-post``
 #: does; ``before`` jumps first, as ``steps-pre`` does.
 _STEP_DIRECTIONS = {"after": "hv", "before": "vh", "center": "mid"}
-
-#: How a Gantt layer's x axis spells a position -- days or hours since the
-#: epoch, see ``PlotReader._gantt`` -- back as the date it stands for. A
-#: ``format.function`` body, which the core compiles with ``new Function``.
-_DATE_FORMATS = {
-    "days": "return new Date(value * 864e5).toISOString().slice(0, 10);",
-    "hours": (
-        "var t = new Date(value * 36e5).toISOString();"
-        " return t.slice(0, 10) + ' ' + t.slice(11, 16);"
-    ),
-}
 
 #: The most cells of an ``image`` read as a heatmap. Past it, a picture is
 #: one no reader can walk cell by cell, and the payload would outweigh it.
@@ -944,10 +934,10 @@ class PlotReader:
         An ``harea`` is the same band on its side -- ``x1``/``x2`` at each
         ``y`` -- and is read into the same fields, its positions in ``x``
         and its thicknesses in ``y``: the core steps along an area's ``x``
-        and sonifies its ``y``, and ``orientation`` is not read for an area.
-        :meth:`_area_schema` swaps the axis titles to match, as the
-        matplotlib path does for ``fill_betweenx``. The cursor sits on the
-        band's right edge.
+        and sonifies its ``y``. :meth:`_area_schema` swaps the axis titles to
+        match, as the matplotlib path does for ``fill_betweenx``, and says
+        ``orientation: "horz"``, which turns the arrow keys to the drawing.
+        The cursor sits on the band's right edge.
         """
         rows, grid = [], []
         for renderer in renderers:
@@ -1078,6 +1068,11 @@ class PlotReader:
         """
         An area layer's schema, its axis titles swapped for an ``harea``.
 
+        An ``harea`` also says ``orientation: "horz"``: maidr.js reads it on an
+        area to move along the band with Up and Down and between bands with
+        Left and Right (xability/maidr#1711), as the band is drawn, and an
+        older maidr.js reads no orientation on an area at all.
+
         Parameters
         ----------
         renderers : list of bokeh.models.GlyphRenderer
@@ -1098,6 +1093,7 @@ class PlotReader:
         if type(renderers[0].glyph).__name__ == "HArea":
             axes = schema[MaidrKey.AXES]
             axes[MaidrKey.X], axes[MaidrKey.Y] = axes[MaidrKey.Y], axes[MaidrKey.X]
+            schema[MaidrKey.ORIENTATION] = "horz"
         return schema
 
     def _area(self, renderers: list) -> BokehLayer | None:
@@ -1602,9 +1598,7 @@ class PlotReader:
 
         order = _factors(self._plot.y_range, [span[0] for span in spans])
         row_of = {_factor_key(lane): row for row, lane in enumerate(order)}
-        day = 86_400_000.0
-        whole_days = all(end % day == 0 for span in spans for end in span[1:3])
-        unit, scale = ("days", day) if whole_days else ("hours", day / 24)
+        unit, scale = schedule_unit(end for span in spans for end in span[1:3])
 
         points: list[list[dict]] = [[] for _ in order]
         grid: list[list] = [[] for _ in order]
@@ -1631,9 +1625,7 @@ class PlotReader:
         }
         schema = self._schema(PlotType.GANTT, gantt)
         schema[MaidrKey.ORIENTATION] = "horz"
-        schema[MaidrKey.AXES][MaidrKey.X][MaidrKey.FORMAT] = {
-            "function": _DATE_FORMATS[unit]
-        }
+        schema[MaidrKey.AXES][MaidrKey.X][MaidrKey.FORMAT] = schedule_format(unit)
         return BokehLayer(schema, self._plot, {"kind": "select", "grid": grid})
 
     # ------------------------------------------------------------------ #
@@ -1827,16 +1819,27 @@ class PlotReader:
         left = x - dw * next((f for k, f in _ANCHOR_X.items() if k in anchor), 0.5)
         bottom = y - dh * next((f for k, f in _ANCHOR_Y.items() if k in anchor), 0.5)
         cell_w, cell_h = dw / width, dh / height
-        # Drawn row r (0 at the bottom) and column c (0 at the left) hold
+        # Row r (0 at the lowest y) and column c (0 at the left) hold
         # array[row_at(r), col_at(c)], whichever corner ``origin`` names.
         row_at = (lambda r: height - 1 - r) if "top" in origin else (lambda r: r)
         col_at = (lambda c: width - 1 - c) if "right" in origin else (lambda c: c)
+        # The rows from the bottom of the plot up. A flipped y range draws the
+        # lowest y at the top: measured before #985, an image under
+        # ``figure(y_range=Range1d(12, 10))`` emitted the row drawn at the
+        # bottom first, so ArrowUp moved down the plot (#985).
+        drawn = list(range(height))
+        if _range_flipped(_y_range_of(self._plot, renderer)):
+            drawn.reverse()
+        # And the columns from the left of the plot: a flipped x range draws
+        # the lowest x at the right, and the column there came first (#989).
+        across = list(range(width))
+        if _range_flipped(_x_range_of(self._plot, renderer)):
+            across.reverse()
 
-        centres_x = [_clean(left + (c + 0.5) * cell_w) for c in range(width)]
-        centres_y = [_clean(bottom + (r + 0.5) * cell_h) for r in range(height)]
+        centres_x = [_clean(left + (c + 0.5) * cell_w) for c in across]
+        centres_y = [_clean(bottom + (r + 0.5) * cell_h) for r in drawn]
         bottom_up = [
-            [to_native(array[row_at(r), col_at(c)]) for c in range(width)]
-            for r in range(height)
+            [to_native(array[row_at(r), col_at(c)]) for c in across] for r in drawn
         ]
         grid = [[[cx, cy] for cx in centres_x] for cy in centres_y]
         heat = {
@@ -1867,8 +1870,10 @@ class PlotReader:
             raise UnreadableSpec(f"column {value_field!r} is not in the data source")
         xs, ys = resolve(glyph, "x", data), resolve(glyph, "y", data)
         rows = visible_indices(renderer, source_length(data))
-        x_factors = _factors(self._plot.x_range, [xs[i] for i in rows])
-        y_factors = _factors(self._plot.y_range, [ys[i] for i in rows])
+        x_range = _x_range_of(self._plot, renderer)
+        y_range = _y_range_of(self._plot, renderer)
+        x_factors = _drawn_cells(x_range, [xs[i] for i in rows])
+        y_factors = _drawn_cells(y_range, [ys[i] for i in rows])
         if not x_factors or not y_factors:
             return None
         x_at = {_factor_key(f): c for c, f in enumerate(x_factors)}
@@ -2334,6 +2339,82 @@ def _factor_key(value: Any) -> Any:
     return to_native(value)
 
 
+def _y_range_of(plot: Any, renderer: Any) -> Any:
+    """
+    The y range a renderer is drawn against: the plot's, or the extra range
+    its ``y_range_name`` names.
+
+    Parameters
+    ----------
+    plot : bokeh.models.Plot
+        The plot the renderer is in.
+    renderer : bokeh.models.GlyphRenderer
+        The renderer.
+
+    Returns
+    -------
+    bokeh.models.Range
+        The range.
+    """
+    name = getattr(renderer, "y_range_name", "default")
+    if name != "default" and name in plot.extra_y_ranges:
+        return plot.extra_y_ranges[name]
+    return plot.y_range
+
+
+def _x_range_of(plot: Any, renderer: Any) -> Any:
+    """
+    The x range a renderer is drawn against: the plot's, or the extra range
+    its ``x_range_name`` names.
+
+    Parameters
+    ----------
+    plot : bokeh.models.Plot
+        The plot the renderer is in.
+    renderer : bokeh.models.GlyphRenderer
+        The renderer.
+
+    Returns
+    -------
+    bokeh.models.Range
+        The range.
+    """
+    name = getattr(renderer, "x_range_name", "default")
+    if name != "default" and name in plot.extra_x_ranges:
+        return plot.extra_x_ranges[name]
+    return plot.x_range
+
+
+def _range_flipped(axis_range: Any) -> bool:
+    """
+    Whether a numeric range draws its larger end at the start of the axis.
+
+    A ``Range1d`` does when its ``start`` is larger than its ``end``; a
+    ``DataRange1d`` when it is ``flipped``, or given such a ``start`` and
+    ``end`` -- the two turn it over each, so both together leave it as it
+    was. A ``FactorRange`` cannot be flipped.
+
+    Parameters
+    ----------
+    axis_range : bokeh.models.Range
+        The range.
+
+    Returns
+    -------
+    bool
+        True when the axis runs from its largest value to its smallest.
+    """
+    start = getattr(axis_range, "start", None)
+    end = getattr(axis_range, "end", None)
+    given = (
+        isinstance(start, Number)
+        and isinstance(end, Number)
+        and not isinstance(start, bool)
+        and start > end
+    )
+    return bool(getattr(axis_range, "flipped", False)) != given
+
+
 def _factors(factor_range: Any, seen: list) -> list:
     """
     The rows or columns of a heatmap, in the order they are drawn.
@@ -2371,6 +2452,38 @@ def _factors(factor_range: Any, seen: list) -> list:
         # Mixed kinds have no drawn order to recover; keep the source's.
         pass
     return ordered
+
+
+def _drawn_cells(axis_range: Any, seen: list) -> list:
+    """
+    A ``rect`` heatmap's rows or columns from the bottom up or the left over.
+
+    :func:`_factors` gives ascending coordinate on a numeric axis, which is
+    the drawn order only on an upright range. A flipped one draws the lowest
+    value at the top or the right: measured, ``rect`` cells at ``y`` 10, 20
+    and 30 under ``figure(y_range=Range1d(35, 5))`` were emitted with 30 as
+    the top row, where 10 is drawn there, so ArrowUp moved down the plot --
+    the defect #985 fixed for ``image``. A ``FactorRange`` cannot be flipped:
+    its factor order is the drawn order already.
+
+    Parameters
+    ----------
+    axis_range : bokeh.models.Range
+        The range the renderer is drawn against along this axis.
+    seen : list
+        The coordinates the cells are drawn at, one per drawn row.
+
+    Returns
+    -------
+    list
+        Each distinct coordinate once, from the bottom or the left.
+    """
+    from bokeh.models import FactorRange
+
+    cells = _factors(axis_range, seen)
+    if not isinstance(axis_range, FactorRange) and _range_flipped(axis_range):
+        cells.reverse()
+    return cells
 
 
 def _in_drawn_order(items: list, category_range: Any) -> list:

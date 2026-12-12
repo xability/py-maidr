@@ -32,10 +32,12 @@ from maidr.plotly.plotly_plot import (
     subplot_css_prefix,
 )
 from maidr.plotly.violin import (
+    PLACE_VIOLINS_JS,
     PlotlyViolinBoxPlot,
     PlotlyViolinKdePlot,
     collect_violins,
     is_violin_trace,
+    violins_on_dates,
 )
 from maidr.plotly.plotly_plot_factory import PlotlyPlotFactory
 from maidr.plotly.step_shape import (
@@ -531,6 +533,12 @@ class PlotlyMaidr:
         # every barmode plotly accepts is a non-empty string, so nothing valid
         # is falsy here.
         barmode = layout.get("barmode") or _PLOTLY_DEFAULT_BARMODE
+        # Which histograms plotly bins on one grid. Built from every trace,
+        # not only the drawn ones: a `"legendonly"` histogram's samples are
+        # in its group's pool though its bars are not on the chart.
+        from maidr.plotly.bin_groups import BinGroups
+
+        bin_groups = BinGroups(fig_dict.get("data", []), layout, barmode)
 
         # Group traces by their subplot axis pair
         axis_groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -745,12 +753,47 @@ class PlotlyMaidr:
                     self._plots.append(plot)
                 merged.update(id(t) for t in area_traces)
 
+            # A timeline, as `px.timeline` draws one: horizontal bars on a
+            # date axis, each from the date in its `base` for a length of
+            # time. Read as bars they announced that length in milliseconds
+            # and neither end, so they are read as the intervals of one gantt
+            # layer, whichever `barmode` lays them out.
+            from maidr.plotly.timeline import PlotlyTimelinePlot, is_timeline_trace
+
+            # Paired with where each sits among the subplot's bar traces,
+            # which is the order plotly writes their groups in.
+            timelines = [
+                (position, t)
+                for position, t in enumerate(bar_traces)
+                if is_timeline_trace(t, layout, xaxis_name)
+            ]
+            timeline_traces = [t for _, t in timelines]
+            if timeline_traces:
+                plot = PlotlyTimelinePlot(
+                    timeline_traces,
+                    layout,
+                    [position for position, _ in timelines],
+                    **axis_kwargs,
+                )
+                if plot._extract_plot_data():
+                    plot.row_index = row
+                    plot.col_index = col
+                    self._plots.append(plot)
+                    merged.update(id(t) for t in timeline_traces)
+                    bar_traces = [t for t in bar_traces if id(t) not in merged]
+
             # Grouped / stacked bars
             if len(bar_traces) > 1 and barmode in _COMBINED_BARMODES:
                 from maidr.plotly.grouped_bar import PlotlyGroupedBarPlot
 
                 plot = PlotlyGroupedBarPlot(
-                    bar_traces, layout, _combined_type(), **axis_kwargs
+                    bar_traces,
+                    layout,
+                    _combined_type(),
+                    layer_positions=[
+                        layer_position(group_traces, t) for t in bar_traces
+                    ],
+                    **axis_kwargs,
                 )
                 plot.row_index = row
                 plot.col_index = col
@@ -770,7 +813,14 @@ class PlotlyMaidr:
                 )
 
                 plot = PlotlyGroupedHistogramPlot(
-                    histogram_traces, layout, _combined_type(), **axis_kwargs
+                    histogram_traces,
+                    layout,
+                    _combined_type(),
+                    layer_positions=[
+                        layer_position(group_traces, t) for t in histogram_traces
+                    ],
+                    bin_groups=bin_groups,
+                    **axis_kwargs,
                 )
                 # A categorical group declines rather than half-describing
                 # itself, and is left to the factory one trace at a time.
@@ -778,6 +828,10 @@ class PlotlyMaidr:
                     plot.row_index = row
                     plot.col_index = col
                     self._plots.append(plot)
+                    merged.update(id(t) for t in histogram_traces)
+                elif plot.over_dates():
+                    # Read one at a time, each trace would be binned on a
+                    # grid of its own; plotly bins them on one.
                     merged.update(id(t) for t in histogram_traces)
 
             # Lines and steps are grouped within one renderer, never across
@@ -920,6 +974,7 @@ class PlotlyMaidr:
                     layer_positions=[
                         layer_position(group_traces, t) for t in box_traces
                     ],
+                    axis_traces=group_traces,
                     **axis_kwargs,
                 )
                 plot.row_index = row
@@ -939,6 +994,7 @@ class PlotlyMaidr:
                     box_traces[0],
                     layout,
                     layer_position=layer_position(group_traces, box_traces[0]),
+                    axis_traces=group_traces,
                     **axis_kwargs,
                 )
                 plot.row_index = row
@@ -1330,18 +1386,22 @@ class PlotlyMaidr:
             # grouping separately is how that quietly stops being true.
             violin_traces = [t for t in group_traces if is_violin_trace(t)]
             if violin_traces:
+                dates = violins_on_dates(
+                    violin_traces, layout, (xaxis_name, yaxis_name), group_traces
+                )
                 violins = collect_violins(
                     violin_traces,
                     subplot_css_prefix(xaxis_name, yaxis_name),
+                    dates,
                 )
 
                 if violins:
                     for layer in (
                         PlotlyViolinBoxPlot(
-                            violin_traces, layout, violins, **axis_kwargs
+                            violin_traces, layout, violins, dates, **axis_kwargs
                         ),
                         PlotlyViolinKdePlot(
-                            violin_traces, layout, violins, **axis_kwargs
+                            violin_traces, layout, violins, dates, **axis_kwargs
                         ),
                     ):
                         layer.row_index = row
@@ -1422,6 +1482,11 @@ class PlotlyMaidr:
                         contour_trace,
                         layout,
                         layer_position=layer_position(group_traces, contour_trace),
+                        **(
+                            {"bin_groups": bin_groups}
+                            if build is PlotlyHistogram2dContourPlot
+                            else {}
+                        ),
                         **axis_kwargs,
                     )
                     plot.row_index = row
@@ -1465,10 +1530,54 @@ class PlotlyMaidr:
                         trace,
                         layout,
                         layer_position=layer_position(group_traces, trace),
+                        **(
+                            {"bin_groups": bin_groups}
+                            if build is PlotlyHistogram2dPlot
+                            else {}
+                        ),
+                        **axis_kwargs,
+                    )
+                elif is_histogram_trace(trace):
+                    # Built here rather than by the factory, which sees one
+                    # trace: a histogram that shares a bin group with others
+                    # -- a facet of `px.histogram`, a colour under
+                    # `barmode="overlay"` -- is binned on the grid plotly
+                    # works out from all of them.
+                    from maidr.plotly.histogram import PlotlyHistogramPlot
+
+                    plot = PlotlyHistogramPlot(
+                        trace, layout, bin_groups=bin_groups, **axis_kwargs
+                    )
+                elif (
+                    is_scatter_family_trace(trace)
+                    and not is_connected_line_trace(trace)
+                    and id(trace) in position_of
+                ):
+                    # Markers only. Built here rather than by the factory,
+                    # which sees one trace: the selector names this trace's
+                    # group in the `scatterlayer`, by the same position a
+                    # line's does, so that a colour of `px.scatter` is
+                    # highlighted on its own markers and not on every one.
+                    from maidr.plotly.scatter import PlotlyScatterPlot
+
+                    plot = PlotlyScatterPlot(
+                        trace,
+                        layout,
+                        scatter_position=position_of[id(trace)],
                         **axis_kwargs,
                     )
                 else:
                     plot = PlotlyPlotFactory.create(trace, layout, **axis_kwargs)
+                # A bar or histogram read on its own names its own
+                # `.trace.bars` group where another trace draws into the
+                # same `barlayer`; neither the factory nor the histogram
+                # built above can know that.
+                if plot is not None and hasattr(plot, "trace_group"):
+                    mates = [
+                        t for t in group_traces if t.get("type") in ("bar", "histogram")
+                    ]
+                    if len(mates) > 1:
+                        plot.trace_group = layer_position(group_traces, trace) + 1
                 if plot is not None:
                     plot.row_index = row
                     plot.col_index = col
@@ -1886,11 +1995,20 @@ class PlotlyMaidr:
         # the payload that names them is attached. See `SPLIT_BOXES_JS`.
         draws_boxes = "box" in schema_trace_types(schema)
         split_boxes = SPLIT_BOXES_JS if draws_boxes else ""
-        split_call = "maidrSplitBoxes(svg);" if draws_boxes else ""
+        split_call = (
+            "maidrSplitBoxes(svg); maidrWatchBoxes(svg, gd);" if draws_boxes else ""
+        )
+        # A violin's density curve is marked at each point's place on the
+        # outline plotly drew, which only the drawn chart knows: the places
+        # are written onto the payload here. See `PLACE_VIOLINS_JS`.
+        draws_violins = "violin_kde" in schema_trace_types(schema)
+        place_violins = PLACE_VIOLINS_JS if draws_violins else ""
+        place_call = "maidrPlaceViolins(svg, maidrSchema, gd);" if draws_violins else ""
         body = f"""
             var maidrSchema = {script_json(schema)};
             var gd = document.getElementById({script_json(plot_div_id or "")});
             {split_boxes}
+            {place_violins}
             var _maidrDone = false;
             function initMaidr() {{
                 if (_maidrDone) return;
@@ -1902,6 +2020,7 @@ class PlotlyMaidr:
                 _maidrDone = true;
 
                 {split_call}
+                {place_call}
                 svg.setAttribute('id', maidrSchema.id);
                 svg.setAttribute('maidr', JSON.stringify(maidrSchema));
             {loader}

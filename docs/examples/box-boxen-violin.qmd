@@ -14,8 +14,18 @@ announced as their own stops, and moving across the chart switches between
 the groups being compared. A violin plot combines a density curve with box
 statistics, so py-maidr exposes it as two layers (switch with Page Up and
 Page Down): the KDE outline is read as a smooth curve and the inner box as a
-box plot. A boxen plot extends the box to a ladder of quantile pairs, and each
-rung is announced as the percentile it actually is.
+box plot. With seaborn's `inner="quart"` the three quartile lines are read in
+the inner box's place, with the group's smallest and largest value as the
+minimum and maximum. Each of the 25%, 50% and 75% stops is outlined on its own
+line; the minimum and maximum are not marked on the chart and are not
+outlined. The outline on the 25% and 75% lines needs maidr.js 5.0.0 or newer:
+a page that loads an older one, through `maidr.set_cdn_version()` or
+`MAIDR_CDN_VERSION`, announces those two stops without an outline. A seaborn
+violin drawn with `inner="point"` or `inner="stick"` shows its observations
+instead of a box, and each violin's observations are read as a layer of
+points after the KDE layer. A boxen plot
+extends the box to a ladder of quantile pairs, and each rung is announced as
+the percentile it actually is.
 
 `BOX`, `VIOLIN_BOX` and `VIOLIN_KDE` are in the **stable** set. `BOXEN` is
 **experimental** and may change without a deprecation period: see
@@ -181,3 +191,8 @@ larger sample earns more rungs. maidr announces each rung as the percentile it
 actually is -- "the 12.5th percentile" rather than a rung number -- and moving
 outward from the median walks the ladder in value order. `k_depth=` controls
 how deep it goes, and the announcement follows it.
+
+Each outlier past the ladder is a stop of its own, and the outline moves to its
+mark. That reading needs maidr.js 4.18.0 or newer: a page that loads an older
+one, through `maidr.set_cdn_version()` or `MAIDR_CDN_VERSION`, outlines
+nothing on a boxen plot.

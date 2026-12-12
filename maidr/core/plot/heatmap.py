@@ -8,13 +8,15 @@ from typing import Any
 
 import numpy as np
 import numpy.ma as ma
+from lxml import etree
 from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import PolyQuadMesh, QuadMesh
-from matplotlib.image import AxesImage
+from matplotlib.image import AxesImage, PcolorImage
 
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot import MaidrPlot
+from maidr.core.plot.maidr_plot import group_name_of
 from maidr.exception import ExtractionError
 from maidr.util.mixin import (
     DictMergerMixin,
@@ -54,9 +56,22 @@ class HeatPlot(
             if isinstance(own_grid, (QuadMesh, PolyQuadMesh, AxesImage))
             else None
         )
+        # The hue level this layer's mesh belongs to, when the patch could
+        # name it: a bivariate `histplot(hue=...)` draws one mesh per level.
+        # A string, or a callable resolved at render for a chart whose legend
+        # does not exist yet when the layer registers (a `pairplot`). `None`
+        # for every other heatmap. Opted into here; see `GROUP_NAME`.
+        self._group_name = group_name_of(kwargs)
         # Names a reader of the whole chart gave the rows and columns -- see
         # `name_cells`. Empty unless one did.
         self._given_names: dict[MaidrKey, list[str]] = {}
+        # Whether the emitted rows and columns are the artist's turned over,
+        # decided when the data is read (see `_rows_drawn_upward` and
+        # `_columns_drawn_leftward`), and the grid's shape then: `finish_svg`
+        # puts a mesh's cells in the same order.
+        self._rows_reversed = False
+        self._columns_reversed = False
+        self._grid_shape: tuple[int, int] = (0, 0)
         super().__init__(ax, PlotType.HEAT)
 
     def name_cells(self, x: list[str], y: list[str]) -> None:
@@ -73,20 +88,37 @@ class HeatPlot(
         Parameters
         ----------
         x : list of str
-            One name per column, left to right.
+            One name per column, in the order the artist holds the columns
+            (its column 0 first). They are turned over with the columns when
+            the columns are emitted the other way round; see
+            :meth:`_columns_drawn_leftward`.
         y : list of str
-            One name per row, in the order the rows are emitted.
+            One name per row, in the order the artist holds the rows (its
+            row 0 first). They are turned over with the rows when the rows
+            are emitted the other way up; see :meth:`_rows_drawn_upward`.
         """
         self._given_names = {MaidrKey.X: list(x), MaidrKey.Y: list(y)}
         self._schema = {}
 
     def render(self) -> dict:
+        """
+        The base schema, plus the ``z`` label and the group's name if it has one.
+
+        ``name`` is the field maidr.js reads for every layer type and announces
+        as the layer's label, so two heat layers over one grid can be told
+        apart. It is left out when the layer was given none, which is every
+        heatmap that is not one hue level of several. ``title`` names the
+        chart and ``axes.z`` what a cell holds; neither is changed.
+        """
         base_maidr = super().render()
         heat_maidr = {
             MaidrKey.LABELS: {
                 MaidrKey.Z: self._z_label,
             },
         }
+        name = self._group_name() if callable(self._group_name) else self._group_name
+        if name:
+            heat_maidr[MaidrKey.NAME] = name
         return self.merge_dict(base_maidr, heat_maidr)
 
     def _extract_axes_data(self) -> dict:
@@ -145,12 +177,29 @@ class HeatPlot(
         zoomed in since cuts the picture that the overlay would divide into
         the whole grid.
 
+        A mesh whose rows or columns were emitted turned over (see
+        :meth:`_rows_drawn_upward` and :meth:`_columns_drawn_leftward`) has
+        its cells' ``<path>`` elements put in the same order. maidr.js pairs
+        the ``k``-th path the selector resolves to with cell ``k`` of
+        ``data.points`` read row by row, and matplotlib writes a mesh's cells
+        in the artist's order; see :func:`_turn_mesh_over`.
+
         Parameters
         ----------
         tree : lxml.etree._Element
             The rendered SVG, modified in place.
         """
         for element in self._elements:
+            if isinstance(element, (QuadMesh, PolyQuadMesh)):
+                if self._rows_reversed or self._columns_reversed:
+                    _turn_mesh_over(
+                        tree,
+                        str(element.get_gid()),
+                        self._grid_shape,
+                        self._rows_reversed,
+                        self._columns_reversed,
+                    )
+                continue
             if not isinstance(element, AxesImage):
                 continue
             drawn = tree.xpath(
@@ -171,9 +220,13 @@ class HeatPlot(
         ``AxesImage``, not one of its subclasses with cells of their own
         sizes), is drawn in the axes' data coordinates and drawn whole -- a
         part cut off by the axes limits is not in the picture matplotlib
-        writes -- and when its first row is at the top and its first column
-        at the left: ``origin="lower"``, or an inverted axis, turns the grid
-        over, and the outline would land on the mirrored cell. It must also be
+        writes -- and when its first *emitted* row is at the top and its first
+        column at the left. The rows are emitted top row first as drawn (see
+        :meth:`_rows_drawn_upward`), so ``origin="lower"`` on an upright axis
+        passes; the check is made again here because the schema is built once
+        and the axes can be turned over after it. The columns are emitted left
+        to right as drawn (see :meth:`_columns_drawn_leftward`), so an
+        inverted x axis passes too, for the same reason. It must also be
         the axes' only image: writing an SVG, matplotlib can merge the images
         of one axes into a single picture (``image.composite_image``), which
         carries none of their ids, and the selector would name nothing.
@@ -204,10 +257,15 @@ class HeatPlot(
             if low < start - slack or high > end + slack:
                 return False
 
-        # The first row is at `top` for `origin="upper"`, at `bottom` otherwise
-        # -- `get_extent()` names its ends in that fixed order however the
-        # image is drawn (see `_cell_centers`).
-        first, last = (top, bottom) if sm.origin == "upper" else (bottom, top)
+        # The edge the first emitted row is drawn against: the artist's row 0
+        # unless the rows were turned over.
+        first, last = _image_row_ends(sm)
+        if self._rows_reversed:
+            first, last = last, first
+        # Likewise the edge its first emitted column is: column 0 is drawn
+        # against `left` however the image is drawn.
+        if self._columns_reversed:
+            left, right = right, left
         (x0, y0), (x1, y1) = self.ax.transData.transform([(left, first), (right, last)])
         # Display y grows upwards.
         return bool(x0 < x1 and y0 > y1)
@@ -221,6 +279,10 @@ class HeatPlot(
         plot = self._own_grid
         if plot is None:
             plot = self.extract_scalar_mappable(self.ax)
+        # Decided before the cells are read: whether an image can be outlined
+        # depends on which of its rows and columns comes first.
+        self._rows_reversed = self._rows_drawn_upward(plot)
+        self._columns_reversed = self._columns_drawn_leftward(plot)
         data = self._extract_scalar_mappable_data(plot)
 
         if data is None:
@@ -228,12 +290,118 @@ class HeatPlot(
 
         rows = len(data)
         cols = len(data[0]) if rows else 0
+        self._grid_shape = (rows, cols)
+        x_names = self._cell_names(plot, MaidrKey.X, cols)
+        y_names = self._cell_names(plot, MaidrKey.Y, rows)
+
+        # Top row first as drawn, which is the order maidr.js reads `points`
+        # and `y` in (#985). The names are in the artist's row order, so they
+        # turn over with the rows.
+        if self._rows_reversed:
+            data = data[::-1]
+            if y_names is not None:
+                y_names = y_names[::-1]
+        # And each row left to right as drawn, the order maidr.js reads the
+        # columns and `x` in (#989).
+        if self._columns_reversed:
+            data = [row[::-1] for row in data]
+            if x_names is not None:
+                x_names = x_names[::-1]
 
         return {
             MaidrKey.POINTS: data,
-            MaidrKey.X: self._cell_names(plot, MaidrKey.X, cols),
-            MaidrKey.Y: self._cell_names(plot, MaidrKey.Y, rows),
+            MaidrKey.X: x_names,
+            MaidrKey.Y: y_names,
         }
+
+    @staticmethod
+    def _columns_drawn_leftward(sm: ScalarMappable | None) -> bool:
+        """
+        Whether the artist's column 0 is drawn to the right of its last one.
+
+        The counterpart of :meth:`_rows_drawn_upward`: maidr.js reads a heat
+        layer's columns and ``x`` left to right as drawn, and the artists hold
+        their columns in the order the x values increase. Measured before
+        #989, an inverted x axis (``imshow``, ``pcolormesh``,
+        ``sns.heatmap`` with ``invert_xaxis()``) and a mesh drawn from
+        decreasing x edges put the first column on the right, so ArrowRight
+        moved left (#989). Read the same way: the first and last column edges
+        through the artist's transform to the display.
+
+        Parameters
+        ----------
+        sm : ScalarMappable or None
+            The artist that drew the grid.
+
+        Returns
+        -------
+        bool
+            True when the columns have to be turned over to come left first;
+            False when they already do, or when the artist does not say where
+            its columns are drawn.
+        """
+        if isinstance(sm, (QuadMesh, PolyQuadMesh)):
+            coordinates = np.asarray(ma.getdata(sm.get_coordinates()), dtype=float)
+            if coordinates.ndim != 3 or coordinates.shape[1] < 2:
+                return False
+            first, last = coordinates[:, 0], coordinates[:, -1]
+        elif isinstance(sm, AxesImage):
+            _, _, bottom, top = (float(edge) for edge in sm.get_extent())
+            left, right = _image_column_ends(sm)
+            middle = (bottom + top) / 2
+            first = np.array([[left, middle]])
+            last = np.array([[right, middle]])
+        else:
+            return False
+        return _display_mean(sm, first, 0) > _display_mean(sm, last, 0)
+
+    @staticmethod
+    def _rows_drawn_upward(sm: ScalarMappable | None) -> bool:
+        """
+        Whether the artist's row 0 is drawn below its last row.
+
+        maidr.js reads a heat layer's ``points`` and ``y`` top row first, as
+        the chart is drawn, and reverses both so that its own row 0 is the
+        bottom one and ArrowUp moves up the chart. The artists hold their rows
+        in the order the y values increase, which is top first only where the
+        y axis runs downward: measured before #985, ``sns.heatmap`` and
+        ``imshow()`` (inverted axis) were read the right way up, and
+        ``sns.histplot(x=, y=)``, ``hist2d``, ``pcolormesh``, ``pcolor``,
+        ``pcolorfast`` and ``imshow(origin="lower")`` (upright axis) upside
+        down, so ArrowUp moved down the chart (#985).
+
+        So the answer is read from where the rows are drawn rather than from
+        the call: the first and last row edges are taken through the artist's
+        transform to the display, where y grows upwards. That covers an axis
+        inverted after the call, a log scale, and an image whose ``origin``
+        and axis direction cancel out.
+
+        Parameters
+        ----------
+        sm : ScalarMappable or None
+            The artist that drew the grid.
+
+        Returns
+        -------
+        bool
+            True when the rows have to be turned over to come top first;
+            False when they already do, or when the artist does not say where
+            its rows are drawn.
+        """
+        if isinstance(sm, (QuadMesh, PolyQuadMesh)):
+            coordinates = np.asarray(ma.getdata(sm.get_coordinates()), dtype=float)
+            if coordinates.ndim != 3 or coordinates.shape[0] < 2:
+                return False
+            first, last = coordinates[0], coordinates[-1]
+        elif isinstance(sm, AxesImage):
+            left, right, _, _ = (float(edge) for edge in sm.get_extent())
+            row_first, row_last = _image_row_ends(sm)
+            middle = (left + right) / 2
+            first = np.array([[middle, row_first]])
+            last = np.array([[middle, row_last]])
+        else:
+            return False
+        return _display_mean(sm, first, 1) < _display_mean(sm, last, 1)
 
     def _cell_names(
         self, sm: ScalarMappable | None, key: MaidrKey, count: int
@@ -266,6 +434,16 @@ class HeatPlot(
         announcement to say something consecutive centers already give -- the
         spacing between them *is* the cell width.
 
+        A grid whose cells cannot be located -- a curvilinear mesh, whose
+        columns share no one x, or an image of uneven cells whose edges
+        cannot be read -- is named by each cell's index in the artist's
+        array, ``"0"``, ``"1"``, ..., the names ``imshow`` gives an array's
+        cells by default. That is what the cell is, and it is one name per
+        cell. The axis ticks were handed over instead, which measured as 9 x
+        names for a sheared mesh of 4 columns, so the ``c``-th name belonged
+        to no column; and an even division of the extent would give a
+        coordinate the cell is not at (#993).
+
         Parameters
         ----------
         sm : ScalarMappable or None
@@ -278,8 +456,7 @@ class HeatPlot(
         Returns
         -------
         list of str or None
-            One name per cell, or whatever the axis gave when the cells
-            cannot be located.
+            One name per cell, in the artist's order.
         """
         given = self._given_names.get(key)
         if given is not None and len(given) == count:
@@ -287,7 +464,7 @@ class HeatPlot(
         ticks = self.extract_level(self.ax, key)
         centers = self._cell_centers(sm, key, count)
         if centers is None:
-            return ticks
+            return [str(index) for index in range(count)]
 
         at = self.extract_level_positions(self.ax, key)
         # Both lengths, not just the labels': `zip` stops at the shorter of
@@ -389,17 +566,20 @@ class HeatPlot(
                 return None
             edges = xs[0, :] if key == MaidrKey.X else ys[:, 0]
         elif isinstance(sm, AxesImage):
-            left, right, bottom, top = (float(edge) for edge in sm.get_extent())
-            if key == MaidrKey.X:
+            if type(sm) is not AxesImage:
+                # Cells of their own sizes (`pcolorfast` with uneven edges):
+                # dividing the extent evenly named a 4-column image with
+                # edges [0, 1, 3, 4, 7] at 0.875, 2.625, ... rather than at
+                # 0.5, 2, 3.5, 5.5 (#993). Named from the edges it holds, or
+                # not by their centres at all.
+                edges = _held_edges(sm, key)
+                if edges is None:
+                    return None
+            elif key == MaidrKey.X:
+                left, right = _image_column_ends(sm)
                 edges = np.linspace(left, right, count + 1)
             else:
-                # `get_extent()` names its ends bottom-then-top whichever way
-                # up the image is drawn, so which of them row 0 sits against
-                # comes from `origin` and not from their order. Measured on a
-                # 2 x 3: `origin="upper"` gives (-0.5, 2.5, 1.5, -0.5) and
-                # `origin="lower"` gives (-0.5, 2.5, -0.5, 1.5), and row 0 is
-                # at -0.5 in both.
-                first, last = (bottom, top) if sm.origin == "lower" else (top, bottom)
+                first, last = _image_row_ends(sm)
                 edges = np.linspace(first, last, count + 1)
         else:
             return None
@@ -582,6 +762,231 @@ class HeatPlot(
             The value, or ``None`` for a cell without one.
         """
         return value if math.isfinite(value) else None
+
+
+def _held_edges(image: AxesImage, key: MaidrKey) -> np.ndarray | None:
+    """
+    The x or y edges an image of uneven cells holds, paired with its array.
+
+    ``pcolorfast`` draws a grid of uneven cells as a ``PcolorImage``, which
+    keeps its edges in ``_Ax`` and ``_Ay`` (``NonUniformImage`` keeps its
+    cell centres there) and has no public getter for them; matplotlib 3.9.4
+    and 3.11.2 both hold them so. ``set_data`` sorts them increasing and
+    turns the array round to match, so column 0 of ``get_array()`` is at
+    ``_Ax[0]`` and row 0 at ``_Ay[0]`` whatever order the caller gave --
+    while ``get_extent()`` keeps the caller's order: measured, edges
+    ``[7, 4, 3, 1, 0]`` are held as ``[0, 1, 3, 4, 7]`` with an extent
+    starting at 7. Read defensively, being private: anything but an
+    increasing run of finite numbers is no answer.
+
+    Parameters
+    ----------
+    image : AxesImage
+        The image.
+    key : MaidrKey
+        Which axis, ``X`` or ``Y``.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        The edges (or centres), lowest first; ``None`` for an ``AxesImage``
+        itself, whose cells are even, or when the image does not hold them.
+    """
+    if type(image) is AxesImage:
+        return None
+    held = getattr(image, "_Ax" if key == MaidrKey.X else "_Ay", None)
+    try:
+        edges = np.asarray(held, dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if (
+        edges.ndim != 1
+        or edges.size < 1
+        or not np.all(np.isfinite(edges))
+        or np.any(np.diff(edges) <= 0)
+    ):
+        return None
+    return edges
+
+
+def _image_column_ends(image: AxesImage) -> tuple[float, float]:
+    """
+    The x edges an image's column 0 and last column are drawn against.
+
+    The extent's first two numbers, in that order, whatever the image's
+    ``origin`` (which turns rows over, not columns) -- except for an image
+    of uneven cells, whose array is paired with its held edges rather than
+    with the extent (see :func:`_held_edges`). A ``PcolorImage`` whose edges
+    cannot be read is still held increasing, so column 0 is against the
+    lower x end of the extent (see :func:`_held_increasing`).
+
+    Parameters
+    ----------
+    image : AxesImage
+        The image.
+
+    Returns
+    -------
+    tuple of float
+        The edge column 0 is drawn against, then the edge the last one is.
+    """
+    edges = _held_edges(image, MaidrKey.X)
+    if edges is not None:
+        return float(edges[0]), float(edges[-1])
+    left, right, _, _ = (float(edge) for edge in image.get_extent())
+    if _held_increasing(image):
+        return min(left, right), max(left, right)
+    return left, right
+
+
+def _image_row_ends(image: AxesImage) -> tuple[float, float]:
+    """
+    The y edges an image's row 0 and last row are drawn against, in data.
+
+    ``get_extent()`` names its ends bottom-then-top whichever way up the
+    image is drawn, so which of them row 0 sits against comes from ``origin``
+    and not from their order. Measured on a 2 x 3: ``origin="upper"`` gives
+    (-0.5, 2.5, 1.5, -0.5) and ``origin="lower"`` gives (-0.5, 2.5, -0.5,
+    1.5), and row 0 is at -0.5 in both. The subclasses ``pcolorfast`` returns
+    for unevenly spaced edges (``PcolorImage``) report ``origin="upper"`` but
+    draw row 0 against their lowest y edge, which they hold (see
+    :func:`_held_edges`): measured on matplotlib 3.11 by the colour of the
+    pixels at the top of the axes. Without the held edges, the lower y end
+    of the extent stands in for it (see :func:`_held_increasing`).
+
+    Parameters
+    ----------
+    image : AxesImage
+        The image.
+
+    Returns
+    -------
+    tuple of float
+        The edge row 0 is drawn against, then the edge the last row is.
+    """
+    edges = _held_edges(image, MaidrKey.Y)
+    if edges is not None:
+        return float(edges[0]), float(edges[-1])
+    _, _, bottom, top = (float(edge) for edge in image.get_extent())
+    if _held_increasing(image):
+        return min(bottom, top), max(bottom, top)
+    if type(image) is AxesImage and image.origin == "upper":
+        return top, bottom
+    return bottom, top
+
+
+def _held_increasing(image: AxesImage) -> bool:
+    """
+    Whether the image holds its array in the order its edges increase.
+
+    ``PcolorImage.set_data`` sorts the edges it is given increasing and turns
+    the array round to match (matplotlib 3.9.4 and 3.11.2, read in the
+    source and measured by pixel colour), so column 0 is drawn against the
+    lowest x edge and row 0 against the lowest y edge whatever order the
+    caller gave. ``get_extent()`` keeps the caller's order, so where the held
+    edges cannot be read (see :func:`_held_edges`) the order is taken from
+    the lower and upper ends of the extent, not from its order. Measured
+    before this was read so, with ``_Ax`` and ``_Ay`` deleted: decreasing x
+    edges, decreasing y edges, both, and both with the axes inverted came out
+    with the columns, the rows or both the wrong way round.
+
+    ``NonUniformImage`` keeps its centres in the caller's order and is not
+    covered.
+
+    Parameters
+    ----------
+    image : AxesImage
+        The image.
+
+    Returns
+    -------
+    bool
+        True for a ``PcolorImage``.
+    """
+    return isinstance(image, PcolorImage)
+
+
+def _display_mean(sm: ScalarMappable, points: np.ndarray, axis: int) -> float:
+    """
+    Where some points of an artist are drawn along one display axis, on
+    average; NaN when none of them lands anywhere finite.
+
+    Parameters
+    ----------
+    sm : ScalarMappable
+        The artist, whose transform takes the points to the display.
+    points : numpy.ndarray
+        Points in the artist's coordinates, shape ``(n, 2)``.
+    axis : int
+        0 for display x, which grows to the right; 1 for display y, which
+        grows upwards.
+
+    Returns
+    -------
+    float
+        The mean, or NaN. Every comparison with NaN is False, so a grid
+        drawn nowhere finite is left in the artist's order.
+    """
+    drawn = sm.get_transform().transform(points)[:, axis]
+    drawn = drawn[np.isfinite(drawn)]
+    return float(drawn.mean()) if drawn.size else math.nan
+
+
+def _turn_mesh_over(
+    tree: Any, gid: str, shape: tuple[int, int], rows: bool, columns: bool
+) -> None:
+    """
+    Put a mesh's cell paths in the order its cells are emitted.
+
+    matplotlib writes one ``<path>`` per cell into the mesh's group, row by
+    row from the artist's row 0, and maidr.js pairs the ``k``-th of them
+    with cell ``k`` of ``data.points``, read the same way. When the rows or
+    the columns are emitted turned over, the paths are put in that order
+    too, each into a slot another path held, so the outline lands on the
+    cell being announced: emitted cell ``(i, j)`` is the artist's
+    ``(R - 1 - i if rows else i, C - 1 - j if columns else j)``. Cells of one
+    mesh do not overlap, so only the order their shared edges are stroked in
+    changes.
+
+    A group that is not found once, or whose paths are not one per cell --
+    ``pcolor`` leaves masked cells out, ``shading="gouraud"`` draws
+    triangles -- is left as drawn: maidr.js does not pair such a group with
+    the grid either.
+
+    Parameters
+    ----------
+    tree : lxml.etree._Element
+        The rendered SVG, modified in place.
+    gid : str
+        The mesh's gid, which matplotlib writes as its group's ``id``.
+    shape : tuple of int
+        The grid's rows and columns.
+    rows, columns : bool
+        Whether the rows, and the columns, were emitted turned over.
+    """
+    count, cols = shape
+    groups = tree.xpath("//*[local-name()='g'][@id=$gid]", gid=gid)
+    if len(groups) != 1:
+        return
+    paths = [
+        child
+        for child in groups[0]
+        if isinstance(child.tag, str) and etree.QName(child).localname == "path"
+    ]
+    if len(paths) != count * cols:
+        return
+    row_order = range(count - 1, -1, -1) if rows else range(count)
+    column_order = range(cols - 1, -1, -1) if columns else range(cols)
+    turned = [paths[r * cols + c] for r in row_order for c in column_order]
+    # Every slot is marked before anything moves, as `_order_tagged_groups`
+    # does: an index shifts as soon as a sibling ahead of it moves.
+    slots = []
+    for path in paths:
+        slot = etree.Comment("maidr slot")
+        path.addprevious(slot)
+        slots.append(slot)
+    for slot, path in zip(slots, turned):
+        slot.getparent().replace(slot, path)
 
 
 def _place_upright(image: Any) -> bool:

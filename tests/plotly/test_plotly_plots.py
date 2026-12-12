@@ -688,8 +688,11 @@ class TestPlotlyHeatmapPlot:
         data = plot._extract_plot_data()
 
         assert MaidrKey.POINTS in data
-        assert MaidrKey.X not in data
-        assert MaidrKey.Y not in data
+        # Both were left out until maidr.js was measured failing to open a
+        # heat layer without them; the cells are named where plotly places
+        # them, rows top first. See tests/plotly/test_plotly_heat_positions.py.
+        assert data[MaidrKey.X] == [0.0, 1.0]
+        assert data[MaidrKey.Y] == [1.0, 0.0]
 
     def test_axes_z_is_axis_config_dict(self):
         trace = {

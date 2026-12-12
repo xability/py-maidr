@@ -39,6 +39,7 @@ import seaborn.objects as so
 import maidr
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
+from tests.core.plot.drawn_css import drawn_number
 
 
 @pytest.fixture(autouse=True)
@@ -152,14 +153,14 @@ def test_each_level_outlines_its_own_bars_and_not_its_neighbours():
     # a reader was on. They are numbered against the collection instead.
     first, second = _layers(_bars(x="v", color="g"))
     positions = [
-        int(selector.rsplit("(", 1)[1].rstrip(")"))
+        drawn_number(selector)
         for schema in (first, second)
         for selector in schema["selectors"]
     ]
 
     assert len(set(positions)) == len(positions)
-    assert max(int(s.rsplit("(", 1)[1].rstrip(")")) for s in first["selectors"]) < min(
-        int(s.rsplit("(", 1)[1].rstrip(")")) for s in second["selectors"]
+    assert max(drawn_number(s) for s in first["selectors"]) < min(
+        drawn_number(s) for s in second["selectors"]
     )
 
 
@@ -249,7 +250,7 @@ def test_each_selector_resolves_to_exactly_one_drawn_rectangle():
 
     paths = group[0].xpath("./s:path", namespaces=namespaces)
     for selector in schema["selectors"]:
-        position = int(selector.rsplit("(", 1)[1].rstrip(")"))
+        position = drawn_number(selector)
         assert 1 <= position <= len(paths)
 
 

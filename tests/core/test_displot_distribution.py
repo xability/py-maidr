@@ -365,8 +365,8 @@ class TestTheShapesOnlyDisplotCanReach:
 
         assert sorted(name for name in names if name) == ["a", "b"]
 
-    @pytest.mark.parametrize(("element", "reads"), [("step", True), ("poly", False)])
-    def test_a_density_overlay_decides_which_outline_is_readable(self, element, reads):
+    @pytest.mark.parametrize("element", ["step", "poly"])
+    def test_a_density_overlay_decides_which_outline_is_readable(self, element):
         """`kde=` has to be observed here, and it is not a `displot` keyword.
 
         The plotter method takes it under its own name, so this reads the
@@ -382,22 +382,32 @@ class TestTheShapesOnlyDisplotCanReach:
         ``step`` outline is unambiguous by drawstyle and is read. A `kde` that
         arrived silently `False` would announce that density as a
         distribution.
+
+        That was the reading when this was written: ``step`` gave ``hist``
+        and ``poly`` gave nothing. Both now give ``hist, smooth``. The
+        density is identified by the support seaborn evaluated it at, not by
+        drawstyle or vertex count, so the ``poly`` outline is no longer
+        guessed at and the curve is read over either
+        (``tests/core/plot/test_outlined_histogram_kde.py``). ``kde`` still
+        has to arrive: without it the density would be looked for nowhere
+        and read as an outline.
         """
         grid = sns.displot(
             frame(), x="v", bins=4, element=element, fill=False, kde=True
         )
 
-        assert layers(grid.figure) == (["hist"] if reads else [])
+        assert layers(grid.figure) == ["hist", "smooth"]
 
     def test_the_same_pair_reads_the_same_way_through_histplot(self):
         # The asymmetry this whole class is about, asserted in the one place
-        # the two interfaces are meant to agree on a *decline*.
+        # the two interfaces were meant to agree on a *decline*. They now
+        # agree on a reading instead: see the test above.
         _, ax = plt.subplots()
         sns.histplot(
             frame(), x="v", bins=4, element="poly", fill=False, kde=True, ax=ax
         )
 
-        assert layers(ax.get_figure()) == []
+        assert layers(ax.get_figure()) == ["hist", "smooth"]
 
 
 class TestAPanelHoldingOneGroupIsStillNamed:

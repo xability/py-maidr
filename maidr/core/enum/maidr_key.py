@@ -52,6 +52,10 @@ class MaidrKey(str, Enum):
     P = "p"
     LO = "lo"
     HI = "hi"
+    # A boxen distribution's selectors: the group of its ladder, and the marks
+    # of its outliers, both sides.
+    LADDER = "ladder"
+    OUTLIERS = "outliers"
 
     # Grouped bar, heatmap, and z-axis keys.
     Z = "z"
@@ -124,6 +128,10 @@ class MaidrKey(str, Enum):
     X_MAX = "xMax"
     Y_MIN = "yMin"
     Y_MAX = "yMax"
+    # A heatmap that bins both axes (a 2D histogram): the edges of its
+    # columns and of its rows, one more than the labels, in the same order.
+    X_EDGES = "xEdges"
+    Y_EDGES = "yEdges"
 
     # Scatter plot keys. The category a coordinate is a *position* for, when
     # the axis carries names -- a strip plot, a swarm plot, any scatter on a

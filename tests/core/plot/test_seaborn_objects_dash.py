@@ -40,6 +40,7 @@ import seaborn.objects as so
 import maidr
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.figure_manager import FigureManager
+from tests.core.plot.drawn_css import drawn_number
 
 
 @pytest.fixture(autouse=True)
@@ -272,7 +273,7 @@ def test_a_tick_with_a_non_finite_end_is_dropped():
     # dropped tick is still a `<path>`, so numbering past it would put the
     # second point's highlight on the tick that was declined.
     assert [
-        int(re.search(r"nth-of-type\((\d+)\)", selector).group(1))
+        drawn_number(selector)
         for selector in plot._get_selector()
     ] == [1, 3]
 
@@ -296,8 +297,8 @@ def test_the_nth_selector_addresses_the_nth_tick():
     )
     paths = re.findall(r"<path[^>]*>", group.group(1))
 
-    assert re.search(r"nth-of-type\((\d+)\)", selectors[0]).group(1) == "1"
-    assert re.search(r"nth-of-type\((\d+)\)", selectors[2]).group(1) == "3"
+    assert drawn_number(selectors[0]) == 1
+    assert drawn_number(selectors[2]) == 3
     assert len(paths) == len(selectors)
 
 
@@ -345,7 +346,7 @@ def test_each_level_outlines_its_own_ticks_and_not_its_neighbours():
     )
     numbers = [
         [
-            int(re.search(r"nth-of-type\((\d+)\)", selector).group(1))
+            drawn_number(selector)
             for selector in schema[MaidrKey.SELECTOR]
         ]
         for schema in schemas

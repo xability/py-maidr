@@ -233,11 +233,21 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
 * `sns.violinplot()`: Violin plot having one x (categorical) and one y (numerical) axis, combining a KDE density curve with embedded box plot statistics. Supports vertical and horizontal orientations.
 
+    * Note: With `inner="quart"`, the three quartile lines are read in place of the inner box: the 25%, 50% and 75% values are the lines' own and each is outlined on its line, and the minimum and maximum are the group's smallest and largest value, which the chart does not mark. The outline on the 25% and 75% lines needs maidr.js 5.0.0 or newer.
+
+    * Note: On a log axis (`log_scale=`, or axes already log-scaled when the violin is drawn), seaborn computes the inner box on the logarithms of the values and draws it back in data units, and the box is read as drawn: the median of an even-sized group is the geometric mean of the middle two values, not their average, and the whiskers reach 1.5 times the interquartile range of the logarithms. The same holds for the lines of `inner="quart"`. A scale set after the call (`ax.set_yscale("log")`) does not change what seaborn drew, and the box is read on the values.
+
+    * Note: With `hue=` and no categorical variable (`sns.violinplot(df, y="y", hue="h")`), each hue level is read as a violin of its own, named by the level, as seaborn draws it.
+
+    * Note: With `inner="point"` or `inner="stick"`, the observations drawn inside each violin are read as a layer of points per violin, after the KDE layer, and there is no box layer.
+
 * `sns.heatmap()`: Heatmap having one x (categorical) and one y (categorical) and z (numerical) axis.
 
 * `sns.scatterplot()`: Scatter plot having one x (numerical) and one y (numerical) axis.
 
 * `sns.regplot()`: Regression plot having one x (numerical) and one y (numerical) axis with scatter points and fitted regression line.
+
+* `sns.residplot()`: Residual plot having one x (numerical) and one y (numerical) axis with the residuals as scatter points. With `lowess=True` the lowess curve is read as a smooth layer, as the fitted line of `sns.regplot()` is. The dotted zero line is not read.
 
 ### Plotly
 
@@ -298,6 +308,8 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 * Funnel chart [experimental] (`go.Funnel`, `px.funnel`), its area form (`go.Funnelarea`), and waterfall chart [experimental] (`go.Waterfall`).
 
 * Gauge [experimental] (`go.Indicator` drawing a dial) announced as a value against its range.
+
+* Gantt chart [experimental] (`px.timeline`: horizontal bars on a date axis, each from its start for a length of time), read task by task with each task's start, end and length.
 
 * Radar chart [experimental] (`go.Scatterpolar`) and polar area chart [experimental] (`go.Barpolar`).
 
@@ -822,11 +834,10 @@ bundled copy is told, or `None` when it is told nothing.
 
 One thing an offline document still fetches: the SDK that drives a [DotPad
 tactile display](https://maidr.ai/docs/TACTILE_DISPLAY.html). `maidr.js` does
-not bundle it — its braille engine is a 14 MB liblouis build, which every page
-would carry for the few readers who own the device — and imports the vendor's
-published copy from jsDelivr, pinned by commit, the first time a DotPad is
-connected. Rendering, sonification and braille work offline regardless; only
-connecting the device reaches out.
+not bundle the SDK. It loads the pinned copy from jsDelivr the first time a
+DotPad is connected, so pages that do not use a tactile display need not carry
+the SDK and its braille assets. Rendering, sonification and braille work
+offline regardless; only connecting the device reaches out.
 
 To keep that offline too, download the pinned copy once and py-maidr carries
 it with every `use_cdn=False` document:
@@ -834,18 +845,17 @@ it with every `use_cdn=False` document:
 ```python
 import maidr
 
-maidr.download_dotpad_sdk()          # ~14 MB, once, into a per-user cache
+maidr.download_dotpad_sdk()          # once, into a per-user cache
 maidr.save_html(fig, "chart.html", use_cdn=False)
 ```
 
-The SDK is written to `lib/dotpad-sdk-<version>/` beside the file (so
-`lib/dotpad-sdk-3.0.3/` today), next to the `lib/maidr-<version>/` folder that
-already travels with it, and the document declares where to find it ahead of
-`maidr.js`. Ship the HTML with its `lib/` folder, as before. Every downloaded
-file is verified against the size and SHA-256 recorded for the pinned commit,
-and the copy includes the LGPL license text and wrapper sources the vendor asks
-redistributors to keep beside the braille engine. `MAIDR_DOTPAD_SDK_DIR` moves
-the cache somewhere else, for instance a directory shared by a whole machine.
+The SDK is written to `lib/dotpad-sdk-<version>/` beside the file, next to the
+`lib/maidr-<version>/` folder. The document declares its location before loading
+`maidr.js`. Ship the HTML with its `lib/` folder. Every downloaded file is
+verified against the size and SHA-256 recorded for the pinned commit. The copy
+includes the liblouis and MorphoBR license notices and the build manifest along
+with the engine and tables. `MAIDR_DOTPAD_SDK_DIR` moves the cache somewhere else,
+for instance a directory shared by a whole machine.
 
 The pins themselves — the SDK version, the repository and commit it is served
 from, and the digest of every file — come from `maidr/static/dotpad-sdk.json`,
@@ -860,7 +870,7 @@ produces then declares it:
 
 ```python
 maidr.set_dotpad_sdk(
-    "https://intranet.example/dotpad/DotPadSDK-3.0.3.js",
+    f"https://intranet.example/dotpad/DotPadSDK-{maidr.DOTPAD_SDK_VERSION}.js",
     "https://intranet.example/dotpad/lib/",
 )
 # or: MAIDR_DOTPAD_SDK_URL=... MAIDR_DOTPAD_ASSET_BASE_URL=...
@@ -1748,7 +1758,7 @@ Please note that the **maidr** project is released with a [contributor code of c
 
 ## License
 
-**maidr** is licensed under the GPL3 license.
+**maidr** is licensed under the [MIT License](https://github.com/xability/py-maidr/blob/main/LICENSE).
 
 © [(x)Ability Design Lab](https://xabilitylab.ischool.illinois.edu/), University of Illinois Urbana-Champaign.
 

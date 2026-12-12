@@ -1,4 +1,4 @@
-from typing import List, Optional, Tuple, Union
+from typing import AbstractSet, Any, FrozenSet, List, Optional, Tuple, Union
 
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
@@ -8,7 +8,9 @@ from maidr.core.plot.scatterplot import _rgba
 from maidr.util.artist_label import series_name
 from maidr.util.legend_names import legend_of, names_for
 from maidr.util.confidence_band import band_edges_at
+from maidr.util.line_error_bars import intervals_of
 from maidr.util.named_pr_curve import named_pr_curve
+from maidr.util.line_selector import line_selector
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.maidr_plot import MaidrPlot
 from maidr.exception.extraction_error import ExtractionError
@@ -205,6 +207,48 @@ def _numeric_points(xs: np.ndarray, ys: np.ndarray, name: object) -> List[dict]:
     return [{_X: x, _Y: y} for x, y in zip(xs.tolist(), values)]
 
 
+def _attach_error_bars(line: Line2D, line_data: List[dict]) -> bool:
+    """
+    Give each point the error bar drawn at it, for a line that has them.
+
+    ``sns.lineplot(err_style="bars")`` draws an interval at each x as an
+    error bar where the default draws a band. The bars are read as the band
+    is: ``yMin``/``yMax`` on the point, which maidr.js announces as the
+    point's interval. See :mod:`maidr.util.line_error_bars`.
+
+    Unlike a band, bars are drawn per point, so a point with no bar -- one
+    observation at its x under ``errorbar="sd"`` -- carries no interval
+    while its neighbours carry theirs.
+
+    Parameters
+    ----------
+    line : Line2D
+        The line the points were read from.
+    line_data : list of dict
+        The line's points, modified in place.
+
+    Returns
+    -------
+    bool
+        True when the line was drawn with error bars, whether or not any
+        point received one. Its interval is then the bars', and no shaded
+        region is looked for.
+    """
+    intervals = intervals_of(line)
+    if intervals is None:
+        return False
+    # One entry per emitted point for a `Line2D`: both sides keep the samples
+    # with a finite x. Checked all the same, since pairing by index past a
+    # mismatch would give a point its neighbour's bar. Declined silently, as
+    # a band that is not read is.
+    if len(intervals) != len(line_data):
+        return True
+    for point, interval in zip(line_data, intervals):
+        if interval is not None:
+            point[_Y_MIN], point[_Y_MAX] = interval
+    return True
+
+
 class MultiLinePlot(MaidrPlot, LineExtractorMixin):
     """
     A class for extracting and processing data from line plots.
@@ -252,6 +296,10 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
     ):
         super().__init__(ax, plot_type)
         self._lines = lines
+        # The lines, and the shaded regions, a `smooth` layer on this axes
+        # reads; see `leave_out`.
+        self._left_out: FrozenSet[Line2D] = frozenset()
+        self._bands_taken: Tuple[Any, ...] = ()
 
     def _series(self) -> List[Line2D]:
         """
@@ -261,12 +309,63 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
         -------
         list[Line2D]
             The lines a patch narrowed the layer to, or every line on the axes
-            when it did not.
+            when it did not, less any :meth:`leave_out` was handed.
         """
         if self._lines is not None:
-            return self._lines
+            lines = self._lines
+        else:
+            lines = [
+                line for line in self.ax.get_lines() if self._is_in_data_space(line)
+            ]
+        if not self._left_out:
+            return lines
+        return [line for line in lines if line not in self._left_out]
 
-        return [line for line in self.ax.get_lines() if self._is_in_data_space(line)]
+    def leave_out(
+        self, lines: AbstractSet[Line2D], bands: Tuple[Any, ...] = ()
+    ) -> List[Line2D]:
+        """
+        Stop describing the given lines, and say which drawn series remain.
+
+        ``ax.plot(x, y, label="linear fit")`` reaches two patches of
+        ``Axes.plot``: the line patch adds the line to this layer, and the
+        smooth patch registers it as a ``smooth`` layer as well, because its
+        label says it is a fit. The ``smooth`` reading is the one to keep, so
+        ``Maidr`` hands the lines its ``smooth`` layers read to this method
+        and the layer stops describing them. A series the caller drew beside
+        the fit, on the same axes, stays in the layer.
+
+        The shaded regions the ``smooth`` layers read as their intervals are
+        held as claimed, so a series kept here is not given the fit's band:
+        a reference line inside a ``regplot``'s confidence band is bracketed
+        by it and was announced with the regression's interval.
+
+        The layer's own list is not changed: on the ``Axes.plot`` path it is
+        the list later ``ax.plot`` calls on the axes still append to. The
+        lines are held apart instead, and the set is replaced on each call
+        rather than added to, so asking twice gives the same answer.
+
+        Parameters
+        ----------
+        lines : set of Line2D
+            The lines another layer on this axes already describes. Compared
+            by identity; ``Line2D`` defines no ``__eq__``.
+        bands : tuple, optional
+            The shaded regions another layer on this axes reads as its
+            interval, compared by identity as ``band_edges_at`` compares the
+            regions it is told are taken.
+
+        Returns
+        -------
+        list of Line2D
+            The series with at least one point this layer still describes. An
+            empty list means every series it had is described elsewhere.
+        """
+        self._left_out = frozenset()
+        self._bands_taken = tuple(bands)
+        drawn = [line for line in self._series() if _drew_something(line)]
+        self._left_out = frozenset(line for line in drawn if line in lines)
+        return [line for line in drawn if line not in self._left_out]
 
     def _is_in_data_space(self, line: Line2D) -> bool:
         """
@@ -337,7 +436,7 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
                 continue
             gid = line.get_gid()
             if gid:
-                selectors.append(f"g[id='{gid}'] path")
+                selectors.append(line_selector(gid, line))
             else:
                 selectors.append("g[maidr='true'] > path")
 
@@ -368,6 +467,18 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
         schema = super().render()
         if self.type in (PlotType.LINE, PlotType.STEP) and named_pr_curve(schema):
             schema[MaidrKey.TYPE] = PlotType.PR_CURVE
+            # maidr.js outlines a curve's i-th point at the i-th vertex of its
+            # path, a staircase's corners skipped, and matplotlib merges the
+            # vertices of a path of 128 or more as it draws it: the gallery's
+            # 151-point `ax.step` curve was written with 62, and its outline
+            # never left the first. The line keeps every vertex from then on,
+            # in a later save of the figure through matplotlib too, which
+            # draws it the same. Imported here: maidr.survival imports the
+            # figure manager, which loads this module.
+            from maidr.survival import keep_every_vertex
+
+            for line in self._series():
+                keep_every_vertex(line)
         return schema
 
     def _extract_plot_data(self) -> Union[List[List[dict]], None]:
@@ -493,8 +604,9 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             from_legend = dict(zip(named, legend_labels))
 
         all_lines_data = []
-        # Regions handed to an earlier series, so a band answers for one line.
-        claimed: list = []
+        # Regions handed to an earlier series, so a band answers for one line,
+        # starting from those a fitted curve on this axes reads (`leave_out`).
+        claimed: list = list(self._bands_taken)
 
         # Read once for the layer rather than once per line. Nothing reading
         # the lines changes the ticks, and on a category axis every read lays
@@ -519,7 +631,8 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             samples = None if x_ticks or y_ticks else _numeric_samples(line)
             if samples is not None:
                 line_data = _numeric_points(*samples, line_type)
-                self._attach_band_to_samples(line_data, *samples, claimed)
+                if not _attach_error_bars(line, line_data):
+                    self._attach_band_to_samples(line_data, *samples, claimed)
                 if line_data:
                     all_lines_data.append(line_data)
                 continue
@@ -541,7 +654,8 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
                 if _has_position(x)
             ]
 
-            self._attach_band(line_data, claimed)
+            if not _attach_error_bars(line, line_data):
+                self._attach_band(line_data, claimed)
 
             if line_data:
                 all_lines_data.append(line_data)

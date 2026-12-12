@@ -86,6 +86,18 @@ def test_the_parts_are_drawn_before_the_payload_names_them():
     )
 
 
+def test_the_parts_are_drawn_again_when_plotly_draws_the_chart_again():
+    script = _init_script(go.Figure(go.Box(y=VALUES, name="b")))
+
+    assert "function maidrWatchBoxes(svg, gd)" in script
+    assert "gd.on('plotly_afterplot'" in script
+    # Once per chart, however often the page is set up.
+    assert "gd.__maidrBoxesWatched = true" in script
+    assert script.index("maidrSplitBoxes(svg);") < script.index(
+        "maidrWatchBoxes(svg, gd);"
+    )
+
+
 @pytest.mark.parametrize(
     "trace",
     [go.Bar(x=["a", "b"], y=[1, 2]), go.Violin(y=VALUES, box_visible=True)],

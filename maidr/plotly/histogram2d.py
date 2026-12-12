@@ -1,32 +1,43 @@
 from __future__ import annotations
 
-import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
+from maidr.plotly.bin_names import (
+    date_edge_names,
+    edge_name,
+    edge_value,
+    range_name,
+)
+from maidr.plotly.date_bins import (
+    date_bin_assignment,
+    date_bin_edges,
+    date_options,
+    instants,
+    placed_unread,
+)
 from maidr.plotly.heatmap import PlotlyHeatmapPlot
 from maidr.plotly.histogram import (
     apply_histnorm,
     as_numeric,
     compute_bin_edges,
+    is_temporal_sample,
 )
 from maidr.plotly.plotly_plot import as_list
 
-#: What separates a bin's two edges when it is named.
-#:
+if TYPE_CHECKING:
+    from maidr.plotly.bin_groups import BinGroups
+
 #: A bin's label is its coordinate *range*, not its index or its center: "a
 #: count of 4" says nothing without "between -2.2 and -1.1", and the range is
 #: what a sighted reader takes off the axis. r-maidr settled the same question
-#: the same way for `geom_bin_2d` (xability/r-maidr#136).
-_RANGE_SEPARATOR = " – "
-
-#: How many significant figures a bin edge is named to. Plotly's automatic
-#: widths are 1/2/5x10ⁿ, so an edge is usually short already; this only keeps
-#: an explicit ``size`` of 0.1 from reaching the reader as
-#: ``0.30000000000000004``.
-_EDGE_FIGURES = 6
+#: the same way for `geom_bin_2d` (xability/r-maidr#136). It is written as
+#: :func:`~maidr.plotly.bin_names.range_name` writes it, ``-3 through -2``
+#: (#1024). The edges go beside the labels as ``xEdges`` and ``yEdges``,
+#: which maidr.js 5.0.0 and later word in the reader's language instead
+#: (#1040).
 
 #: What the cells hold, said plainly, when the author named no color bar.
 #: ``histnorm`` decides the units when it is set -- measured, a ``histfunc``
@@ -84,23 +95,69 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
     (#647).
     """
 
+    def __init__(
+        self,
+        trace: dict,
+        layout: dict,
+        *,
+        bin_groups: BinGroups | None = None,
+        **kwargs: Any,
+    ) -> None:
+        """
+        Parameters
+        ----------
+        trace : dict
+            A plotly ``histogram2d`` trace dictionary.
+        layout : dict
+            The figure's layout dictionary.
+        bin_groups : BinGroups, optional
+            The figure's bin groups. An axis this trace shares a bin group
+            along is binned on the grid plotly works out from every member;
+            see :mod:`maidr.plotly.bin_groups`.
+        **kwargs : Any
+            ``layer_position`` and the subplot's axis names, as
+            :class:`~maidr.plotly.heatmap.PlotlyHeatmapPlot` takes them.
+        """
+        self._bin_groups = bin_groups
+        # How each axis's bin edges are read as dates, where they are dates.
+        # Set by `_extract_plot_data`, which `render` runs before the axes.
+        self._date_options: dict[str, dict] = {}
+        super().__init__(trace, layout, **kwargs)
+
     def _extract_plot_data(self) -> dict:
         """Bin the samples and read the grid as a heatmap's.
 
         Returns
         -------
         dict
-            ``{"points": [[...]], "x": [...], "y": [...]}`` with the rows
-            top-first, which is the schema's order and what the core turns
-            over again so its own row 0 is the bottom of the drawing.
-            Empty when there is nothing to bin, which leaves the figure with
-            no layer rather than an empty one (#636).
+            ``{"points": [[...]], "x": [...], "y": [...], "xEdges": [...],
+            "yEdges": [...]}`` with the rows top-first, which is the
+            schema's order and what the core turns over again so its own
+            row 0 is the bottom of the drawing; the edges, one more than the
+            labels, run in the labels' order. Empty when there is nothing to
+            bin, which leaves the figure with no layer rather than an empty
+            one (#636).
         """
-        grid = _binned_grid(self._trace)
-        if grid is None:
+        dates = self._dates()
+        binned = binned_cells(
+            self._trace, dates=dates, shared=shared_grid(self._bin_groups, self._trace)
+        )
+        if binned is None:
             return {}
 
-        counts, x_labels, y_labels = grid
+        counts, x_bin_edges, y_bin_edges = binned
+        x_labels = _bin_labels(x_bin_edges, dates[0])
+        y_labels = _bin_labels(y_bin_edges, dates[1])
+        x_edges = [edge_value(edge, dates[0]) for edge in x_bin_edges]
+        y_edges = [edge_value(edge, dates[1]) for edge in y_bin_edges]
+        self._date_options = {
+            letter: date_options(edges)
+            for letter, edges, is_date in (
+                ("x", x_bin_edges, dates[0]),
+                ("y", y_bin_edges, dates[1]),
+            )
+            if is_date
+        }
 
         # The schema's rows run top-first and the core reverses them, so the
         # bottom-first grid built above turns over -- unless the y axis is
@@ -110,15 +167,28 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
         if not self._axis_runs_backwards(self._yaxis_name):
             counts.reverse()
             y_labels = list(reversed(y_labels))
+            y_edges = list(reversed(y_edges))
         if self._axis_runs_backwards(self._xaxis_name):
             counts = [list(reversed(row)) for row in counts]
             x_labels = list(reversed(x_labels))
+            x_edges = list(reversed(x_edges))
 
         return {
             MaidrKey.POINTS: counts,
             MaidrKey.X: x_labels,
             MaidrKey.Y: y_labels,
+            MaidrKey.X_EDGES: x_edges,
+            MaidrKey.Y_EDGES: y_edges,
         }
+
+    def _dates(self) -> tuple[bool, bool]:
+        """Whether plotly bins the x and the y samples along a date axis."""
+        found = []
+        for letter, axis_name in (("x", self._xaxis_name), ("y", self._yaxis_name)):
+            axis = self._layout.get(axis_name)
+            axis_type = axis.get("type") if isinstance(axis, dict) else None
+            found.append(is_temporal_sample(self._trace.get(letter), axis_type))
+        return found[0], found[1]
 
     def _extract_axes_data(self) -> dict:
         """Name the third axis for what the cells actually hold.
@@ -130,9 +200,17 @@ class PlotlyHistogram2dPlot(PlotlyHeatmapPlot):
         a grid of bare numbers with no word for what they count.
 
         The author's color bar title still wins where there is one.
+
+        An axis binned along dates is given the date format a single
+        histogram's is: its edges are epoch milliseconds of the wall-clock
+        time, read in UTC. A release before maidr.js 5.0.0 reads the label
+        instead, which it leaves as written, since it is no date.
         """
         axes = super()._extract_axes_data()
         axes.setdefault(MaidrKey.Z, self._axis_config(label=cell_name(self._trace)))
+        for letter, options in self._date_options.items():
+            axis = MaidrKey.X if letter == "x" else MaidrKey.Y
+            axes[axis][MaidrKey.FORMAT] = {"type": "date", "dateOptions": dict(options)}
         return axes
 
 
@@ -156,30 +234,44 @@ def is_histogram2d_trace(trace: dict) -> bool:
     return trace.get("type") == "histogram2d"
 
 
-def _binned_grid(trace: dict) -> tuple[list[list], list[str], list[str]] | None:
-    """Bin a trace's samples and name each bin by the range it covers.
+def shared_grid(
+    bin_groups: BinGroups | None, trace: dict
+) -> tuple[np.ndarray | None, np.ndarray | None]:
+    """The x and the y edges a 2-D histogram's bin groups put it on.
+
+    Parameters
+    ----------
+    bin_groups : BinGroups or None
+        The figure's bin groups, if the reader was handed them.
+    trace : dict
+        One ``histogram2d`` or ``histogram2dcontour`` trace.
 
     Returns
     -------
-    tuple or None
-        ``(counts, x_labels, y_labels)`` with ``counts`` **bottom-first**,
-        matching plotly's own ``calcdata``. None when there is nothing to
-        bin -- see :func:`binned_cells`.
+    tuple
+        Per axis, the shared edges, or None where the trace bins alone.
     """
-    binned = binned_cells(trace)
-    if binned is None:
-        return None
+    if bin_groups is None:
+        return None, None
+    return bin_groups.shared_edges(trace, "x"), bin_groups.shared_edges(trace, "y")
 
-    counts, x_edges, y_edges = binned
-    return (
-        counts,
-        [_bin_label(x_edges, index) for index in range(len(x_edges) - 1)],
-        [_bin_label(y_edges, index) for index in range(len(y_edges) - 1)],
-    )
+
+def _bin_labels(edges: np.ndarray, dates: bool) -> list[str]:
+    """Name each bin of one axis by the range it covers."""
+    if not dates:
+        return [_bin_label(edges, index) for index in range(len(edges) - 1)]
+    named = date_edge_names(edges)
+    return [
+        range_name(named[index], named[index + 1]) for index in range(len(edges) - 1)
+    ]
 
 
 def binned_cells(
-    trace: dict, *, extended: bool = False
+    trace: dict,
+    *,
+    extended: bool = False,
+    dates: tuple[bool, bool] = (False, False),
+    shared: tuple[np.ndarray | None, np.ndarray | None] = (None, None),
 ) -> tuple[list[list], np.ndarray, np.ndarray] | None:
     """Bin a trace's samples into the grid plotly draws.
 
@@ -191,6 +283,19 @@ def binned_cells(
         Whether to add the empty bin plotly puts outside each *automatic*
         edge of a ``histogram2dcontour``, so its curves have somewhere to
         close. See :func:`extended_edges`.
+    dates : tuple of bool, optional
+        Whether the x and the y samples are on a date axis. Such an axis is
+        binned as plotly bins dates (see :mod:`maidr.plotly.date_bins`), on
+        the instants it places them at. No grid where a sample holds a date
+        plotly places and this does not read, nor for a calendar other than
+        the Gregorian one, nor with *extended*, which is not ported for
+        dates.
+    shared : tuple, optional
+        The x and the y edges plotly bins this trace on when it shares a
+        bin group with other traces (see :mod:`maidr.plotly.bin_groups`),
+        or None for an axis binned on this trace's samples alone. Shared
+        edges are used as given: a group's extension for a contour is
+        already in them.
 
     Returns
     -------
@@ -200,56 +305,33 @@ def binned_cells(
         bin: a trace with no samples draws no grid at all -- measured, its
         ``calcdata`` entry carries no ``z`` -- so there is nothing to read.
     """
-    x = as_numeric(as_list(trace.get("x")))
-    y = as_numeric(as_list(trace.get("y")))
-
-    # A sample is an x, a y, and -- when a `histfunc` reduces them -- a z, so
-    # the shortest of those decides how many samples there are. Measured both
-    # ways: with `histfunc="avg"` and a `z` two long against four x and y,
-    # plotly uses **two** samples and leaves the rest of the grid unpainted;
-    # with the default `count`, the same short `z` changes nothing and all
-    # four are counted. So `z` shortens the pairing only when it is read.
-    #
-    # Truncating here rather than at the point of use, which is the mistake
-    # `paired_arrays` in `histogram.py` documents for the 1-D path: a late
-    # truncation raised out of a rendering path for a figure plotly draws
-    # without complaint. Here it was a `ValueError` from numpy broadcasting
-    # a mask of four against an array of two, which took the whole figure.
-    values = _values(trace)
+    if extended and any(dates):
+        return None
+    sampled = paired_samples(trace, dates)
+    if sampled is None:
+        return None
+    x, y, values, inside, grid_x, grid_y = sampled
     aggregating = _reduces_values(trace)
 
-    paired = min(x.size, y.size)
-    if aggregating and values is not None:
-        paired = min(paired, values.size)
-        values = values[:paired]
-    x, y = x[:paired], y[:paired]
-    # A sample missing either coordinate is not on the chart. Measured: one
-    # `None` among three x values drops that pair rather than placing it
-    # anywhere, so counting it would announce a cell one fuller than drawn.
-    #
-    # This is also what answers a trace with no samples at all: nothing is
-    # usable, so nothing is binned. Said once rather than twice, since an
-    # empty array and an array of nothing usable are the same chart -- one
-    # plotly draws no grid for, its `calcdata` entry carrying no `z`.
-    inside = np.isfinite(x) & np.isfinite(y)
-    if not inside.any():
-        return None
-
-    x_edges = compute_bin_edges(
-        x[inside], trace.get("xbins"), trace.get("nbinsx"), is_2d=True
-    )
-    y_edges = compute_bin_edges(
-        y[inside], trace.get("ybins"), trace.get("nbinsy"), is_2d=True
-    )
-    if extended:
-        x_edges = extended_edges(x_edges, trace.get("xbins"))
-        y_edges = extended_edges(y_edges, trace.get("ybins"))
+    x_edges, y_edges = shared
+    if x_edges is None:
+        x_edges = (date_bin_edges if dates[0] else compute_bin_edges)(
+            grid_x, trace.get("xbins"), trace.get("nbinsx"), is_2d=True
+        )
+        if extended:
+            x_edges = extended_edges(x_edges, trace.get("xbins"))
+    if y_edges is None:
+        y_edges = (date_bin_edges if dates[1] else compute_bin_edges)(
+            grid_y, trace.get("ybins"), trace.get("nbinsy"), is_2d=True
+        )
+        if extended:
+            y_edges = extended_edges(y_edges, trace.get("ybins"))
     if len(x_edges) < 2 or len(y_edges) < 2:
         return None
 
     columns, rows = len(x_edges) - 1, len(y_edges) - 1
-    column_of = _bin_of(x, x_edges)
-    row_of = _bin_of(y, y_edges)
+    column_of = (date_bin_assignment if dates[0] else _bin_of)(x, x_edges)
+    row_of = (date_bin_assignment if dates[1] else _bin_of)(y, y_edges)
     # A sample outside every bin is dropped rather than clipped into an edge
     # one -- measured on an explicit `xbins` with a value past its `end`.
     placed = inside & (column_of >= 0) & (row_of >= 0)
@@ -270,6 +352,90 @@ def binned_cells(
     cells = _normalized(cells, histnorm, x_edges, y_edges)
 
     return _as_payload(cells, histfunc, histnorm), x_edges, y_edges
+
+
+def paired_samples(
+    trace: dict, dates: tuple[bool, bool] = (False, False)
+) -> (
+    tuple[np.ndarray, np.ndarray, np.ndarray | None, np.ndarray, np.ndarray, np.ndarray]
+    | None
+):
+    """Read a 2-D histogram's x, y and z, cut to the samples plotly pairs.
+
+    Parameters
+    ----------
+    trace : dict
+        One ``histogram2d`` or ``histogram2dcontour`` trace.
+    dates : tuple of bool, optional
+        Whether the x and the y samples are on a date axis.
+
+    Returns
+    -------
+    tuple or None
+        ``(x, y, values, inside, grid_x, grid_y)``: the two samples and the
+        ``z`` an aggregating ``histfunc`` reduces, all of one length; the mask
+        of the samples that have both coordinates; and the x and y values
+        each axis's grid is worked out from, blanks included. None when a
+        date is one this does not read, or when no sample has both
+        coordinates.
+    """
+    read = []
+    for letter, on_dates in zip(("x", "y"), dates):
+        given = as_list(trace.get(letter))
+        if not on_dates:
+            read.append(as_numeric(given))
+            continue
+        sample = instants(given)
+        calendar = trace.get(f"{letter}calendar")
+        if placed_unread(given, sample) or calendar not in (None, "gregorian"):
+            return None
+        read.append(sample)
+    x, y = read
+
+    # A sample is an x, a y, and -- when a `histfunc` reduces them -- a z, so
+    # the shortest of those decides how many samples there are. Measured both
+    # ways: with `histfunc="avg"` and a `z` two long against four x and y,
+    # plotly uses **two** samples and leaves the rest of the grid unpainted;
+    # with the default `count`, the same short `z` changes nothing and all
+    # four are counted. So `z` shortens the pairing only when it is read.
+    #
+    # Truncating here rather than at the point of use, which is the mistake
+    # `paired_arrays` in `histogram.py` documents for the 1-D path: a late
+    # truncation raised out of a rendering path for a figure plotly draws
+    # without complaint. Here it was a `ValueError` from numpy broadcasting
+    # a mask of four against an array of two, which took the whole figure.
+    values = _values(trace)
+    aggregating = _reduces_values(trace)
+
+    # The grid is worked out from every x and every y that has a partner in
+    # the other array, a blank partner included: measured against plotly's
+    # own `xbins`/`ybins` over 120 samples with blanks in either array, an
+    # axis is binned from its own values, and its blanks count in the sample
+    # size the automatic width divides by (see `compute_bin_edges`). Binned
+    # from the pairs with both coordinates, 19 of the 120 grids came out
+    # other than plotly's. A `z` an aggregate reads does not shorten it:
+    # measured over 60 samples, a short `z` leaves plotly's grid as `x` and
+    # `y` alone give it, while it does shorten what is counted, below.
+    gridded = min(x.size, y.size)
+    grid_x, grid_y = x[:gridded], y[:gridded]
+
+    paired = gridded
+    if aggregating and values is not None:
+        paired = min(paired, values.size)
+        values = values[:paired]
+    x, y = x[:paired], y[:paired]
+    # A sample missing either coordinate is not on the chart. Measured: one
+    # `None` among three x values drops that pair rather than placing it
+    # anywhere, so counting it would announce a cell one fuller than drawn.
+    #
+    # This is also what answers a trace with no samples at all: nothing is
+    # usable, so nothing is binned. Said once rather than twice, since an
+    # empty array and an array of nothing usable are the same chart -- one
+    # plotly draws no grid for, its `calcdata` entry carrying no `z`.
+    inside = np.isfinite(x) & np.isfinite(y)
+    if not inside.any():
+        return None
+    return x, y, values, inside, grid_x, grid_y
 
 
 def extended_edges(edges: np.ndarray, bins: Any) -> np.ndarray:
@@ -455,8 +621,10 @@ def _normalized(
     scaled = scaled.reshape(held.shape)
 
     return [
-        [None if cells[row][column] is None else float(scaled[row][column])
-         for column in range(columns)]
+        [
+            None if cells[row][column] is None else float(scaled[row][column])
+            for column in range(columns)
+        ]
         for row in range(rows)
     ]
 
@@ -485,15 +653,4 @@ def _as_payload(
 
 def _bin_label(edges: np.ndarray, index: int) -> str:
     """Name one bin by the range it covers."""
-    return (
-        f"{_edge(edges[index])}{_RANGE_SEPARATOR}{_edge(edges[index + 1])}"
-    )
-
-
-def _edge(value: Any) -> str:
-    """Write one edge without the floating-point tail an exact width leaves."""
-    number = float(value)
-    if not math.isfinite(number):
-        return str(value)
-    rounded = float(f"{number:.{_EDGE_FIGURES}g}")
-    return str(int(rounded)) if rounded == int(rounded) else str(rounded)
+    return range_name(edge_name(edges[index]), edge_name(edges[index + 1]))

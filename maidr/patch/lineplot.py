@@ -10,6 +10,7 @@ import numpy as np
 import wrapt
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
+from matplotlib.container import ErrorbarContainer
 from matplotlib.lines import Line2D
 
 from maidr.core.enum import PlotType
@@ -17,7 +18,9 @@ from maidr.patch.common import _draw_quietly, common, wrap_seaborn
 from maidr.core.context_manager import ContextManager
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.prebuilt import PrebuiltPlot
+from maidr.core.plot.regplot import BAND_OWNED
 from maidr.util.confidence_band import edges_of
+from maidr.util.line_error_bars import series_lines
 from maidr.util.step_utils import is_step_layer
 
 #: The attribute the accumulated series live on. A layer describes the lines
@@ -106,6 +109,7 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
     # list was O(n), which turns the diff below from quadratic in the lines on
     # the axes into linear.
     before = None
+    bands_before = None
     if not isinstance(instance, Axes):
         target = kwargs.get("ax")
         if target is None:
@@ -115,6 +119,8 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
             if isinstance(target, Axes)
             else set()
         )
+        if isinstance(target, Axes):
+            bands_before = (target, {id(drawn) for drawn in target.collections})
 
     # Set the internal context to avoid cyclic processing.
     with ContextManager.set_internal_context():
@@ -130,8 +136,9 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
     # A call that drew no points is not a layer. `seaborn.utils._default_color`
     # plots a throwaway artist to resolve a default color and removes it
     # again -- the mechanism #373 described for area layers, which
-    # `sns.residplot` reaches here. Measured on one: the returned line is in
-    # data space and carries an empty `get_xydata()`.
+    # `sns.residplot` reached here until it was wrapped (`maidr/patch/regplot.py`
+    # now draws it in the internal context). Measured on one: the returned
+    # line is in data space and carries an empty `get_xydata()`.
     #
     # Registering it produces a layer with no artist of its own, so `_series()`
     # falls back to sweeping the axes and describes whatever else is there. In
@@ -165,6 +172,9 @@ def line(wrapped, instance, args, kwargs) -> Axes | list[Line2D]:
 
     if ax is None:
         return plot
+
+    if bands_before is not None:
+        _own_bands(ax, *bands_before)
 
     # Keep the lines this layer's own calls drew, so extraction describes those
     # rather than sweeping the axes.
@@ -260,6 +270,9 @@ def seaborn_line(wrapped, instance, args, kwargs) -> Any:
     confidence interval, several series -- is the line it always was, and so
     is a call that did not draw exactly one line and one band.
 
+    ``err_style="bars"`` draws error bars in place of the band, and is read
+    by :func:`_seaborn_line_with_error_bars` whatever the estimator.
+
     Parameters
     ----------
     wrapped : Callable
@@ -274,6 +287,9 @@ def seaborn_line(wrapped, instance, args, kwargs) -> Any:
     Any
         Whatever ``seaborn.lineplot`` returned.
     """
+    if _draws_error_bars(kwargs) and not ContextManager.is_internal_context():
+        return _seaborn_line_with_error_bars(wrapped, instance, args, kwargs)
+
     width = _median_percentile_width(kwargs)
     if (
         width is None
@@ -301,11 +317,107 @@ def seaborn_line(wrapped, instance, args, kwargs) -> Any:
         for drawn in ax.collections
         if id(drawn) not in collections_before and isinstance(drawn, PolyCollection)
     ]
+    _own_bands(ax, target, collections_before)
     band = _percentile_band(ax, lines, bands, width)
     if band is None:
         _register_lines(ax, lines, plot, instance, args, kwargs)
     else:
         FigureManager.add_plot(band)
+    return plot
+
+
+def _own_bands(ax: Axes, target: Axes, collections_before: set) -> None:
+    """
+    Mark the shaded regions a ``seaborn.lineplot`` call drew as its own.
+
+    The ``line`` layer (or the ``percentile_band`` layer) reads them as its
+    series' interval. A ``smooth`` registered without a record of its call's
+    regions -- ``ax.plot(..., label="kde")`` or ``label="linear fit"`` -- reads
+    any region that brackets it except one marked :data:`BAND_OWNED`. Measured
+    on seaborn 0.13.2 before this mark, such a line drawn inside a
+    ``lineplot``'s band took it, and the ``lineplot``'s line, handed the band
+    as claimed by the smooth, lost it (#1028).
+
+    Only the regions this call added are marked: the axes is the one the
+    snapshot was taken of, so a region the caller drew earlier, such as a
+    ``fill_between`` for a fit drawn by hand, is not taken from that fit.
+
+    Parameters
+    ----------
+    ax : Axes
+        The axes the call drew on.
+    target : Axes
+        The axes the snapshot was taken of.
+    collections_before : set
+        ``id()`` of each collection on ``target`` before the call.
+    """
+    if ax is not target:
+        return
+    for drawn in ax.collections:
+        if id(drawn) not in collections_before and isinstance(drawn, PolyCollection):
+            setattr(drawn, BAND_OWNED, True)
+
+
+def _draws_error_bars(kwargs: dict) -> bool:
+    """Whether a ``seaborn.lineplot`` call asks for ``err_style="bars"``."""
+    style = kwargs.get("err_style")
+    return isinstance(style, str) and style == "bars"
+
+
+def _seaborn_line_with_error_bars(wrapped, instance, args, kwargs) -> Any:
+    """
+    Draw a ``seaborn.lineplot(err_style="bars")`` and register its lines.
+
+    seaborn draws each estimate line and then calls ``ax.errorbar`` for its
+    intervals. That call adds a data line with the estimate's coordinates
+    and no stroke, and with ``capsize`` two cap lines, all ``Line2D``.
+    Measured before this path existed, on a frame with three observations
+    per x::
+
+        sns.lineplot(df, x="t", y="y", err_style="bars")
+        -> one line layer, the same 30-point series twice, no yMin/yMax
+        ... err_kws={"capsize": 3}
+        -> the same series four times
+
+    Only the estimate lines are registered here. Each is paired with the
+    bars drawn for it (:func:`maidr.util.line_error_bars.series_lines`), and
+    the line layer reads those bars as each point's ``yMin``/``yMax``, as it
+    reads a band. ``ax.errorbar`` runs under the internal context, so no
+    ``error_bar`` layer is registered beside the line.
+
+    Parameters
+    ----------
+    wrapped : Callable
+        ``seaborn.lineplot``.
+    instance : Any
+        Unused; a module-level function.
+    args, kwargs : Any
+        As passed by the caller.
+
+    Returns
+    -------
+    Any
+        Whatever ``seaborn.lineplot`` returned.
+    """
+    target = kwargs.get("ax")
+    if not isinstance(target, Axes):
+        target = plt.gca()
+    lines_before = {id(drawn) for drawn in target.get_lines()}
+    containers_before = {id(drawn) for drawn in target.containers}
+    with ContextManager.set_internal_context():
+        plot = _draw_quietly(wrapped, args, kwargs)
+
+    ax = FigureManager.get_axes(plot) or target
+    drawn = [line for line in ax.get_lines() if id(line) not in lines_before]
+    containers = [
+        container
+        for container in ax.containers
+        if id(container) not in containers_before
+        and isinstance(container, ErrorbarContainer)
+    ]
+    # The lines with no points are the ones seaborn adds for a legend.
+    lines = [line for line in series_lines(drawn, containers) if line.get_xydata().size]
+    _register_lines(ax, lines, plot, instance, args, kwargs)
     return plot
 
 

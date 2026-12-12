@@ -23,6 +23,11 @@ _MARK_OF = {"candlestick": "path.box", "ohlc": "> path"}
 #: Groups of trace types that plotly draws into a *single* DOM layer, so each
 #: member shifts the others' group index there.
 #:
+#: ``bar``/``histogram`` share ``g.barlayer`` -- measured in Chromium on a
+#: ``go.Bar`` declared before two stacked histograms: its bars were the
+#: first ``.trace.bars`` group, and the histograms' the second and third
+#: (#1006).
+#:
 #: ``box``/``candlestick`` share ``g.boxlayer``. Counting only same-typed
 #: traces was symmetric-looking and wrong in one direction: a candlestick
 #: counted the boxes beside it, while a box ignored the candlestick and
@@ -52,6 +57,7 @@ _MARK_OF = {"candlestick": "path.box", "ohlc": "> path"}
 #: A type absent from every group is numbered among its own kind, which is
 #: what a layer with one occupant needs.
 _SHARED_LAYERS = (
+    frozenset({"bar", "histogram"}),
     frozenset({"box", "candlestick"}),
     frozenset({"contour", "histogram2dcontour"}),
     frozenset({"heatmap", "histogram2d"}),

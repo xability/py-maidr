@@ -74,6 +74,6 @@ Coordinate development workflows by delegating to specialized agents:
 
 - **Install**: `uv sync --locked --all-extras --dev`
 - **Test**: `uv run pytest -vvv`
-- **Lint**: `ruff check --diff`
+- **Lint**: `ruff check`
 - **Plot types**: BAR, BOX, COUNT, DODGED, HEAT, HIST, LINE, SCATTER, STACKED, SMOOTH, CANDLESTICK
 - **Commits**: conventional commits (feat, fix, docs, perf, refactor, style, test, build, chore, ci)

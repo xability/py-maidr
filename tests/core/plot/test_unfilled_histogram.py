@@ -210,20 +210,29 @@ def test_a_kde_overlay_is_not_read_as_a_histogram() -> None:
     ]
 
 
-def test_a_poly_outline_under_a_density_is_declined_rather_than_guessed() -> None:
+def test_a_poly_outline_under_a_density_is_told_apart_rather_than_guessed() -> None:
     """Both are `default` drawstyle and differ only in vertex count, which
     `gridsize=` and the bin count both move -- so a threshold between them
     would be a guess, and a density announced as a distribution is worse than
-    one left unread."""
+    one left unread.
+
+    This pinned a decline: nothing was registered. The reasoning stands, and
+    no threshold was added. What changed is that the density is now known
+    from where seaborn evaluated it rather than from how the line looks, so
+    the other line is the outline for certain
+    (`_densities_by_support`; `tests/core/plot/test_outlined_histogram_kde.py`).
+    The outline reads as it does with no density drawn, and the density is a
+    `smooth` layer beside it.
+    """
     fig, ax = plt.subplots()
     sns.histplot(_frame(), x="v", bins=4, element="poly", fill=False, kde=True, ax=ax)
 
-    # Nothing at all, which is what this combination already did and is not
-    # made worse here: the outline is declined, and the density overlay is
-    # registered only on the path a bar chart takes. The other three unfilled
-    # combinations are read; this one stays as it was.
-    with pytest.raises(UnsupportedPlotError):
-        FigureManager.get_maidr(fig)
+    hist, smooth = FigureManager.get_maidr(fig).plots
+    assert (hist.type, smooth.type) == (PlotType.HIST, PlotType.SMOOTH)
+    assert (
+        hist.schema[MaidrKey.DATA]
+        == _schemas(_draw(x="v", element="poly", fill=False))[0][MaidrKey.DATA]
+    )
 
 
 def test_the_two_kinds_of_line_really_do_interleave() -> None:
