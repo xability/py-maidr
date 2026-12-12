@@ -38,17 +38,27 @@ _UNTITLED_NAME = "Accessible chart"
 # with nothing on the page to explain it.
 #
 # Two different default allowlists meet here.  A feature the container policy
-# does not name falls back to the *feature's* default, ``self`` -- which a
-# same-origin frame satisfies, so this attribute changes nothing for one.  A
-# feature named here without its own allowlist takes the *attribute's*
-# default, ``'src'``: the origin the frame was loaded from.  They coincide
-# only because the frame stays same-origin: these wrappers use ``srcdoc``,
-# whose document inherits the embedder's origin, which is why
+# does not name falls back to the *feature's* default, ``self``.  A feature
+# named here without an allowlist of its own takes the *attribute's* default,
+# ``'src'``: the origin the frame was loaded from.  On a served page the two
+# coincide, because the frame stays same-origin: these wrappers use
+# ``srcdoc``, whose document inherits the embedder's origin, which is why
 # ``test_the_frame_still_carries_its_own_document`` guards that choice; the
 # Shiny renderer then swaps the ``srcdoc`` for a relative ``src`` on the
 # app's own origin (#534), which ``test_the_frame_stays_on_the_hosts_origin``
 # in ``tests/widget/test_shiny.py`` guards in turn.  What the attribute buys
-# is the cross-origin case, where the fallback would deny both.
+# there is the cross-origin case, where the fallback would deny both.
+#
+# On a page opened from disk they do not coincide.  A ``file:`` page has an
+# opaque origin (``self.origin`` is ``"null"``) and ``'src'`` matches nothing
+# there, so a bare ``bluetooth; serial; hid`` took away the very features it
+# named: maidr.js greyed out both of its connect buttons in a notebook
+# exported to HTML and opened as a file (#910).  So each feature names
+# ``'self'`` as well as ``'src'``.  From disk that gives the frame what its
+# page has; served, nothing changes; and a page on another origin still
+# delegates only what its own embedder gave it.  ``*`` would also work from
+# disk, but delegates further than a chart needs.  r-maidr's frames carry the
+# same list (r-maidr#373).
 #
 # This delegates capabilities, it does not create them: a frame cannot receive
 # a feature the embedding page lacks, and the browser still requires a user
@@ -59,7 +69,7 @@ _UNTITLED_NAME = "Accessible chart"
 # land in it as text and never as markup.  ``htmltools`` escapes them today --
 # a title of ``</iframe><script>`` stays inside its attribute -- and
 # ``test_a_hostile_title_arrives_as_text`` fails if that stops being true.
-_ALLOWED_FEATURES = "bluetooth; serial; hid"
+_ALLOWED_FEATURES = "bluetooth 'self' 'src'; serial 'self' 'src'; hid 'self' 'src'"
 
 
 def _generate_unique_id() -> str:

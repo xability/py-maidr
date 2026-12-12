@@ -762,8 +762,8 @@ class render_maidr(Renderer[Any]):
         A ``src`` on the same origin keeps everything ``srcdoc`` gave the
         frame: the parent page still reaches into it to size it, and the
         device permissions its ``allow`` attribute delegates still apply,
-        since a feature named there without an allowlist is granted to
-        the origin the frame loads from (:mod:`maidr.util.iframe_utils`).
+        since each feature named there is granted to ``'src'``, the
+        origin the frame loads from (:mod:`maidr.util.iframe_utils`).
 
         Being served from the app's origin is also what makes the
         document small: it loads the bundle by URL from the app rather
