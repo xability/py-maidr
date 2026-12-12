@@ -317,6 +317,9 @@ def test_the_plain_corpus_document_is_plain():
     assert with_root_attributes(svg, attributes) == lxml_writes(svg, attributes)
 
 
+@pytest.mark.skipif(
+    "svg.id" not in plt.rcParams, reason="matplotlib before 3.10 has no svg.id"
+)
 def test_an_id_the_root_has_keeps_its_place():
     svg = _bar_svg(**{"svg.id": "drawn"})
     attributes = {"id": "chart", "maidr": "{}"}
