@@ -23,6 +23,7 @@ import wrapt
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
 from matplotlib.lines import Line2D
+from matplotlib.transforms import Transform
 
 from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
@@ -394,6 +395,7 @@ def sns_categorical_violins(
                 use_full_range=False,
                 violin_options=None,
                 sns_box_lines=box_lines,
+                value_transform=_drawn_value_transform(panel_ax, orientation),
             )
         elif is_quartile_inner(inner):
             _register_quartile_layer(
@@ -617,6 +619,7 @@ def _register_box_layer(
     violin_options: dict | None,
     mpl_artists: dict | None = None,
     sns_box_lines: list[dict] | None = None,
+    value_transform: Transform | None = None,
 ) -> None:
     """
     Register a VIOLIN_BOX layer from already-extracted groups and values.
@@ -640,7 +643,38 @@ def _register_box_layer(
         use_full_range=use_full_range,
         mpl_artists=mpl_artists,
         sns_box_lines=sns_box_lines,
+        value_transform=value_transform,
     )
+
+
+def _drawn_value_transform(plot_ax: Axes, orientation: str) -> Transform | None:
+    """
+    The measurement axis' scale transform as seaborn just drew with it.
+
+    Seaborn computes the inner box on the scaled axis -- ``comp_data`` passes
+    the values through the axis' transform, the logarithm on a log axis,
+    whether ``log_scale=`` set it or the axes already had it -- and draws the
+    inverse. Taken here, right after seaborn drew, because a scale set after
+    the call (``ax.set_yscale("log")``) changes the axis but not what seaborn
+    computed: the box is then the linear one, and so is the reading.
+
+    Parameters
+    ----------
+    plot_ax : Axes
+        The panel the violins were drawn on.
+    orientation : str
+        ``"vert"`` or ``"horz"``.
+
+    Returns
+    -------
+    matplotlib.transforms.Transform or None
+        The transform, or None on a linear axis, where the statistics are
+        taken on the values as before.
+    """
+    axis = plot_ax.yaxis if orientation == "vert" else plot_ax.xaxis
+    if axis.get_scale() == "linear":
+        return None
+    return axis.get_transform()
 
 
 def _register_quartile_layer(

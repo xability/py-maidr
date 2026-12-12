@@ -16,6 +16,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
 from matplotlib.patches import PathPatch, Rectangle
+from matplotlib.transforms import Transform
 
 from maidr.core.enum import MaidrKey
 
@@ -279,6 +280,59 @@ class ViolinBoxStatsCalculator:
             MaidrKey.LOWER_OUTLIER.value: [],
             MaidrKey.UPPER_OUTLIER.value: [],
         }
+
+    @staticmethod
+    def compute_on_scale(values: np.ndarray, transform: Transform) -> Dict[str, Any]:
+        """
+        Compute Tukey box stats on a scaled axis, as seaborn draws them.
+
+        Seaborn takes the box statistics of the scaled observations (the
+        logarithms, on a log axis) with ``matplotlib.cbook.boxplot_stats``
+        and draws their inverse. On a log axis that is not the box of the
+        values: the median of an even-sized group is the geometric mean of
+        the middle two, not their average, and the whisker fences are 1.5
+        IQR of the logarithms. Measured on seaborn 0.13.2 with 90 lognormal
+        observations in three or six groups: the drawn ``q2`` was up to 0.5%
+        from the data's median, and a drawn whisker end up to 50% from the
+        linear one, because the log-space fences take in observations the
+        linear ones leave out.
+
+        Parameters
+        ----------
+        values : numpy.ndarray
+            The group's observations, in data units.
+        transform : matplotlib.transforms.Transform
+            The measurement axis' scale transform when seaborn drew the
+            violin, which seaborn computes the statistics through.
+
+        Returns
+        -------
+        dict
+            As :meth:`compute`, with ``min``, ``q1``, ``q2``, ``q3`` and
+            ``max`` taken on the scaled axis and transformed back to data
+            units, as seaborn does before drawing them. ``mean`` stays the
+            arithmetic mean of the values: seaborn draws no mean.
+        """
+        observed = np.asarray(values, dtype=float).ravel()
+        observed = observed[np.isfinite(observed)]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            scaled = np.asarray(transform.transform(observed), dtype=float)
+        finite = np.isfinite(scaled)
+        if not finite.any():
+            return ViolinBoxStatsCalculator._empty_stats()
+
+        stats = ViolinBoxStatsCalculator.compute(scaled[finite])
+        inverse = transform.inverted()
+        for key in (
+            MaidrKey.MIN.value,
+            MaidrKey.Q1.value,
+            MaidrKey.Q2.value,
+            MaidrKey.Q3.value,
+            MaidrKey.MAX.value,
+        ):
+            stats[key] = float(np.asarray(inverse.transform([stats[key]])).ravel()[0])
+        stats[MaidrKey.MEAN.value] = float(np.mean(observed[finite]))
+        return stats
 
     @staticmethod
     def compute_full_range(values: np.ndarray) -> Dict[str, Any]:
