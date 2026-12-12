@@ -45,6 +45,7 @@ from maidr.util.dependencies import (
     maidr_html_dependency,
 )
 from maidr.util.served_bundle import frame_bundle_tags, served_bundle_url
+from maidr.util.svg_root import is_plain_svg, with_root_attributes
 from maidr.util.svg_utils import settling
 from maidr.util.cdn import (
     bundled_cdn_url,
@@ -1353,6 +1354,25 @@ class Maidr:
         str_svg = svg_buffer.getvalue()
 
         etree.register_namespace("svg", "http://www.w3.org/2000/svg")
+
+        # A chart that only gets the root's two attributes is written as
+        # text, to the same bytes lxml would write; see `maidr.util.svg_root`.
+        if (
+            inline is None
+            and shown_as is None
+            and not self._changes_svg()
+            and is_plain_svg(str_svg)
+        ):
+            current_schema = schema if schema is not None else self._flatten_maidr()
+            attributes = {}
+            if isinstance(current_schema, dict) and "id" in current_schema:
+                attributes["id"] = str(current_schema["id"])
+            if embed_data:
+                attributes["maidr"] = json.dumps(current_schema, check_circular=False)
+            text = with_root_attributes(str_svg, attributes)
+            if text is not None:
+                return HTML(text)
+
         tree_svg = etree.fromstring(str_svg.encode(), parser=None)
 
         # Matplotlib wrote the tagged groups in draw order. A layer that walks
@@ -1410,6 +1430,21 @@ class Maidr:
         )
 
         return HTML(svg_buffer.getvalue())
+
+    def _changes_svg(self) -> bool:
+        """Whether a layer changes the SVG matplotlib wrote, as `_get_svg` asks.
+
+        Returns
+        -------
+        bool
+            True when a layer has its tagged groups reordered, or changes the
+            document in :meth:`~maidr.core.plot.MaidrPlot.finish_svg`.
+        """
+        return any(
+            plot.orders_svg_by_elements
+            or type(plot).finish_svg is not MaidrPlot.finish_svg
+            for plot, _ in zip(self._plots, self.selector_ids)
+        )
 
     def _set_maidr_id(self, maidr_id: str) -> None:
         """Set a unique identifier to each ``MaidrPlot``."""
