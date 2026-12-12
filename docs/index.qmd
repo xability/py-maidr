@@ -618,7 +618,7 @@ runnable examples.
 
 ### Additional Libraries
 
-* **mplfinance**: Candlestick charts having one x (time/date) and four y (numerical) axes (open, high, low, close) for financial data with support for moving averages and volume data.
+* **mplfinance**: Candlestick charts having one x (time/date) and four y (numerical) axes (open, high, low, close) for financial data with support for moving averages and volume data. Install it with `pip install -U "maidr[mplfinance]"`.
 
 
 ## Installation
@@ -628,6 +628,16 @@ runnable examples.
 ```{.bash}
 # install the latest release from PyPI
 pip install -U maidr
+```
+
+**seaborn** and **mplfinance** are optional extras, so `pip install maidr` installs neither. Install them with **maidr** to make their charts accessible:
+
+```{.bash}
+# seaborn charts
+pip install -U "maidr[seaborn]"
+
+# mplfinance candlestick charts
+pip install -U "maidr[mplfinance]"
 ```
 
 ```{.bash}

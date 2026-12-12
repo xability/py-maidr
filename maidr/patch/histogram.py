@@ -26,6 +26,7 @@ from maidr.core.plot.regplot import DRAWN_BANDS
 from maidr.core.plot.scatterplot import _rgba
 from maidr.core.plot.step_histogram import STEP_COUNTS, STEP_EDGES, STEP_ORIENTATION
 from maidr.core.plot.stepped_histogram import reads as _reads_outline
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _draw_quietly,
     common,
@@ -1230,7 +1231,7 @@ def sns_distribution_supports(wrapped, instance, args, kwargs) -> Any:
     return densities
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_density_supports(_seaborn: Any) -> None:
     """Wrap the density computation; see :func:`sns_distribution_supports`."""
     wrapt.wrap_function_wrapper(
@@ -1613,7 +1614,7 @@ def sns_distribution_hist2d(wrapped, instance, args, kwargs) -> Any:
     return drawn
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn function at both names it answers to; see `wrap_seaborn`.

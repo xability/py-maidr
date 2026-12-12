@@ -4313,14 +4313,12 @@ dependencies = [
     { name = "matplotlib", version = "3.9.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "matplotlib", version = "3.10.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "mplfinance" },
     { name = "numpy", version = "2.0.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "numpy", version = "2.4.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "scipy", version = "1.13.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-    { name = "seaborn" },
     { name = "wrapt" },
 ]
 
@@ -4349,6 +4347,9 @@ jupyter = [
 mlflow = [
     { name = "mlflow", marker = "python_full_version >= '3.10'" },
 ]
+mplfinance = [
+    { name = "mplfinance" },
+]
 networkx = [
     { name = "networkx", version = "3.2.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "networkx", version = "3.4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
@@ -4364,6 +4365,9 @@ plotly = [
 plotnine = [
     { name = "plotnine", version = "0.13.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "plotnine", version = "0.15.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
+]
+seaborn = [
+    { name = "seaborn" },
 ]
 shiny = [
     { name = "shiny", version = "1.5.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
@@ -4394,6 +4398,7 @@ test = [
     { name = "matplotlib", version = "3.9.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "matplotlib", version = "3.10.9", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "matplotlib", version = "3.11.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "mplfinance" },
     { name = "plotly" },
     { name = "plotnine", version = "0.13.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "plotnine", version = "0.15.8", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.10'" },
@@ -4423,6 +4428,7 @@ wordcloud = [
 [package.dev-dependencies]
 dev = [
     { name = "griffe" },
+    { name = "mplfinance" },
     { name = "plotly" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -4433,6 +4439,7 @@ dev = [
     { name = "scikit-learn", version = "1.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.10'" },
     { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.10.*'" },
     { name = "scikit-learn", version = "1.9.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+    { name = "seaborn" },
     { name = "wordcloud" },
     { name = "xlsxwriter" },
 ]
@@ -4457,7 +4464,8 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'test'", specifier = ">=3.8" },
     { name = "matplotlib", marker = "extra == 'visualization'", specifier = ">=3.8" },
     { name = "mlflow", marker = "python_full_version >= '3.10' and extra == 'mlflow'", specifier = ">=2.0" },
-    { name = "mplfinance", specifier = ">=0.12.10b0" },
+    { name = "mplfinance", marker = "extra == 'mplfinance'", specifier = ">=0.12.10b0" },
+    { name = "mplfinance", marker = "extra == 'test'", specifier = ">=0.12.10b0" },
     { name = "networkx", marker = "extra == 'networkx'", specifier = ">=3.0" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "playwright", marker = "extra == 'browser'", specifier = ">=1.40" },
@@ -4469,7 +4477,7 @@ requires-dist = [
     { name = "pytest-mock", marker = "extra == 'test'", specifier = ">=3.12.0,<4" },
     { name = "scikit-learn", marker = "extra == 'sklearn'", specifier = ">=1.3" },
     { name = "scipy", specifier = ">=1.11" },
-    { name = "seaborn", specifier = ">=0.13" },
+    { name = "seaborn", marker = "extra == 'seaborn'", specifier = ">=0.13" },
     { name = "seaborn", marker = "extra == 'test'", specifier = ">=0.13" },
     { name = "seaborn", marker = "extra == 'visualization'", specifier = ">=0.13" },
     { name = "shiny", marker = "extra == 'shiny'", specifier = ">=1.0" },
@@ -4481,11 +4489,12 @@ requires-dist = [
     { name = "wordcloud", marker = "extra == 'wordcloud'", specifier = ">=1.9" },
     { name = "wrapt", specifier = ">=1.16.0,<2" },
 ]
-provides-extras = ["visualization", "altair", "wordcloud", "sklearn", "networkx", "tensorboard", "wandb", "mlflow", "jupyter", "plotly", "bokeh", "plotnine", "shiny", "streamlit", "gradio", "browser", "test"]
+provides-extras = ["visualization", "altair", "seaborn", "mplfinance", "wordcloud", "sklearn", "networkx", "tensorboard", "wandb", "mlflow", "jupyter", "plotly", "bokeh", "plotnine", "shiny", "streamlit", "gradio", "browser", "test"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "griffe", specifier = ">=0.48,<1.0" },
+    { name = "mplfinance", specifier = ">=0.12.10b0" },
     { name = "plotly", specifier = ">=6.5.2" },
     { name = "pre-commit", specifier = ">=3.3.2,<4" },
     { name = "pytest", specifier = ">=7.3.2,<8" },
@@ -4494,6 +4503,7 @@ dev = [
     { name = "quartodoc", specifier = ">=0.8.0,<0.9" },
     { name = "ruff", specifier = "==0.3.4" },
     { name = "scikit-learn", specifier = ">=1.3" },
+    { name = "seaborn", specifier = ">=0.13" },
     { name = "wordcloud", specifier = ">=1.9" },
     { name = "xlsxwriter", specifier = ">=3.0" },
 ]

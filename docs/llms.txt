@@ -44,7 +44,7 @@ These may change without a deprecation period; see [Plot Type Stability](https:/
 - [Directed Graphs [experimental]](https://py.maidr.ai/examples/network-graph.html): networkx `nx.draw()` / `nx.draw_networkx()` of a `DiGraph`
 
 ## Optional
-- [PyPI](https://pypi.org/project/maidr/): Install with `pip install maidr`
+- [PyPI](https://pypi.org/project/maidr/): Install with `pip install maidr`; seaborn and mplfinance are optional extras, installed with `pip install "maidr[seaborn]"` and `pip install "maidr[mplfinance]"`
 - [GitHub](https://github.com/xability/py-maidr): Source code and issue tracker
 - [MAIDR JavaScript core](https://maidr.ai/): The core library that powers py-maidr (npm package `maidr`)
 - [maidr for R](https://r.maidr.ai/): The R package counterpart (CRAN package `maidr`)

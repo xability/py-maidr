@@ -78,15 +78,19 @@ dependencies = [
     "lxml>=5.1.0",
     "htmltools>=0.5",
     "wrapt>=1.16.0,<2",
-    "mplfinance>=0.12.10b0",
-    # Imported while `import maidr` runs, so they are requirements rather
-    # than extras whatever the `visualization` extra suggests: matplotlib
-    # throughout the model layer, seaborn by `wrap_seaborn` in
-    # `maidr/patch/barplot.py`, scipy by `maidr/core/plot/violin_kde_plot.py`.
-    # matplotlib had been arriving only as an mplfinance dependency, which is
-    # an accident rather than a promise.
+    # Imported throughout the model layer while `import maidr` runs, so a
+    # requirement rather than an extra whatever the `visualization` extra
+    # suggests. It had once been arriving only as an mplfinance dependency,
+    # which is an accident rather than a promise.
+    #
+    # seaborn and mplfinance are not here: `import maidr` loads neither, and
+    # their patches are applied from `wrapt.when_imported` hooks once the user
+    # imports them (`maidr/patch/__init__.py`), so they are the `seaborn` and
+    # `mplfinance` extras below. Nor is pandas, which comes with seaborn,
+    # mplfinance and plotnine: maidr imports it only on their paths, and
+    # elsewhere asks `sys.modules` whether it is loaded
+    # (`tests/test_without_seaborn_or_mplfinance.py`).
     "matplotlib>=3.8",
-    "seaborn>=0.13",
     # 1.11 is the first scipy installable on every interpreter
     # `requires-python` promises: 1.10 caps itself at `<3.12`. The API used
     # (`interpolate.interp1d`) is far older than either, so the floor is
@@ -103,6 +107,21 @@ visualization = [
 ]
 altair = [
     "altair>=5.0",
+]
+# Optional, and reached through post-import hooks rather than an import:
+# every seaborn patch is applied once the user imports seaborn, so a user
+# without it is unaffected. The floor is the release whose internals the
+# patches wrap; below it maidr warns and leaves seaborn unpatched
+# (`maidr/patch/_seaborn_version.py`), since pip enforces this floor only for
+# someone who asked for the extra.
+seaborn = [
+    "seaborn>=0.13",
+]
+# Optional, and reached through post-import hooks rather than an import:
+# `maidr/patch/mplfinance.py` and `maidr/patch/candlestick.py` wrap
+# mplfinance once the user imports it, so a user without it is unaffected.
+mplfinance = [
+    "mplfinance>=0.12.10b0",
 ]
 wordcloud = [
     # Optional, and read through duck typing rather than an import: the patch
@@ -222,6 +241,7 @@ browser = [
 test = [
     "matplotlib>=3.8",
     "seaborn>=0.13",
+    "mplfinance>=0.12.10b0",
     "altair>=5.0",
     "jupyter>=1.0.0,<2",
     "pytest>=7.3.2,<8",
@@ -264,6 +284,10 @@ dev = [
     "quartodoc>=0.8.0,<0.9",
     "griffe>=0.48,<1.0",
     "plotly>=6.5.2",
+    # Extras, not requirements, but most of the suite draws with them, so a
+    # plain `uv sync` keeps them as it did when they were requirements.
+    "seaborn>=0.13",
+    "mplfinance>=0.12.10b0",
     "wordcloud>=1.9",
     "scikit-learn>=1.3",
     "xlsxwriter>=3.0",

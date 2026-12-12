@@ -18,6 +18,7 @@ from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.maidr_plot import GROUP_NAME
 from maidr.core.plot.regplot import DRAWN_BANDS
 from maidr.core.plot.scatterplot import DRAWN_POINTS, _rgba
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     MAX_INTERVAL_VERTICES,
     _draw_quietly,
@@ -574,7 +575,7 @@ def patched_plot(wrapped, instance, args, kwargs):
 wrapt.wrap_function_wrapper(Axes, "plot", patched_plot)
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn function.
