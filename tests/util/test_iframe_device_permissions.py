@@ -13,11 +13,16 @@ which is why maidr asks Permissions Policy rather than testing for the object.
 Either way the reader is told "this browser cannot reach a DotPad", with no way
 to tell a policy problem from an unsupported browser.
 
-The default allowlist is ``self``, so a same-origin frame already has them and
-the attribute changes nothing there. It is the cross-origin embeddings that
-need it -- Colab, and any host serving notebook output from a separate origin.
-Since both wrappers produce frames that end up in both kinds of page, both
-carry the attribute.
+The feature default is ``self``, so on a served page a same-origin frame
+already has them and the attribute changes nothing there. It is the
+cross-origin embeddings that need it -- Colab, and any host serving notebook
+output from a separate origin. Since both wrappers produce frames that end up
+in both kinds of page, both carry the attribute.
+
+A page opened from disk is the case where the attribute can take a feature
+away. Its origin is opaque, and a feature named with no allowlist goes to
+``'src'`` alone, which matches nothing there (#910). So every feature names
+``'self'`` as well as ``'src'``, and that is asserted too.
 
 Every feature is asserted, not just one. They are gated independently, so
 granting only Bluetooth would leave a reader on a cable unable to connect for
@@ -163,6 +168,47 @@ class TestTheFrameMayReachATactileDisplay:
         # origin, and no `allow` attribute can grant a feature to one.
         assert "srcdoc" in attrs
         assert "src" not in attrs
+
+
+def _allowlists(rendered: str) -> dict[str, set[str]]:
+    """
+    Reads each delegated feature with the origins it is delegated to.
+
+    Parameters
+    ----------
+    rendered
+        The wrapper's rendered HTML.
+
+    Returns
+    -------
+    dict[str, set[str]]
+        Each feature in the frame's ``allow`` attribute, mapped to its
+        allowlist.
+    """
+    allow = _iframe_attrs(rendered).get("allow", "")
+    lists = {}
+    for item in allow.split(";"):
+        feature, *origins = item.split()
+        lists[feature] = set(origins)
+    return lists
+
+
+class TestThePageMayBeOpenedFromDisk:
+    """No feature is left to ``'src'`` alone (#910)."""
+
+    @pytest.mark.parametrize("wrap", WRAPPERS)
+    def test_every_feature_names_self_as_well_as_src(self, wrap) -> None:
+        # A bare feature name means `'src'`, the frame's own origin. On a
+        # page opened from disk -- a notebook exported to HTML, say -- that
+        # origin is opaque and `'src'` matches nothing, so the frame lost the
+        # features the attribute named and maidr greyed out both of its
+        # connect buttons. `'self'` is what holds there. `'src'` stays for a
+        # page served from another origin.
+        lists = _allowlists(_html(wrap(tags.div("chart"), "Body mass by species")))
+
+        assert set(lists) == {"bluetooth", "serial", "hid"}
+        for feature, origins in lists.items():
+            assert origins == {"'self'", "'src'"}, feature
 
 
 class TestNothingElseIsDelegated:

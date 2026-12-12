@@ -47,7 +47,8 @@ def test_the_chart_is_an_iframe_named_after_it(bar_axes):
     assert markup.startswith("<iframe")
     assert 'title="Sales, accessible chart"' in markup
     assert "data-maidr-chart" in markup
-    assert 'allow="bluetooth; serial; hid"' in markup
+    allow = "bluetooth 'self' 'src'; serial 'self' 'src'; hid 'self' 'src'"
+    assert f'allow="{allow}"' in html.unescape(markup)
     assert "maidr" in _srcdoc(markup)
 
 
