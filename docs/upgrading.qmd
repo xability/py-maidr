@@ -59,11 +59,12 @@ dependencies = [
 ]
 ```
 
-With uv or Poetry:
+With uv or Poetry, give the version too, so a project locked to 1.x moves to
+2.0 rather than keeping its 1.x lock:
 
 ```{.bash}
-uv add "maidr[seaborn]"
-poetry add "maidr[seaborn]"
+uv add "maidr[seaborn]>=2"
+poetry add "maidr[seaborn]>=2"
 ```
 
 A project that is not ready can stay on 1.x with `maidr<2`.
@@ -75,10 +76,13 @@ and import your code there. A missing library fails here rather than in
 production:
 
 ```{.bash}
-python -m venv /tmp/maidr-check
-/tmp/maidr-check/bin/pip install -r requirements.txt
-/tmp/maidr-check/bin/python your_app.py
+python -m venv maidr-check
+maidr-check/bin/python -m pip install -r requirements.txt
+maidr-check/bin/python your_app.py
 ```
+
+On Windows the interpreter is `maidr-check\Scripts\python.exe` rather than
+`maidr-check/bin/python`.
 
 ## An older seaborn
 
