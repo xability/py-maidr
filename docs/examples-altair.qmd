@@ -30,6 +30,11 @@ concat (`alt.hconcat` / `alt.vconcat` / `alt.concat`) composite specs
 are **not** currently supported.
 :::
 
+The examples load their data with seaborn's `load_dataset()` and build some
+of it with pandas, and `pip install maidr` installs neither. Install them with
+Altair support: `pip install -U "maidr[altair,seaborn]"` (seaborn brings
+pandas).
+
 ### Bar Plot
 
 ```{python}

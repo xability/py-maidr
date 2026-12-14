@@ -13,6 +13,8 @@ filters:
 
 Simply import the `maidr` package and pass your Plotly `Figure` to `maidr.show()`. **maidr** will automatically generate an accessible HTML version with sonification, braille, and keyboard navigation support.
 
+The examples load their data with seaborn's `load_dataset()` and build some of it with pandas, and `pip install maidr` installs neither. Install them with Plotly support: `pip install -U "maidr[plotly,seaborn]"` (seaborn brings pandas).
+
 ### Bar Plot
 
 ```{python}
