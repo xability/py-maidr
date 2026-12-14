@@ -43,6 +43,7 @@ Name what your code imports, next to maidr:
 | mplfinance | `maidr[mplfinance]` |
 | both | `maidr[seaborn,mplfinance]` |
 | pandas, and neither of those | `maidr` and `pandas` |
+| matplotlib alone | `maidr`, as before |
 
 In a `requirements.txt`:
 
