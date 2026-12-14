@@ -32,6 +32,7 @@ from maidr.util.figure_lock import figure_lock
 from maidr.util.hover_mode import HoverMode, with_hover_mode
 from maidr.util.pyodide_display import show_in_page
 from maidr.util.render_census import artist_census, warn_if_figure_changed
+from maidr.util.seaborn_version import warn_if_seaborn_unpatched
 from maidr.util.bundle_capability import (
     schema_trace_types,
     warn_if_bundle_cannot_render,
@@ -797,6 +798,11 @@ class Maidr:
         # them afterwards. Anything that drew into the figure in between
         # is in one and not the other -- see :mod:`maidr.util.render_census`.
         warn_if_figure_changed(drawn_before, self._fig)
+
+        # An older seaborn left unpatched warned once, at an import that may be
+        # far from here; a seaborn chart in this figure is read only through
+        # the matplotlib calls seaborn made. Said again at each rendering line.
+        warn_if_seaborn_unpatched()
 
         # Generate external payload if data is not embedded in SVG.
         # No `indent`: it would switch json to its pure-Python encoder

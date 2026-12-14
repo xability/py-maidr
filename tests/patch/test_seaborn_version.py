@@ -30,10 +30,10 @@ import pytest
 from maidr.patch import _seaborn_version
 from maidr.patch._seaborn_version import (
     MIN_SEABORN,
-    _parse,
     check_seaborn_version,
     when_seaborn_imported,
 )
+from maidr.util.seaborn_version import parse as _parse
 
 
 @pytest.fixture(autouse=True)
