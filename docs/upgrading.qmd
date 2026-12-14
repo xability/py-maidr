@@ -1,0 +1,93 @@
+---
+title: "Upgrading to maidr 2.0"
+description: "What changes when maidr 2.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do."
+---
+
+## What changed
+
+Up to 1.x, `pip install maidr` installed **seaborn** and **mplfinance**, and
+with them **pandas**. From 2.0 it installs none of the three. seaborn and
+mplfinance are optional extras, `maidr[seaborn]` and `maidr[mplfinance]`;
+pandas comes with either extra, or on its own.
+
+maidr itself does not need them. A matplotlib chart renders with none of them
+installed, and maidr still makes seaborn and mplfinance charts accessible
+whenever you have the library, however it was installed.
+
+## Who notices
+
+**An environment you upgrade in place does not.** `pip install -U maidr` does
+not uninstall anything, so seaborn, mplfinance and pandas stay where they are.
+
+**An environment built from scratch does**, the next time it is built, even
+though your code has not changed:
+
+* a new virtual environment, a CI job or a Docker image that runs
+  `pip install maidr` or `pip install -r requirements.txt`;
+* a hosted app that installs your requirements on every deploy, such as a
+  Shiny, Streamlit or Gradio app;
+* a project whose lockfile is regenerated (`uv lock`, `poetry lock`): the new
+  lockfile no longer lists the three unless something else needs them, and
+  `uv sync` then removes them from the environment as well.
+
+There, `import seaborn`, `import mplfinance` or `import pandas` in your own
+code fails with `ModuleNotFoundError`.
+
+## What to change
+
+Name what your code imports, next to maidr:
+
+| Your code uses | Install |
+|----------------|---------|
+| seaborn | `maidr[seaborn]` |
+| mplfinance | `maidr[mplfinance]` |
+| both | `maidr[seaborn,mplfinance]` |
+| pandas, and neither of those | `maidr` and `pandas` |
+
+In a `requirements.txt`:
+
+```{.text}
+maidr[seaborn,mplfinance]>=2
+```
+
+In a `pyproject.toml`:
+
+```{.toml}
+[project]
+dependencies = [
+    "maidr[seaborn]>=2",
+]
+```
+
+With uv or Poetry:
+
+```{.bash}
+uv add "maidr[seaborn]"
+poetry add "maidr[seaborn]"
+```
+
+A project that is not ready can stay on 1.x with `maidr<2`.
+
+## Check before you deploy
+
+Build the environment the way your deploy does, in a new virtual environment,
+and import your code there. A missing library fails here rather than in
+production:
+
+```{.bash}
+python -m venv /tmp/maidr-check
+/tmp/maidr-check/bin/pip install -r requirements.txt
+/tmp/maidr-check/bin/python your_app.py
+```
+
+## An older seaborn
+
+`maidr[seaborn]` asks for seaborn 0.13 or later, which is what maidr's seaborn
+support reads. Without the extra, pip no longer checks the version, so an
+environment can keep an older seaborn that something else installed. maidr
+then leaves seaborn unpatched and warns: a seaborn chart is read only through
+the matplotlib calls seaborn makes, which can miss or misread it. Upgrade with:
+
+```{.bash}
+pip install -U "maidr[seaborn]"
+```

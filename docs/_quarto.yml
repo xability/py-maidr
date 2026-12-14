@@ -118,6 +118,8 @@ website:
             href: examples-mlflow.qmd
       - file: stability.qmd
         text: "Plot Type Stability"
+      - file: upgrading.qmd
+        text: "Upgrading to 2.0"
       - text: "API Reference"
         href: api/
     right:
