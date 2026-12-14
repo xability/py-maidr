@@ -27,7 +27,6 @@ import math
 import os
 import threading
 import time
-import warnings
 from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -255,15 +254,30 @@ def set_cdn_version(version: str | None) -> None:
         :data:`LATEST_TAG` rather than reaching for the network, since
         asking for the installed copy implies staying local.
 
+    Raises
+    ------
+    ValueError
+        When ``version`` is neither a semver nor one of the two tags --
+        ``"3.74"``, missing its patch number, is the usual case.  The
+        previous pin, if any, is left as it was.
+
     Notes
     -----
-    A malformed concrete version is logged and then *ignored*, which
-    means the next URL resolves normally — one bounded lookup, exactly as
-    if no pin had been set.  That is deliberate: mistyping ``3.74.0`` as
-    ``3.74`` says "I wanted a particular version", not "I want to stay
-    off the network", so recovering to the current published version is
-    the closest thing to what was asked.  Contrast :data:`BUNDLED_TAG`,
-    which *does* imply staying local and therefore degrades to
+    Strict here, lenient for ``MAIDR_CDN_VERSION``, and the asymmetry is
+    deliberate (#294).  This is an explicit call with a bad argument, the
+    textbook case for :class:`ValueError`: ignoring it would leave the
+    caller with no return value, no exception, and a *log* line they may
+    never see, so a typo would quietly do nothing.  An environment
+    variable is ambient configuration that a CI image or a container base
+    may have set without the caller, and crashing on it would be hostile,
+    so a malformed ``MAIDR_CDN_VERSION`` is logged once and ignored.
+
+    Ignored means the next URL resolves normally -- one bounded lookup,
+    exactly as if no pin had been set.  Mistyping ``3.74.0`` as ``3.74``
+    says "I wanted a particular version", not "I want to stay off the
+    network", so recovering to the current published version is the
+    closest thing to what was asked.  Contrast :data:`BUNDLED_TAG`, which
+    *does* imply staying local and therefore degrades to
     :data:`LATEST_TAG` rather than resolving.  The supported ways to
     forbid the lookup outright are ``MAIDR_CDN_VERSION=latest`` and
     ``use_cdn=False``.
@@ -275,34 +289,10 @@ def set_cdn_version(version: str | None) -> None:
     startup, or an explicit ``use_cdn=`` per call.
 
     Takes precedence over the ``MAIDR_CDN_VERSION`` environment variable.
-    A value that is neither a recognized tag nor a valid semver is
-    ignored (with a warning) in favor of the normal resolution path.
-
-    Warns
-    -----
-    FutureWarning
-        When ``version`` is unusable.  Today the pin is ignored and the
-        next URL resolves normally; a future major release will raise
-        :class:`ValueError` instead.
-
-        The leniency is right for ``MAIDR_CDN_VERSION`` -- ambient
-        configuration may be set by something outside the caller's
-        control, and crashing on it would be hostile.  It is wrong here:
-        this is an explicit call with a bad argument, which is the
-        textbook case for ``ValueError``, and the caller currently gets no
-        return value, no exception, and a *log* line they may never see.
-        So a typo does nothing, visibly (#294).
-
-        Raising outright would break a script that has been quietly
-        mistyping its pin and rendering fine, so it goes through a
-        deprecation the way :func:`bundled_css_path` did.  The warning is
-        the behavior change; the raise is the next major's.
     """
     global _cdn_version_override
     # A blank string is treated as ``None`` rather than as a malformed
-    # pin.  Otherwise it stores an empty override that later reads as
-    # "no pin" and falls through silently, while every *other* unusable
-    # value warns — an asymmetry with no reason behind it.
+    # pin, so ``""`` clears the pin as it always has rather than raising.
     if version is None or not str(version).strip():
         _cdn_version_override = None
         reset_cdn_version_cache()
@@ -314,15 +304,14 @@ def set_cdn_version(version: str | None) -> None:
     # use this?" every time it needs a URL, and logs. This asks "did the
     # caller just make a mistake?", once, at the point they made it --
     # which is the only moment a stack trace points anywhere useful.
-    if _normalize_version_pin(candidate) is None:
-        warnings.warn(
-            f"maidr.set_cdn_version({version!r}) was given something that is "
-            f"neither a semver such as '3.74.0' nor {BUNDLED_TAG!r} or "
-            f"{LATEST_TAG!r}. The pin is ignored and URLs resolve as if it "
-            "had not been set. A future major release will raise ValueError "
-            "here instead.",
-            FutureWarning,
-            stacklevel=2,
+    # Checked before the assignment, so a rejected value leaves the
+    # previous pin in place.
+    if not _is_usable_pin(candidate):
+        raise ValueError(
+            f"maidr.set_cdn_version({version!r}): expected a semver such as "
+            f"'3.74.0' (a leading 'v' is allowed), {BUNDLED_TAG!r}, "
+            f"{LATEST_TAG!r}, or None to clear the pin. The previous pin is "
+            "unchanged."
         )
 
     _cdn_version_override = candidate
@@ -860,6 +849,40 @@ def maidr_css_cdn_url() -> str:
     return cdn_url(MAIDR_CSS_FILENAME)
 
 
+def _strip_v_prefix(candidate: str) -> str:
+    """Drop one leading ``v``, as in ``v3.74.0``.
+
+    Accepted since that is how the version is written in git tags and
+    release notes.
+    """
+    return candidate[1:] if candidate.startswith(("v", "V")) else candidate
+
+
+def _is_usable_pin(pin: str) -> bool:
+    """Say whether :func:`_normalize_version_pin` would accept ``pin``.
+
+    The same test without its side effects: no log line, and no read of
+    the bundled ``VERSION`` for :data:`BUNDLED_TAG`, which always yields a
+    URL however broken the bundle is.  :func:`set_cdn_version` raises on a
+    ``False`` here, so it must not first log that the pin is "ignored".
+
+    Parameters
+    ----------
+    pin : str
+        Raw specifier, as :func:`set_cdn_version` was given it.
+
+    Returns
+    -------
+    bool
+        ``True`` for a recognized tag or a valid (optionally
+        ``v``-prefixed) semver.
+    """
+    candidate = pin.strip()
+    if candidate.lower() in (LATEST_TAG, BUNDLED_TAG):
+        return True
+    return _is_valid_version(_strip_v_prefix(candidate))
+
+
 def _normalize_version_pin(pin: str) -> str | None:
     """Turn a user-supplied version specifier into a URL-safe string.
 
@@ -899,9 +922,7 @@ def _normalize_version_pin(pin: str) -> str | None:
             LATEST_TAG,
         )
         return LATEST_TAG
-    # Accept a leading ``v`` (``v3.74.0``) since that is how the version
-    # is written in git tags and release notes.
-    candidate = candidate[1:] if candidate.startswith(("v", "V")) else candidate
+    candidate = _strip_v_prefix(candidate)
     if _is_valid_version(candidate):
         _warn_if_pin_predates_stylesheet_split(candidate)
         return candidate
