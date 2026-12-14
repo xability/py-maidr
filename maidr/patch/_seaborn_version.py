@@ -20,6 +20,10 @@ install that fixes it, and applies none of its seaborn patches -- a seaborn
 chart then reads only through the matplotlib calls seaborn makes, as it
 would with no maidr seaborn support at all.
 
+That warning comes out of an import, well before any chart is shown, so each
+render says it again at the line that rendered
+(:func:`maidr.util.seaborn_version.warn_if_seaborn_unpatched`).
+
 Every seaborn patch is registered through :func:`when_seaborn_imported`
 rather than ``wrapt.when_imported("seaborn")`` directly, which is what
 holds them back.  The hooks run immediately at ``import maidr`` when seaborn
@@ -34,32 +38,12 @@ from typing import Any, Callable
 
 import wrapt
 
-#: The release that introduced the internals the patches wrap.
-MIN_SEABORN = (0, 13)
+from maidr.util.seaborn_version import MIN_SEABORN, is_supported, needed
 
 #: Whether the warning has been given in this process.  One warning per
 #: process, not one per patch module: a dozen identical warnings out of a
 #: single ``import seaborn`` would bury the one sentence that matters.
 _warned = False
-
-
-def _parse(version: str) -> tuple[int, ...]:
-    """Return the leading numeric components of a version string.
-
-    Deliberately tolerant: a version this cannot read is let through rather
-    than guessed at, so it never costs a working install its patches.
-    """
-    parts: list[int] = []
-    for chunk in version.split(".")[:2]:
-        digits = ""
-        for char in chunk:
-            if not char.isdigit():
-                break
-            digits += char
-        if not digits:
-            break
-        parts.append(int(digits))
-    return tuple(parts)
 
 
 def check_seaborn_version() -> bool:
@@ -89,20 +73,18 @@ def check_seaborn_version() -> bool:
         return False
 
     installed = getattr(seaborn, "__version__", "")
-    parsed = _parse(installed)
-    if not parsed or parsed >= MIN_SEABORN:
+    if is_supported(installed):
         return True
 
     if not _warned:
         _warned = True
-        needed = ".".join(str(part) for part in MIN_SEABORN)
         warnings.warn(
             f"maidr: seaborn {installed} is installed, but maidr's seaborn "
-            f"support needs seaborn >= {needed}, so maidr has left seaborn "
+            f"support needs seaborn >= {needed()}, so maidr has left seaborn "
             f"unpatched. seaborn charts are read only through the matplotlib "
             f"calls seaborn makes, which can miss or misread them. To read "
             f'them fully, upgrade with: pip install -U "maidr[seaborn]" '
-            f'(or pip install -U "seaborn>={needed}").',
+            f'(or pip install -U "seaborn>={needed()}").',
             UserWarning,
             stacklevel=2,
         )
