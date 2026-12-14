@@ -10,6 +10,7 @@ docstring.
 
 from __future__ import annotations
 
+import sys
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
@@ -99,9 +100,13 @@ class ViolinDataExtractor:
             ``(groups, values)`` where *groups* is a list of group names
             and *values* is a list of numpy arrays for each group.
         """
-        # Imported here rather than at module level: pandas is ~0.3 s, and
-        # this module is loaded by every `import maidr`.
-        import pandas as pd
+        # Asked of `sys.modules` rather than imported: pandas is not a
+        # requirement of maidr, only of seaborn and mplfinance, and a
+        # DataFrame can only have been passed if pandas is already loaded.
+        # Without it the empty tuple stands for "no DataFrame type": nothing
+        # is an instance of it.
+        pd = sys.modules.get("pandas")
+        frame_type = pd.DataFrame if pd is not None else ()
 
         df = kwargs.get("data", None)
         x = kwargs.get("x", None)
@@ -119,7 +124,7 @@ class ViolinDataExtractor:
 
         # Case 1 — DataFrame with categorical & value columns
         if (
-            isinstance(df, pd.DataFrame)
+            isinstance(df, frame_type)
             and isinstance(cat_col, str)
             and isinstance(val_col, str)
         ):
@@ -169,7 +174,7 @@ class ViolinDataExtractor:
             return groups, values
 
         # Case 2 — DataFrame, only value column → single violin
-        if isinstance(df, pd.DataFrame) and isinstance(val_col, str):
+        if isinstance(df, frame_type) and isinstance(val_col, str):
             return ["Violin"], [df[val_col].dropna().values]
 
         # Case 3 — the dataset, positional or as `dataset=` (its real name)
@@ -184,7 +189,7 @@ class ViolinDataExtractor:
         # for the three matplotlib drew, and the column rule must not reach a
         # list -- `[[1, 2, 3, 4, 9], [2, 3, 4, 5, 6]]` is two violins, not
         # five (#705).
-        if isinstance(data, pd.DataFrame):
+        if isinstance(data, frame_type):
             data = data.to_numpy()
         if isinstance(data, np.ndarray) and data.ndim == 2:
             return (
@@ -200,7 +205,7 @@ class ViolinDataExtractor:
             return ["Violin"], [np.asarray(data).flatten()]
 
         # Case 4 — data= (non-DataFrame)
-        if "data" in kwargs and not isinstance(kwargs["data"], pd.DataFrame):
+        if "data" in kwargs and not isinstance(kwargs["data"], frame_type):
             data = kwargs["data"]
             if isinstance(data, (list, tuple)):
                 return (

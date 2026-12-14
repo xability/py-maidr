@@ -28,7 +28,8 @@ display**, and **described as text** — the same chart in four modalities inste
 of one.
 
 Nothing about how you plot changes. py-maidr patches matplotlib and seaborn at
-import time, so `plt.show()` produces accessible HTML instead of a static image;
+import time (seaborn with `pip install "maidr[seaborn]"`), so `plt.show()`
+produces accessible HTML instead of a static image;
 Plotly, Bokeh, plotnine and Altair figures go through the same `maidr.show()`
 entry point (Bokeh and plotnine support are experimental; install them with
 `pip install "maidr[bokeh]"` and `pip install "maidr[plotnine]"`), and so do the
@@ -108,6 +109,17 @@ The full list, including autoplay, label announcements, and layer switching, is 
 ```sh
 # install the latest release from PyPI
 pip install -U maidr
+```
+
+seaborn and mplfinance are optional extras, so `pip install maidr` installs
+neither. Install them with maidr to make their charts accessible:
+
+```sh
+# seaborn charts
+pip install -U "maidr[seaborn]"
+
+# mplfinance candlestick charts
+pip install -U "maidr[mplfinance]"
 ```
 
 ```sh

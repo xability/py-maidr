@@ -189,20 +189,20 @@ def test_the_mplfinance_patches_apply_whichever_is_imported_first(imports):
 
 
 @pytest.mark.parametrize(
-    "imports, raised_by",
+    "imports",
     [
-        pytest.param("import seaborn\nimport maidr", "import maidr", id="seaborn_first"),
-        pytest.param("import maidr\nimport seaborn", "import seaborn", id="maidr_first"),
+        pytest.param("import seaborn\nimport maidr", id="seaborn_first"),
+        pytest.param("import maidr\nimport seaborn", id="maidr_first"),
     ],
 )
-def test_an_old_seaborn_still_fails_readably(tmp_path, imports, raised_by):
-    """#441's readable ImportError survives the patches being deferred.
+def test_an_old_seaborn_is_left_alone_readably(tmp_path, imports):
+    """#441's readable message survives the patches being deferred.
 
-    With seaborn imported first it comes out of ``import maidr``, as it always
-    did. With maidr first it comes out of ``import seaborn`` -- the first
-    moment the patches could be attempted -- and still before any of them is.
-    A stand-in package plays the old seaborn, since the suite cannot install
-    one.
+    seaborn is the ``maidr[seaborn]`` extra, so an older one installed for
+    something else must not break either import. Both succeed, in either
+    order, with one warning that names the version and the install that
+    fixes it, and seaborn is left unpatched. A stand-in package plays the old
+    seaborn, since the suite cannot install one.
     """
     fake = tmp_path / "seaborn"
     fake.mkdir()
@@ -211,17 +211,20 @@ def test_an_old_seaborn_still_fails_readably(tmp_path, imports, raised_by):
     lines = imports.splitlines()
     result = _run(
         f"""
-        {lines[0]}
-        try:
+        import warnings
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            {lines[0]}
             {lines[1]}
-        except ImportError as error:
-            print("RAISED", str(error))
-        else:
-            print("PASSED")
+        messages = [str(w.message) for w in caught if "seaborn" in str(w.message)]
+        print(len(messages), messages[0] if messages else "")
         """,
         extra_path=str(tmp_path),
     )
+    # A patch attempted on the stand-in would raise while wrapping an
+    # attribute it lacks, so a clean exit is what shows none was.
     assert result.returncode == 0, result.stderr
-    out = result.stdout.strip().splitlines()[-1]
-    assert out.startswith("RAISED"), f"{raised_by} did not raise: {out}"
-    assert "0.12.2" in out and "seaborn >= 0.13" in out and "pip install" in out
+    count, message = result.stdout.strip().splitlines()[-1].split(" ", 1)
+    assert count == "1", result.stdout
+    assert "0.12.2" in message and "seaborn >= 0.13" in message
+    assert 'pip install -U "maidr[seaborn]"' in message

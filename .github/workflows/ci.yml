@@ -108,8 +108,8 @@ jobs:
 
     # Guarded like `test` rather than like the lint jobs: an internal PR
     # fires both `push` and `pull_request`, and this job resolves and
-    # installs matplotlib, scipy and seaborn from the index, which is a
-    # test-sized cost rather than a lint-sized one.
+    # installs matplotlib and scipy from the index, which is a test-sized
+    # cost rather than a lint-sized one.
     if:
       github.event_name == 'push' || github.event.pull_request.head.repo.full_name !=
       github.repository
@@ -122,8 +122,12 @@ jobs:
     # the README and the docs give, shipped three releases that raised
     # `ModuleNotFoundError` on `import maidr`.
     #
-    # Deliberately the documented install and nothing else: no extras, no
-    # dev group, no test dependencies, and an import rather than a test run.
+    # Deliberately the plain install and nothing else: no extras, no dev
+    # group, no test dependencies, and an import and one chart rather than a
+    # test run. seaborn and mplfinance are the `seaborn` and `mplfinance`
+    # extras (#94), so this is also the environment of someone who uses maidr
+    # with matplotlib alone: neither of them, nor the pandas they bring, may
+    # be installed here, and maidr has to work without them.
     steps:
       - uses: actions/checkout@v4
 
@@ -139,8 +143,37 @@ jobs:
           uv venv /tmp/bare
           uv pip install --python /tmp/bare/bin/python .
 
+      - name: Check seaborn, mplfinance and pandas are not installed
+        shell: /tmp/bare/bin/python {0}
+        run: |
+          import importlib.util
+
+          present = [
+              name
+              for name in ("seaborn", "mplfinance", "pandas")
+              if importlib.util.find_spec(name) is not None
+          ]
+          assert not present, f"installed with no extras: {present}"
+
       - name: Import it
         run: /tmp/bare/bin/python -c "import maidr; print(maidr.__file__)"
+
+      - name: Render a matplotlib chart
+        shell: /tmp/bare/bin/python {0}
+        run: |
+          import matplotlib
+
+          matplotlib.use("Agg")
+
+          import matplotlib.pyplot as plt
+
+          import maidr
+
+          fig, ax = plt.subplots()
+          ax.bar(["a", "b", "c"], [3, 1, 2])
+          html = str(maidr.render(fig)).replace("&quot;", '"')
+          assert '"type": "bar"' in html, "no bar layer in the rendered chart"
+          print(f"rendered {len(html)} characters with a bar layer")
 
   lint:
     runs-on: ubuntu-latest

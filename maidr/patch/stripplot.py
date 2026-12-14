@@ -19,6 +19,7 @@ from maidr.core.plot.scatterplot import (
     HUE_GROUP,
     _rgba,
 )
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly, plotter_axes
 from maidr.util.mixin import LineExtractorMixin
 
@@ -403,7 +404,7 @@ def sns_categorical_points(
 # `sns.catplot(kind="strip"/"swarm")` all drive. Wrapped by module path rather
 # than by importing the private class, matching how `maidr/patch/barplot.py`
 # reaches `_CategoricalPlotter`.
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     wrapt.wrap_function_wrapper(

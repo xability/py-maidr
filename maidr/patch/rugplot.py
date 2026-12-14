@@ -21,6 +21,7 @@ from maidr.core.plot.rugplot import (
     read_rug,
 )
 from maidr.core.plot.scatterplot import rgba_rows
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _draw_quietly,
     plotter_axes,
@@ -542,7 +543,7 @@ def sns_distribution_rug(wrapped, instance, args, kwargs) -> Any:
         _HUE_MAP_TYPE.reset(token)
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     wrap_seaborn("rugplot", rug)

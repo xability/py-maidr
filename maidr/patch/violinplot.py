@@ -35,6 +35,7 @@ from maidr.core.plot.violin_quartile_plot import (
     read_quartile_violins,
 )
 from maidr.core.plot.violinplot import ViolinDataExtractor
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _argument,
     _draw_quietly,
@@ -452,7 +453,7 @@ def sns_categorical_violins(
     return drawn
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn function.

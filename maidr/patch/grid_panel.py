@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 import wrapt
 
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.util.panel_title import remember_panel_title
 
 
@@ -171,7 +172,7 @@ def _after(name: Callable[[Any], None]) -> Callable:
     return wrapper
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     wrapt.wrap_function_wrapper(

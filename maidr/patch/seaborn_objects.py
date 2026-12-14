@@ -27,6 +27,7 @@ from maidr.core.plot.intervalplot import DRAWN_INTERVALS
 from maidr.core.plot.maidr_plot import GROUP_NAME
 from maidr.core.plot.scatterplot import DRAWN_POINTS, HUE_GROUP, hue_groups
 from maidr.core.plot.segment_lineplot import DRAWN_SEGMENTS
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly
 
 
@@ -938,7 +939,7 @@ def _wrap() -> None:
     wrapt.wrap_function_wrapper(Plot, "plot", _register)
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     _wrap()

@@ -9,6 +9,7 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.boxenplot import DRAWN_LADDERS
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _draw_quietly,
     plotter_axes,
@@ -140,7 +141,7 @@ def sns_categorical_boxens(
     return drawn
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     wrap_seaborn("boxenplot", boxen)

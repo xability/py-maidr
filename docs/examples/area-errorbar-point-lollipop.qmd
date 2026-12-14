@@ -25,6 +25,9 @@ bar layer, so it inherits that status. See
 
 Every example on this page needs only the import below. The plot cells repeat it so each one can be copied on its own.
 
+The seaborn examples also need seaborn, which is an optional extra:
+`pip install -U "maidr[seaborn]"`.
+
 ```{python}
 #| warning: false
 

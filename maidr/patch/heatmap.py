@@ -15,6 +15,7 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.heatmap import DRAWN_GRID
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly, wrap_seaborn
 
 
@@ -237,7 +238,7 @@ wrapt.wrap_function_wrapper(Axes, "pcolor", heat)
 wrapt.wrap_function_wrapper(Axes, "pcolorfast", heat)
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn function.

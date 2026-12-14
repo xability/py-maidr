@@ -20,6 +20,7 @@ from maidr.core.plot.regplot import DRAWN_BANDS
 # both moved out when the color matching became shared, and both are
 # imported from this module by name elsewhere.
 from maidr.core.plot.scatterplot import _handle_color, _rgba  # noqa: F401
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _draw_quietly,
     common,
@@ -558,7 +559,7 @@ def sns_bivariate_density(wrapped, instance, args, kwargs) -> Any:
     return drawn
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn kdeplot
