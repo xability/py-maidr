@@ -142,7 +142,7 @@ def test_the_warning_is_a_futurewarning_not_a_deprecationwarning() -> None:
     a call from inside a Shiny app or an imported module would never see
     it -- and would meet the eventual ``ValueError`` as a breakage rather
     than as a warning, which is the one thing a deprecation exists to
-    prevent. Same reasoning as `_warn_placeholder_css`.
+    prevent. Same reasoning as the ``maidr.css`` accessors' deprecation (#333).
     """
     with warnings.catch_warnings(record=True) as records:
         warnings.simplefilter("always")
