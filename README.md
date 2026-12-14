@@ -122,6 +122,10 @@ pip install -U "maidr[seaborn]"
 pip install -U "maidr[mplfinance]"
 ```
 
+pandas, which used to come with seaborn and mplfinance, does not come with
+`pip install maidr` either. If your own code imports pandas, install it with
+one of those extras or on its own with `pip install pandas`.
+
 ```sh
 # or install the development version from GitHub
 pip install -U git+https://github.com/xability/py-maidr.git
