@@ -160,7 +160,8 @@ def when_seaborn_imported(hook: Callable[[Any], None]) -> Callable[[Any], None]:
 
 def _note_figure(wrapped: Any, instance: Any, args: Any, kwargs: Any) -> Any:
     result = wrapped(*args, **kwargs)
-    # A grid's ``__init__`` returns None; the grid is the instance.
+    # A grid's ``__init__`` returns None; the grid is the instance.  A
+    # plotting call that returned None would note nothing either way.
     note_drawn(instance if result is None else result)
     return result
 

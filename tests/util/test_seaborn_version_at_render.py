@@ -97,6 +97,44 @@ def test_a_chart_an_old_seaborn_drew_is_refused(monkeypatch, figure):
     assert 'pip install -U "maidr[seaborn]"' in message
 
 
+@pytest.mark.parametrize("entry", ["render", "save_html"])
+def test_each_way_to_render_refuses_it(monkeypatch, figure, tmp_path, entry):
+    """``show`` and the widgets render through the same ``_create_html_tag``."""
+    _with_seaborn(monkeypatch, "0.12.2")
+    note_drawn(figure.axes[0])
+    with pytest.raises(RuntimeError, match="drawn with seaborn 0.12.2"):
+        if entry == "render":
+            maidr.render(figure)
+        else:
+            maidr.save_html(figure, str(tmp_path / "chart.html"))
+    assert not (tmp_path / "chart.html").exists()
+
+
+def test_every_public_plotting_call_is_wrapped():
+    """The wrapped names cover every plotting call the installed seaborn lists.
+
+    seaborn's modules list their public calls in ``__all__``; a call added
+    there and missing here would draw a chart that is not refused.
+    """
+    import importlib
+
+    pytest.importorskip("seaborn")
+    from maidr.patch._seaborn_version import _GRIDS, _PLOTTING_CALLS
+
+    listed: set[str] = set()
+    for name in (
+        "axisgrid",
+        "categorical",
+        "distributions",
+        "matrix",
+        "regression",
+        "relational",
+    ):
+        listed |= set(importlib.import_module(f"seaborn.{name}").__all__)
+    assert listed - set(_GRIDS) <= set(_PLOTTING_CALLS)
+    assert set(_GRIDS) <= listed
+
+
 def test_a_subfigure_marks_its_root(monkeypatch):
     _with_seaborn(monkeypatch, "0.12.2")
     fig = plt.figure()
