@@ -121,11 +121,11 @@ def check_seaborn_version() -> bool:
         _warned = True
         warnings.warn(
             f"maidr: seaborn {installed} is installed, but maidr's seaborn "
-            f"support needs seaborn >= {min_seaborn_version()}, so maidr has left seaborn "
-            f"unpatched. seaborn charts are read only through the matplotlib "
-            f"calls seaborn makes, which can miss or misread them, so maidr "
-            f"will not render a chart seaborn drew. To read them, upgrade "
-            f'with: pip install -U "maidr[seaborn]" '
+            f"support needs seaborn >= {min_seaborn_version()}, so maidr has "
+            f"left seaborn unpatched. seaborn charts are read only through "
+            f"the matplotlib calls seaborn makes, which can miss or misread "
+            f"them, so maidr will not render a chart seaborn drew. To read "
+            f'them, upgrade with: pip install -U "maidr[seaborn]" '
             f'(or pip install -U "seaborn>={min_seaborn_version()}").',
             UserWarning,
             stacklevel=2,

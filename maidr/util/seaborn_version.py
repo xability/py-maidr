@@ -108,18 +108,15 @@ def _root_figure(obj: Any) -> Any:
     """Return the root figure behind what a seaborn plotting call returned.
 
     An axes-level call returns its ``Axes``, a figure-level one its grid
-    (``.figure``, or ``.fig`` before seaborn 0.11.2).  When neither is there,
-    the call drew where pyplot would, on the current figure.  A subfigure's
-    ``figure`` is its parent, and a root figure's ``figure`` is itself.
+    (``.figure``, or ``.fig`` before seaborn 0.11.2).  Anything else names no
+    figure, and none is guessed at.  A subfigure's ``figure`` is its parent,
+    and a root figure's ``figure`` is itself.
     """
     figure = getattr(obj, "figure", None)
     if figure is None:
         figure = getattr(obj, "fig", None)
     if figure is None:
-        pyplot = sys.modules.get("matplotlib.pyplot")
-        if pyplot is None or not pyplot.get_fignums():
-            return None
-        figure = pyplot.gcf()
+        return None
     while getattr(figure, "figure", figure) is not figure:
         figure = figure.figure
     return figure
@@ -140,6 +137,10 @@ def note_drawn(obj: Any) -> None:
 
 def forget_drawn(figure: Any) -> None:
     """Forget a figure that was cleared, so what is drawn next is read anew.
+
+    Only a whole figure's clear forgets it.  Clearing one axes (``cla``)
+    does not: the rest of the figure may still be seaborn's, so it is still
+    refused rather than read partly.
 
     Parameters
     ----------
