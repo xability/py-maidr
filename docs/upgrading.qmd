@@ -85,8 +85,14 @@ production:
 ```{.bash}
 python -m venv maidr-check
 maidr-check/bin/python -m pip install -r requirements.txt
-maidr-check/bin/python your_app.py
+maidr-check/bin/python -c "import your_module"
 ```
+
+Name the module your charts are drawn in. If you have tests, running them with
+that interpreter checks more. Importing a script that does its work at the top
+level runs it: a Streamlit app, or a Gradio app that calls `launch()`, starts
+its server. Stop it once it is up; reaching that point means the imports
+worked.
 
 On Windows the interpreter is `maidr-check\Scripts\python.exe` rather than
 `maidr-check/bin/python`.
