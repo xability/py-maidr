@@ -32,7 +32,7 @@ from maidr.util.figure_lock import figure_lock
 from maidr.util.hover_mode import HoverMode, with_hover_mode
 from maidr.util.pyodide_display import show_in_page
 from maidr.util.render_census import artist_census, warn_if_figure_changed
-from maidr.util.seaborn_version import warn_if_seaborn_unpatched
+from maidr.util.seaborn_version import raise_if_drawn_with_unpatched_seaborn
 from maidr.util.bundle_capability import (
     schema_trace_types,
     warn_if_bundle_cannot_render,
@@ -715,6 +715,11 @@ class Maidr:
         :meth:`_create_html_tag` should call this -- a caller reaching past
         it renders without the lock.
         """
+        # Before anything is read: a chart an older seaborn drew, left
+        # unpatched, would be read only through the matplotlib calls seaborn
+        # made, and could reach a reader wrong with nothing to say so.
+        raise_if_drawn_with_unpatched_seaborn(self._fig)
+
         # Before the artists are collected, not after: reading `plot.elements`
         # renders the layer, and a superseded `BarPlot` on a stacked axes
         # raises `ExtractionError` there -- which is fatal to the whole figure,
@@ -798,11 +803,6 @@ class Maidr:
         # them afterwards. Anything that drew into the figure in between
         # is in one and not the other -- see :mod:`maidr.util.render_census`.
         warn_if_figure_changed(drawn_before, self._fig)
-
-        # An older seaborn left unpatched warned once, at an import that may be
-        # far from here; a seaborn chart in this figure is read only through
-        # the matplotlib calls seaborn made. Said again at each rendering line.
-        warn_if_seaborn_unpatched()
 
         # Generate external payload if data is not embedded in SVG.
         # No `indent`: it would switch json to its pure-Python encoder

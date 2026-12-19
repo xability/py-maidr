@@ -1,14 +1,19 @@
-"""Which seaborn maidr's seaborn support can read, and a warning at a render.
+"""Which seaborn maidr's seaborn support can read, and the figures it drew.
 
 seaborn is the ``maidr[seaborn]`` extra, so pip enforces its floor only for
 someone who asked for that extra, and an older seaborn installed for
 something else is left in place.  maidr then leaves it unpatched
-(``maidr/patch/_seaborn_version.py``) and warns once, at the import.  That
-warning comes out of ``import seaborn`` or ``import maidr``, often in a
-notebook's first cell, long before a chart is shown -- and what it warns
-about, a seaborn chart read only through the matplotlib calls seaborn made,
-is not noticed by looking at the chart.  :func:`warn_if_seaborn_unpatched`
-says it again where the chart is rendered.
+(``maidr/patch/_seaborn_version.py``) and warns once, at the import, so that
+``import seaborn`` keeps working for someone who never draws a seaborn chart
+with maidr.
+
+Drawing one is another matter.  A seaborn chart maidr left unpatched is read
+only through the matplotlib calls seaborn made, which can miss or misread
+it, and nothing in the chart shows that.  So the figures that seaborn's
+plotting calls drew are noted (:func:`note_drawn`), and rendering one of them
+raises (:func:`raise_if_drawn_with_unpatched_seaborn`) rather than hand a
+reader a chart that reads wrong.  A chart drawn with matplotlib alone renders
+as before, whatever seaborn is loaded.
 
 A leaf module: it imports nothing from maidr's model or patches, so both the
 patches and ``maidr.core.maidr`` can import it.
@@ -17,8 +22,8 @@ patches and ``maidr.core.maidr`` can import it.
 from __future__ import annotations
 
 import sys
-
-from maidr.util.caller_warning import warn_at_caller
+import weakref
+from typing import Any
 
 #: The release that introduced the seaborn internals the patches wrap.
 MIN_SEABORN = (0, 13)
@@ -72,7 +77,7 @@ def is_supported(version: str) -> bool:
     return not parsed or parsed >= MIN_SEABORN
 
 
-def needed() -> str:
+def min_seaborn_version() -> str:
     """Return :data:`MIN_SEABORN` as a version string, such as ``"0.13"``."""
     return ".".join(str(part) for part in MIN_SEABORN)
 
@@ -94,31 +99,90 @@ def unpatched_seaborn() -> str | None:
     return None if is_supported(version) else version
 
 
-def warn_if_seaborn_unpatched() -> None:
-    """Warn, at the caller's line, that a seaborn chart may be read partly.
+#: Root figures a seaborn left unpatched drew into.  Weak, so a figure that
+#: is closed and collected leaves it.
+_drawn: weakref.WeakSet[Any] = weakref.WeakSet()
 
-    Called once per render.  The warning names the caller's own line, so
-    Python shows it once for each line that renders -- each notebook cell,
-    each call site of a script -- rather than once for the process.
+
+def _root_figure(obj: Any) -> Any:
+    """Return the root figure behind what a seaborn plotting call returned.
+
+    An axes-level call returns its ``Axes``, a figure-level one its grid
+    (``.figure``, or ``.fig`` before seaborn 0.11.2).  When neither is there,
+    the call drew where pyplot would, on the current figure.  A subfigure's
+    ``figure`` is its parent, and a root figure's ``figure`` is itself.
+    """
+    figure = getattr(obj, "figure", None)
+    if figure is None:
+        figure = getattr(obj, "fig", None)
+    if figure is None:
+        pyplot = sys.modules.get("matplotlib.pyplot")
+        if pyplot is None or not pyplot.get_fignums():
+            return None
+        figure = pyplot.gcf()
+    while getattr(figure, "figure", figure) is not figure:
+        figure = figure.figure
+    return figure
+
+
+def note_drawn(obj: Any) -> None:
+    """Note that an unpatched seaborn drew the figure behind ``obj``.
+
+    Parameters
+    ----------
+    obj : Any
+        What a seaborn plotting call returned, or the grid it built.
+    """
+    figure = _root_figure(obj)
+    if figure is not None:
+        _drawn.add(figure)
+
+
+def forget_drawn(figure: Any) -> None:
+    """Forget a figure that was cleared, so what is drawn next is read anew.
+
+    Parameters
+    ----------
+    figure : matplotlib.figure.Figure
+        The figure.
+    """
+    _drawn.discard(figure)
+
+
+def raise_if_drawn_with_unpatched_seaborn(figure: Any) -> None:
+    """Refuse to render a chart an unpatched seaborn drew.
+
+    Parameters
+    ----------
+    figure : matplotlib.figure.Figure
+        The figure about to be rendered.
+
+    Raises
+    ------
+    RuntimeError
+        When seaborn is older than :data:`MIN_SEABORN` and drew into
+        ``figure``.  A chart drawn with matplotlib alone is let through.
     """
     version = unpatched_seaborn()
-    if version is None:
+    if version is None or figure not in _drawn:
         return
-    warn_at_caller(
-        f"maidr: seaborn {version} is older than {needed()}, which maidr's "
-        f"seaborn support needs, so maidr left seaborn unpatched. If this "
-        f"chart was drawn with seaborn, it is read only through the "
-        f"matplotlib calls seaborn made, which can miss or misread it. To "
-        f'read it fully, upgrade with: pip install -U "maidr[seaborn]".',
-        through=("matplotlib",),
+    raise RuntimeError(
+        f"maidr: this chart was drawn with seaborn {version}, which is older "
+        f"than the {min_seaborn_version()} maidr's seaborn support needs, so "
+        f"maidr left seaborn unpatched and would read this chart only through "
+        f"the matplotlib calls seaborn made, which can miss or misread it. "
+        f"maidr will not render it. Upgrade seaborn with: "
+        f'pip install -U "maidr[seaborn]".'
     )
 
 
 __all__ = [
     "MIN_SEABORN",
+    "forget_drawn",
     "is_supported",
-    "needed",
+    "min_seaborn_version",
+    "note_drawn",
     "parse",
+    "raise_if_drawn_with_unpatched_seaborn",
     "unpatched_seaborn",
-    "warn_if_seaborn_unpatched",
 ]
