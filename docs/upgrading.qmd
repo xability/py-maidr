@@ -68,6 +68,12 @@ uv add "maidr[seaborn]>=2"
 poetry add "maidr[seaborn]>=2"
 ```
 
+In a Dockerfile or a CI step that installs packages one by one:
+
+```{.bash}
+pip install "maidr[seaborn]>=2"
+```
+
 A project that is not ready can stay on 1.x with `maidr<2`.
 
 ## Check before you deploy
@@ -89,9 +95,14 @@ On Windows the interpreter is `maidr-check\Scripts\python.exe` rather than
 
 `maidr[seaborn]` asks for seaborn 0.13 or later, which is what maidr's seaborn
 support reads. Without the extra, pip no longer checks the version, so an
-environment can keep an older seaborn that something else installed. maidr
-then leaves seaborn unpatched and warns: a seaborn chart is read only through
-the matplotlib calls seaborn makes, which can miss or misread it. Upgrade with:
+environment can keep an older seaborn that something else installed.
+
+maidr then leaves seaborn unpatched and warns once, at the import, and
+`import seaborn` keeps working. A chart drawn with matplotlib alone renders as
+before. A chart seaborn drew would be read only through the matplotlib calls
+seaborn makes, which can miss or misread it, so rendering it raises a
+`RuntimeError` that names the version installed. In a notebook the error
+shows where the chart would have been. Upgrade with:
 
 ```{.bash}
 pip install -U "maidr[seaborn]"
