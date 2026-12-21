@@ -108,8 +108,10 @@ def _parses_as_strict_json(fig) -> None:
         # `pcolor`'s mesh hands back the masked cells *dropped* -- three
         # values for this 2 x 2 grid -- and the extractor reads around that
         # to the full grid the base class still holds, so the same answer is
-        # expected everywhere. CI's Python 3.9 job, pinned to matplotlib
-        # 3.9.4, is what exercises the older path.
+        # expected everywhere. No CI job exercises the older path any more:
+        # the lock resolves matplotlib 3.10 or later on every Python it
+        # supports. It was last run on matplotlib 3.9.4, in the Python 3.9
+        # job.
         ("pcolor", lambda ax: ax.pcolor(np.ma.masked_invalid(HOLED))),
     ],
 )

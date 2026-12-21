@@ -16,7 +16,7 @@ measured rather than assumed:
 * A class test cannot identify the band. seaborn draws a violin body with
   ``fill_betweenx``, so a violin is the same class however that class is
   spelled -- and ``FillBetweenPolyCollection`` is matplotlib 3.10's, absent on
-  the older matplotlib the Python 3.9 floor resolves to. The reading validates
+  the 3.8 and 3.9 that ``matplotlib>=3.8`` still allows. The reading validates
   itself instead: a region is this fit's band only if it brackets every fitted
   sample.
 * Its polygon runs out along one edge and back along the other. On a

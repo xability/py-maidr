@@ -22,7 +22,7 @@ import pytest
 
 try:  # pragma: no cover - the import itself is the version check
     import tomllib
-except ModuleNotFoundError:  # Python 3.9 and 3.10; this package supports 3.9+
+except ModuleNotFoundError:  # Python 3.10
     tomllib = None
 
 _REPO = Path(__file__).parents[2]
@@ -390,7 +390,7 @@ class TestMain:
 class TestMetadataAgreesWithPackaging:
     """The hand-written constants match what the package declares.
 
-    Skipped on Python 3.9 and 3.10, which have no ``tomllib``. Reading
+    Skipped on Python 3.10, which has no ``tomllib``. Reading
     pyproject.toml is the whole point of these two cases, and the test matrix
     covers 3.11 through 3.13, so the drift they guard against is still caught
     without adding a parser dependency for two interpreters.
