@@ -213,9 +213,16 @@ jobs:
           fi
 
       - name: Work out the version this run should release
+        # After the bundle commit, so this reads the HEAD the release reads.
+        # A forced run that cannot say what it will release stops here.
         id: expected
         run: |
-          echo "version=$(uv run semantic-release version ${FORCE:+--$FORCE} --print 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          VERSION=$(uv run semantic-release version ${FORCE:+--$FORCE} --print || true)
+          if [ -n "$FORCE" ] && [ -z "$VERSION" ]; then
+            echo "Could not work out the version a forced $FORCE release would make." >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Python Semantic Release
         id: release
@@ -230,9 +237,15 @@ jobs:
       - name: Stop before PyPI if the release is not the version expected
         # A forced bump the action did not apply would otherwise publish the
         # level read from the commits -- a major where a minor was asked for.
+        # By here the action has pushed the tag and made the GitHub release;
+        # this keeps the wrong version off PyPI, and the tag and release are
+        # then deleted by hand.
         if: steps.release.outputs.released == 'true' && steps.expected.outputs.version != '' && steps.release.outputs.version != steps.expected.outputs.version
+        env:
+          RELEASED: ${{ steps.release.outputs.version }}
+          EXPECTED: ${{ steps.expected.outputs.version }}
         run: |
-          echo "Released ${{ steps.release.outputs.version }}, expected ${{ steps.expected.outputs.version }}; not publishing." >&2
+          echo "Released $RELEASED, expected $EXPECTED; not publishing." >&2
           exit 1
 
       - name: Build and publish package distributions to PyPI
