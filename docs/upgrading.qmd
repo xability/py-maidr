@@ -1,12 +1,12 @@
 ---
-title: "Upgrading to maidr 3.0"
-description: "What changes when maidr 3.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do."
+title: "Upgrading to maidr 2.1"
+description: "What changes when maidr 2.1 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do."
 ---
 
 ## What changed
 
-Up to 2.x, `pip install maidr` installed **seaborn** and **mplfinance**, and
-with them **pandas**. From 3.0 it installs none of the three. seaborn and
+Up to 2.0, `pip install maidr` installed **seaborn** and **mplfinance**, and
+with them **pandas**. From 2.1 it installs none of the three. seaborn and
 mplfinance are optional extras, `maidr[seaborn]` and `maidr[mplfinance]`;
 pandas comes with either extra, or on its own.
 
@@ -48,7 +48,7 @@ Name what your code imports, next to maidr:
 In a `requirements.txt`:
 
 ```{.text}
-maidr[seaborn,mplfinance]>=3
+maidr[seaborn,mplfinance]>=2.1
 ```
 
 In a `pyproject.toml`:
@@ -56,25 +56,25 @@ In a `pyproject.toml`:
 ```{.toml}
 [project]
 dependencies = [
-    "maidr[seaborn]>=3",
+    "maidr[seaborn]>=2.1",
 ]
 ```
 
 With uv or Poetry, give the version too, so a project locked to an earlier release moves
-to 3.0 rather than keeping its old lock:
+to 2.1 rather than keeping its old lock:
 
 ```{.bash}
-uv add "maidr[seaborn]>=3"
-poetry add "maidr[seaborn]>=3"
+uv add "maidr[seaborn]>=2.1"
+poetry add "maidr[seaborn]>=2.1"
 ```
 
 In a Dockerfile or a CI step that installs packages one by one:
 
 ```{.bash}
-pip install "maidr[seaborn]>=3"
+pip install "maidr[seaborn]>=2.1"
 ```
 
-A project that is not ready can stay on 2.x with `maidr<3`.
+A project that is not ready can stay on 2.0 with `maidr<2.1`.
 
 ## Check before you deploy
 
