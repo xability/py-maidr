@@ -27,7 +27,7 @@ import pytest
 
 try:  # Python 3.11 and later
     import tomllib
-except ModuleNotFoundError:  # Python 3.9 and 3.10
+except ModuleNotFoundError:  # Python 3.10
     tomllib = pytest.importorskip(
         "tomli",
         reason="reading pyproject.toml needs tomllib (3.11+) or tomli",

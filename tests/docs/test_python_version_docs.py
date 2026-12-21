@@ -21,7 +21,7 @@ import pytest
 
 try:
     import tomllib
-except ModuleNotFoundError:  # pragma: no cover - 3.9 and 3.10
+except ModuleNotFoundError:  # pragma: no cover - 3.10
     tomllib = None  # type: ignore[assignment]
 
 _REPO = Path(__file__).parents[2]
@@ -112,7 +112,7 @@ class TestTheDocsNameTheRealRange:
 class TestRequiresPythonAgreesWithTheClassifiers:
     """``requires-python`` is the floor the classifiers start from.
 
-    Skipped on 3.9 and 3.10, which have no ``tomllib``. Reading pyproject.toml
+    Skipped on 3.10, which has no ``tomllib``. Reading pyproject.toml
     as TOML is the whole point of this case, and the matrix covers 3.11
     through 3.13, so the drift it guards against is still caught without
     adding a parser dependency for two interpreters.
