@@ -245,7 +245,7 @@ cookieconsent.run({
 <meta name="DC.format" content="text/html">
 <meta name="DC.language" content="en">
 <meta name="DC.rights" content="MIT">
-<meta name="DC.date" content="2026-10-16">
+<meta name="DC.date" content="2026-12-21">
 </head>
 
 <body class="nav-sidebar docked nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -386,6 +386,10 @@ cookieconsent.run({
   <li class="nav-item">
     <a class="nav-link" href="./stability.html"> 
 <span class="menu-text">Plot Type Stability</span></a>
+  </li>  
+  <li class="nav-item">
+    <a class="nav-link" href="./upgrading.html"> 
+<span class="menu-text">Upgrading to 3.0</span></a>
   </li>  
   <li class="nav-item">
     <a class="nav-link" href="./api/"> 
@@ -658,6 +662,7 @@ cookieconsent.run({
 <section id="sec-examples" class="level2">
 <h2 class="anchored" data-anchor-id="sec-examples">Matplotlib / Seaborn Examples</h2>
 <p>Making accessible data representation with <strong>maidr</strong> is easy and straightforward. If you already have data visualization code using <strong>matplotlib</strong> or <strong>seaborn</strong>, you can make your plots accessible with <strong>maidr</strong> in just a few lines of code. For <strong>Plotly</strong> examples, see the <a href="./examples-plotly.html">Plotly Examples</a> page, and for <strong>Altair</strong> the <a href="./examples-altair.html">Altair Examples</a> page.</p>
+<p>seaborn and mplfinance are optional extras: install them with <code>pip install -U "maidr[seaborn]"</code> and <code>pip install -U "maidr[mplfinance]"</code> to run the seaborn and candlestick examples.</p>
 <p>Simply <code>import maidr</code> and call <code>plt.show()</code> as usual. <strong>maidr</strong> automatically activates a custom matplotlib backend, so <code>plt.show()</code> renders accessible HTML output (with sonification, braille, and tactile support) instead of a static image. In a notebook a cell does not need <code>plt.show()</code>: as without maidr, the figures it draws are shown, as charts, when it ends.</p>
 <section id="custom-backend" class="level3">
 <h3 class="anchored" data-anchor-id="custom-backend">Custom Backend</h3>
