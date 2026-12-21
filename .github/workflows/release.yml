@@ -12,7 +12,18 @@ on:
   schedule:
     - cron: '0 16 * * 1'
 
+  # Run by hand, ``force`` sets the bump level instead of reading it from
+  # the commits -- e.g. ``minor`` to release breaking changes as a minor
+  # version when the maintainers decide a new major is not warranted.
+  # ``auto`` (the default, and always what the schedule does) reads it from
+  # the commits.
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Bump level: auto reads it from the commits; patch, minor or major forces it."
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
 
 permissions:
   contents: read
@@ -122,6 +133,9 @@ jobs:
     runs-on: ubuntu-latest
     concurrency: release
     needs: [test, lint, browser]
+    env:
+      # Empty on the schedule and for ``auto``: the commits decide.
+      FORCE: ${{ inputs.force != 'auto' && inputs.force || '' }}
     if: github.repository == 'xability/py-maidr'
     environment:
       name: pypi
@@ -166,7 +180,7 @@ jobs:
           # Skip the refresh only when we are confident no release will be
           # cut for this push.  On any uncertainty we fall through and let
           # the semantic-release push gate whether the commit survives.
-          NEXT=$(uv run semantic-release version --print 2>/dev/null || true)
+          NEXT=$(uv run semantic-release version ${FORCE:+--$FORCE} --print 2>/dev/null || true)
           LAST=$(uv run semantic-release version --print-last-released 2>/dev/null || true)
           if [ -n "$NEXT" ] && [ -n "$LAST" ] && [ "$NEXT" = "$LAST" ]; then
             echo "No release pending (version stays at $LAST); skipping bundle refresh."
@@ -198,14 +212,28 @@ jobs:
                 --author="xabilitylab <187909674+xabilitylab@users.noreply.github.com>"
           fi
 
+      - name: Work out the version this run should release
+        id: expected
+        run: |
+          echo "version=$(uv run semantic-release version ${FORCE:+--$FORCE} --print 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+
       - name: Python Semantic Release
         id: release
         uses: python-semantic-release/python-semantic-release@v9.21.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          force: ${{ env.FORCE }}
           changelog: true
           commit: true
           push: true
+
+      - name: Stop before PyPI if the release is not the version expected
+        # A forced bump the action did not apply would otherwise publish the
+        # level read from the commits -- a major where a minor was asked for.
+        if: steps.release.outputs.released == 'true' && steps.expected.outputs.version != '' && steps.release.outputs.version != steps.expected.outputs.version
+        run: |
+          echo "Released ${{ steps.release.outputs.version }}, expected ${{ steps.expected.outputs.version }}; not publishing." >&2
+          exit 1
 
       - name: Build and publish package distributions to PyPI
         id: pypi-publish
