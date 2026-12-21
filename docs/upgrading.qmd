@@ -1,0 +1,125 @@
+---
+title: "Upgrading to maidr 2.0"
+description: "What changes when maidr 2.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do."
+---
+
+## What changed
+
+Up to 1.x, `pip install maidr` installed **seaborn** and **mplfinance**, and
+with them **pandas**. From 2.0 it installs none of the three. seaborn and
+mplfinance are optional extras, `maidr[seaborn]` and `maidr[mplfinance]`;
+pandas comes with either extra, or on its own.
+
+maidr itself does not need them. A matplotlib chart renders with none of them
+installed, and maidr still makes seaborn and mplfinance charts accessible
+whenever you have the library, however it was installed.
+
+## Who notices
+
+**An environment you upgrade in place does not.** `pip install -U maidr` does
+not uninstall anything, so seaborn, mplfinance and pandas stay where they are.
+
+**An environment built from scratch does**, the next time it is built, even
+though your code has not changed:
+
+* a new virtual environment, a CI job or a Docker image that runs
+  `pip install maidr` or `pip install -r requirements.txt`;
+* a hosted app that installs your requirements on every deploy, such as a
+  Shiny, Streamlit or Gradio app;
+* a project whose lockfile is regenerated (`uv lock`, `poetry lock`): the new
+  lockfile no longer lists the three unless something else needs them, and
+  `uv sync` then removes them from the environment as well.
+
+There, `import seaborn`, `import mplfinance` or `import pandas` in your own
+code fails with `ModuleNotFoundError`.
+
+## What to change
+
+Name what your code imports, next to maidr:
+
+| Your code uses | Install |
+|----------------|---------|
+| seaborn | `maidr[seaborn]` |
+| mplfinance | `maidr[mplfinance]` |
+| both | `maidr[seaborn,mplfinance]` |
+| pandas, without seaborn or mplfinance | `maidr` and `pandas` |
+| matplotlib alone | `maidr`, as before |
+
+In a `requirements.txt`:
+
+```{.text}
+maidr[seaborn,mplfinance]>=2
+```
+
+In a `pyproject.toml`:
+
+```{.toml}
+[project]
+dependencies = [
+    "maidr[seaborn]>=2",
+]
+```
+
+With uv or Poetry, give the version too, so a project locked to 1.x moves to
+2.0 rather than keeping its 1.x lock:
+
+```{.bash}
+uv add "maidr[seaborn]>=2"
+poetry add "maidr[seaborn]>=2"
+```
+
+In a Dockerfile or a CI step that installs packages one by one:
+
+```{.bash}
+pip install "maidr[seaborn]>=2"
+```
+
+A project that is not ready can stay on 1.x with `maidr<2`.
+
+## Check before you deploy
+
+Build the environment the way your deploy does, in a new virtual environment,
+and import your code there. A missing library fails here rather than in
+production:
+
+```{.bash}
+python -m venv maidr-check
+maidr-check/bin/python -m pip install -r requirements.txt
+maidr-check/bin/python -c "import your_module"
+```
+
+Name the module your charts are drawn in. If you have tests, running them with
+that interpreter checks more. Importing a script that does its work at the top
+level runs it: a Streamlit app, or a Gradio app that calls `launch()`, starts
+its server. Stop it once it is up; reaching that point means the imports
+worked.
+
+On Windows the interpreter is `maidr-check\Scripts\python.exe` rather than
+`maidr-check/bin/python`.
+
+With uv, make the environment with `uv venv maidr-check` and install into it
+with `uv pip install --python maidr-check/bin/python -r requirements.txt`.
+
+## An older seaborn
+
+`maidr[seaborn]` asks for seaborn 0.13 or later, which is what maidr's seaborn
+support reads. Without the extra, pip no longer checks the version, so an
+environment can keep an older seaborn that something else installed.
+
+maidr then leaves seaborn unpatched and warns once, at the import, and
+`import seaborn` keeps working. A chart drawn with matplotlib alone renders as
+before. A chart seaborn drew would be read only through the matplotlib calls
+seaborn makes, which can miss or misread it, so rendering it raises a
+`RuntimeError` that names the version installed. In a notebook the error
+shows where the chart would have been.
+
+maidr knows a chart was drawn with seaborn through seaborn's plotting
+calls, such as `sns.barplot`, and its grids. Two cases go unnoticed and
+render without the error: a function imported by name before `import maidr`
+(`from seaborn import barplot`), and charts drawn with `seaborn.objects`.
+
+Upgrade with:
+
+```{.bash}
+pip install -U "maidr[seaborn]"
+```

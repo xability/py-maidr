@@ -645,6 +645,8 @@ pip install -U "maidr[mplfinance]"
 pip install -U git+https://github.com/xability/py-maidr.git
 ```
 
+Upgrading from **maidr** 1.x? 2.0 no longer installs seaborn, mplfinance or pandas, so an environment built from scratch needs them named. See [Upgrading to maidr 2.0](upgrading.qmd).
+
 ## Getting Started
 
 Making accessible data representation with **maidr** is easy and straightforward. If you already have data visualization code using **matplotlib** or **seaborn**, you can make your plots accessible with **maidr** in just a few lines of code.
