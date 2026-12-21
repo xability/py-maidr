@@ -207,6 +207,7 @@ EXPECTED_LAYERS: dict[str, dict[str, list[Figure]]] = {
         "Multi-Line Plot": [["line"]],
         "Step Plot": [["step"]],
         "Scatter Plot": [["point"]],
+        "Scatter Plot with Groups and a Third Variable": [["point"]],
         "Heatmap": [["heat"]],
         "Image Heatmap": [["heat"]],
         "Pie Chart": [["pie"]],
@@ -224,6 +225,7 @@ EXPECTED_LAYERS: dict[str, dict[str, list[Figure]]] = {
         "Dodged (Grouped) Bar Plot": [["dodged_bar"]],
         "Histogram": [["hist"]],
         "Scatter Plot": [["point"]],
+        "Scatter Plot with Groups and a Third Variable": [["point"]],
         "Line Plot": [["line"]],
         "Multi-Line Plot": [["line"]],
         "Box Plot": [["box"]],
@@ -603,12 +605,29 @@ def _prose(page: Path) -> dict[str, str]:
     return {section: " ".join(lines) for section, lines in text.items()}
 
 
+def _has_group_views(layer: dict[str, Any]) -> bool:
+    """Whether maidr.js makes a view per group out of this one layer.
+
+    A ``point`` layer that names its groups is read as the whole cloud and
+    then one view for each group, and Page Up and Page Down move between
+    those views as they do between layers.
+    """
+    if layer.get(MaidrKey.SCATTER_GROUPS) is None:
+        return False
+    groups = {
+        point.get(MaidrKey.Z_GROUP)
+        for point in layer[MaidrKey.DATA]
+        if isinstance(point, dict)
+    }
+    return len(groups - {None}) > 1
+
+
 @pytest.mark.parametrize("page", PAGES, ids=_page_id)
 def test_page_up_and_down_are_promised_only_between_layers(
     gallery: _Gallery, page: Path
 ) -> None:
     """A section that names Page Up or Page Down shows a subplot holding
-    more than one layer.
+    more than one layer, or a scatter layer maidr.js splits by group.
 
     Page Up and Page Down move between the layers of one subplot. The
     subplots of a figure are reached from its overview with the arrow keys,
@@ -622,6 +641,11 @@ def test_page_up_and_down_are_promised_only_between_layers(
             continue
         assert any(
             len(cell) > 1 for figure in shown[section] for cell in figure.types
+        ) or any(
+            _has_group_views(layer)
+            for figure in shown[section]
+            for cell in figure.layers
+            for layer in cell
         ), f"{_page_id(page)}: '{section}' names Page Up or Page Down"
 
 
@@ -871,6 +895,39 @@ def test_bokeh_hexbin_counts_every_penguin(gallery: _Gallery) -> None:
     assert layer[MaidrKey.AXES][MaidrKey.Z][MaidrKey.LABEL] == "Penguins"
 
 
+def test_bokeh_scatter_names_each_group_and_reads_the_body_mass(
+    gallery: _Gallery,
+) -> None:
+    """examples-bokeh.qmd: "every point is announced with the name its legend
+    gives it ... read on each point in the data's own units -- the penguin's
+    body mass here, not the size its marker was drawn at".
+    """
+    import seaborn as sns
+
+    penguins = sns.load_dataset("penguins").dropna()
+    layer = gallery.shown(
+        "examples-bokeh.qmd", "Scatter Plot with Groups and a Third Variable"
+    ).layer(PlotType.SCATTER)
+
+    assert layer[MaidrKey.SCATTER_GROUPS] == {
+        MaidrKey.LABEL: "Species",
+        MaidrKey.LEVELS: ["Adelie", "Chinstrap", "Gentoo"],
+    }
+    assert layer[MaidrKey.AXES][MaidrKey.Z] == {MaidrKey.LABEL: "Body Mass (g)"}
+    read = [
+        (p[MaidrKey.X], p[MaidrKey.Y], p[MaidrKey.Z], p[MaidrKey.Z_GROUP])
+        for p in layer[MaidrKey.DATA]
+    ]
+    assert read == list(
+        zip(
+            penguins["bill_length_mm"],
+            penguins["bill_depth_mm"],
+            penguins["body_mass_g"],
+            penguins["species"],
+        )
+    )
+
+
 def test_bokeh_image_is_the_arrays_cells(gallery: _Gallery) -> None:
     """examples-bokeh.qmd: "An ``image`` is read as a heatmap whose cells are
     the array's, bottom row first as Bokeh draws it, each row and column named
@@ -906,6 +963,33 @@ def test_plotnine_stack_reads_each_segments_own_count(gallery: _Gallery) -> None
         expected = float(counts[key]) if key in counts.index else None
         assert cell[MaidrKey.Y] == expected, key
     assert any(cell[MaidrKey.Y] is None for cell in cells)
+
+
+def test_plotnine_scatter_names_each_group_and_reads_the_weight(
+    gallery: _Gallery,
+) -> None:
+    """examples-plotnine.qmd: "every point is announced with the name its
+    legend gives it ... read on each point in the data's own units -- the
+    car's weight here, not the size its marker was drawn at."
+    """
+    from plotnine.data import mtcars
+
+    layer = gallery.shown(
+        "examples-plotnine.qmd", "Scatter Plot with Groups and a Third Variable"
+    ).layer(PlotType.SCATTER)
+
+    assert layer[MaidrKey.SCATTER_GROUPS] == {
+        MaidrKey.LABEL: "Cylinders",
+        MaidrKey.LEVELS: ["4", "6", "8"],
+    }
+    assert layer[MaidrKey.AXES][MaidrKey.Z] == {MaidrKey.LABEL: "Weight (1000 lb)"}
+    read = sorted(
+        (p[MaidrKey.X], p[MaidrKey.Y], p[MaidrKey.Z], p[MaidrKey.Z_GROUP])
+        for p in layer[MaidrKey.DATA]
+    )
+    assert read == sorted(
+        zip(mtcars["hp"], mtcars["mpg"], mtcars["wt"], mtcars["cyl"].astype(str))
+    )
 
 
 def test_plotnine_heatmap_leaves_an_unrecorded_cell_empty(gallery: _Gallery) -> None:

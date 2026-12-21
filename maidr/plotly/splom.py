@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from maidr.plotly.scatter import PlotlyScatterPlot
+from maidr.plotly.plotly_plot import as_list
+from maidr.plotly.scatter import PlotlyScatterPlot, _group_name
 
 
 def is_splom_trace(trace: dict) -> bool:
@@ -122,30 +123,109 @@ class PlotlySplomPanelPlot(PlotlyScatterPlot):
     the same answer the WebGL branch gives for the same reason: a selector
     that resolves to nothing is a highlight that silently never appears.
     Audio, text and braille do not depend on it.
+
+    The panel keeps the trace's ``marker``, so a numeric colour or size is
+    read as the scatter's third variable, as on any scatter. Several sploms
+    that are the groups of one legend -- ``px.scatter_matrix(color=...)``
+    draws one per colour -- are read as one layer per panel whose points
+    name their group; see :func:`splom_groupings`.
+
+    Parameters
+    ----------
+    traces : list of dict
+        The splom, or the sploms of one legend grouping, in trace order.
+    row, col : int
+        The panel's position among the drawable dimensions.
+    figure_layout : dict
+        The figure's layout, for the legend and the colour axes.
     """
 
-    def __init__(self, trace: dict, x: dict, y: dict) -> None:
-        panel = {
-            "type": "scatter",
-            "mode": "markers",
-            "x": list(x.get("values", [])),
-            "y": list(y.get("values", [])),
-        }
+    def __init__(
+        self, traces: list[dict], row: int, col: int, figure_layout: dict
+    ) -> None:
+        panels = []
+        for trace in traces:
+            dimensions = _dimensions(trace)
+            x, y = dimensions[col], dimensions[row]
+            panels.append(
+                {
+                    "type": "scatter",
+                    "mode": "markers",
+                    # Through `as_list`: `plotly.express` hands the values
+                    # over as a typed-array spec, and `list` of that is its
+                    # two keys, read as two points named "dtype" and "bdata".
+                    "x": as_list(x.get("values")),
+                    "y": as_list(y.get("values")),
+                    **{
+                        key: trace[key]
+                        for key in ("name", "marker", "hovertemplate", "legend")
+                        if trace.get(key) is not None
+                    },
+                }
+            )
         layout = {
-            "xaxis": _axis_title(x.get("label")),
-            "yaxis": _axis_title(y.get("label")),
+            key: value
+            for key, value in figure_layout.items()
+            if key.startswith(("legend", "coloraxis"))
         }
-        title = (trace.get("name") or "").strip()
-        if title:
+        first = _dimensions(traces[0])
+        layout["xaxis"] = _axis_title(first[col].get("label"))
+        layout["yaxis"] = _axis_title(first[row].get("label"))
+        title = (traces[0].get("name") or "").strip()
+        if title and len(traces) == 1:
             layout["title"] = {"text": title}
-        super().__init__(panel, layout)
+        super().__init__(
+            panels[0],
+            layout,
+            grouped=[(panel, 0) for panel in panels] if len(panels) > 1 else None,
+        )
 
     def _get_selector(self) -> str:
         """No element is claimed; see the class docstring."""
         return ""
 
 
-def splom_panels(trace: dict) -> list[tuple[int, int, PlotlySplomPanelPlot]]:
+def splom_groupings(traces: list[dict]) -> list[list[dict]]:
+    """
+    The sploms of one subplot, those of one legend grouping taken together.
+
+    Sploms are one grouping when there are two or more, each carries a name
+    no other does, and all lay out the same panels: the same dimension
+    labels in the same order, and the same blanked halves and diagonal.
+    Anything else is left as one matrix per trace, as before.
+
+    Parameters
+    ----------
+    traces : list of dict
+        The subplot's splom traces, in trace order.
+
+    Returns
+    -------
+    list of list of dict
+        One entry per matrix to read: the traces of a grouping, or one trace.
+    """
+
+    def shape(trace: dict) -> tuple:
+        labels = [dimension.get("label") for dimension in _dimensions(trace)]
+        halves = [
+            _draws_panel(trace, row, col) for row, col in ((0, 0), (0, 1), (1, 0))
+        ]
+        return labels, halves
+
+    names = [_group_name(trace) for trace in traces]
+    if (
+        len(traces) >= 2
+        and all(names)
+        and len(set(names)) == len(names)
+        and all(shape(trace) == shape(traces[0]) for trace in traces)
+    ):
+        return [traces]
+    return [[trace] for trace in traces]
+
+
+def splom_panels(
+    traces: list[dict], layout: dict
+) -> list[tuple[int, int, PlotlySplomPanelPlot]]:
     """
     One plot per panel the matrix draws, with its position in the grid.
 
@@ -159,19 +239,23 @@ def splom_panels(trace: dict) -> list[tuple[int, int, PlotlySplomPanelPlot]]:
 
     Parameters
     ----------
-    trace : dict
-        The Plotly trace dictionary.
+    traces : list of dict
+        One entry of :func:`splom_groupings`: a splom, or the sploms of one
+        legend grouping.
+    layout : dict
+        The figure's layout dictionary.
 
     Returns
     -------
     list of (int, int, PlotlySplomPanelPlot)
         Each drawn panel, in row-major order.
     """
-    dimensions = _dimensions(trace)
+    count = len(_dimensions(traces[0]))
     panels = []
-    for row, y in enumerate(dimensions):
-        for col, x in enumerate(dimensions):
-            if not _draws_panel(trace, row, col):
+    for row in range(count):
+        for col in range(count):
+            if not _draws_panel(traces[0], row, col):
                 continue
-            panels.append((row, col, PlotlySplomPanelPlot(trace, x, y)))
+            plot = PlotlySplomPanelPlot(traces, row, col, layout)
+            panels.append((row, col, plot))
     return panels
