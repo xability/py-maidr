@@ -272,7 +272,9 @@ def _read(built: Any, drawn: list) -> tuple[list[PlotnineLayer], dict]:
         if index in paired:
             continue
         try:
-            layers.extend(read_layer(layer, groups, panels, labels))
+            layers.extend(
+                read_layer(layer, groups, panels, labels, built.scales)
+            )
         except Unreadable as reason:
             warn_at_caller(
                 f"maidr left the {type(layer.geom).__name__} layer out of this "

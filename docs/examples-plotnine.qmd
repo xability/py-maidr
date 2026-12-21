@@ -39,6 +39,8 @@ outlined on the plotnine drawing itself.
 | `geom_bar`, `geom_col` with `position="dodge"` | dodged bar |
 | `geom_histogram` | histogram |
 | `geom_point` | point |
+| `geom_point` with a discrete `color`, `fill` or `shape` | point, an instrument and a view per group |
+| `geom_point` with a continuous `color`, `fill` or `size` | point, the value heard as distance |
 | `geom_line` | line, one series per group |
 | `geom_smooth` | smooth, with its confidence band |
 | `geom_boxplot` | box |
@@ -158,6 +160,36 @@ p = (
 
 maidr.show(p)  #<<
 ```
+
+### Scatter Plot with Groups and a Third Variable
+
+```{python}
+#| warning: false
+#| fig-alt: Scatter plot of fuel economy against horsepower for 32 cars, coloured by number of cylinders and sized by weight
+
+from plotnine import aes, geom_point, ggplot, labs
+from plotnine.data import mtcars
+
+import maidr  #<<
+
+p = (
+    ggplot(mtcars, aes("hp", "mpg", color="factor(cyl)", size="wt"))
+    + geom_point()
+    + labs(title="Fuel Economy, Power, Cylinders and Weight", x="Horsepower",
+           y="Miles per Gallon", color="Cylinders", size="Weight (1000 lb)")
+)
+
+maidr.show(p)  #<<
+```
+
+A discrete `color`, `fill` or `shape` is the points' group: each group plays an
+instrument of its own, and every point is announced with the name its legend
+gives it. The chart opens on all the groups together, and <kbd>Page Up</kbd>
+and <kbd>Page Down</kbd> step through one group at a time. A continuous
+`color`, `fill` or `size` is a third, numeric variable: it is heard as distance
+and read on each point in the data's own units -- the car's weight here, not
+the size its marker was drawn at. Both need maidr.js 5.2 or later, which
+**maidr** loads by default.
 
 ### Line Plot
 
