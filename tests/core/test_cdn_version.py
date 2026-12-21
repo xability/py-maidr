@@ -344,15 +344,14 @@ def test_validator_and_comparator_share_one_grammar():
         )
 
 
-@pytest.mark.filterwarnings("ignore:maidr.set_cdn_version:FutureWarning")
-def test_invalid_pin_logs_once_not_once_per_render(resolvable, caplog):
+def test_invalid_pin_logs_once_not_once_per_render(resolvable, monkeypatch, caplog):
     """A typo'd pin must not log two lines for every figure rendered.
 
-    About the per-render log, not about the one-off deprecation the call
-    itself now raises -- `test_invalid_pin_never_reaches_the_url` covers
-    that, and asserting both here would confuse which is being counted.
+    Set through ``MAIDR_CDN_VERSION``, the one way left to hold an invalid
+    pin: `set_cdn_version` refuses one outright, which
+    `test_invalid_pin_is_refused_before_it_reaches_the_url` covers.
     """
-    maidr.set_cdn_version("3.74")  # missing patch component
+    monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, "3.74")  # missing patch component
 
     with caplog.at_level(logging.WARNING, logger=warn_module.__name__):
         for _ in range(5):
@@ -363,55 +362,70 @@ def test_invalid_pin_logs_once_not_once_per_render(resolvable, caplog):
     assert len(complaints) == 1, f"logged {len(complaints)} times, expected 1"
 
 
-@pytest.mark.filterwarnings("ignore:maidr.set_cdn_version:FutureWarning")
-def test_a_second_bad_pin_still_warns(resolvable, caplog):
+def test_a_second_bad_pin_still_warns(resolvable, monkeypatch, caplog):
     """Deduplication is per value, so a new mistake stays audible."""
 
     with caplog.at_level(logging.WARNING, logger=warn_module.__name__):
-        maidr.set_cdn_version("3.74")
+        monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, "3.74")
         cdn.maidr_js_cdn_url()
-        maidr.set_cdn_version("nonsense")
+        monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, "nonsense")
         cdn.maidr_js_cdn_url()
 
     complaints = [r for r in caplog.records if "invalid CDN version pin" in r.message]
     assert len(complaints) == 2
 
 
-@pytest.mark.filterwarnings("ignore:maidr.set_cdn_version:FutureWarning")
-def test_warned_keys_stays_bounded(resolvable):
+def test_warned_keys_stays_bounded(resolvable, monkeypatch):
     """Many distinct bad pins must not grow the dedup set without bound.
 
-    The deprecation from `set_cdn_version` is filtered rather than
-    asserted: the subject here is the *log* dedup set, and every one of
-    these several hundred calls raises the same deprecation.
+    Set through ``MAIDR_CDN_VERSION``, since `set_cdn_version` raises on
+    each of them before anything is logged; the subject here is the *log*
+    dedup set, which only the lenient environment path still feeds.
     """
     for i in range(warn_module._MAX_WARNED_KEYS * 3):
-        maidr.set_cdn_version(f"bad-{i}")
+        monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, f"bad-{i}")
         cdn.maidr_js_cdn_url()
 
     assert len(warn_module._warned_keys) <= warn_module._MAX_WARNED_KEYS
 
 
-@pytest.mark.parametrize(
-    "hostile",
-    [
-        "../../../evil",
-        "3.74.0/../../other",
-        "latest?cb=1",
-        "3.74.0 && rm -rf /",
-        "https://evil.example.com/x.js",
-        "not-a-version",
-    ],
-)
-def test_invalid_pin_never_reaches_the_url(hostile, resolvable):
-    """A bad pin is ignored rather than spliced into the CDN URL.
+#: Values that must never be spliced into a CDN URL, however they arrive.
+HOSTILE_PINS = [
+    "../../../evil",
+    "3.74.0/../../other",
+    "latest?cb=1",
+    "3.74.0 && rm -rf /",
+    "https://evil.example.com/x.js",
+    "not-a-version",
+]
 
-    And it says so at the call, which is what #294 asked for: these are
-    the values a caller most needs telling about, and the log line they
-    used to get is invisible unless logging is configured.
+
+@pytest.mark.parametrize("hostile", HOSTILE_PINS)
+def test_invalid_pin_is_refused_before_it_reaches_the_url(hostile, resolvable):
+    """An explicit bad pin raises, and so never reaches the CDN URL.
+
+    It says so at the call, which is what #294 asked for: these are the
+    values a caller most needs telling about, and the log line they used
+    to get is invisible unless logging is configured.  The URL is checked
+    as well, so a raise that still stored the value would fail here.
     """
-    with pytest.warns(FutureWarning, match="set_cdn_version"):
+    with pytest.raises(ValueError, match="set_cdn_version"):
         maidr.set_cdn_version(hostile)
+    url = cdn.maidr_js_cdn_url()
+
+    assert hostile not in url
+    # Nothing was pinned, so normal resolution runs, which the fixture stubs.
+    assert url == "https://cdn.jsdelivr.net/npm/maidr@9.9.9/dist/maidr.js"
+
+
+@pytest.mark.parametrize("hostile", HOSTILE_PINS)
+def test_invalid_env_pin_never_reaches_the_url(hostile, resolvable, monkeypatch):
+    """A bad ``MAIDR_CDN_VERSION`` is ignored rather than spliced into the URL.
+
+    The lenient half of the asymmetry: ambient configuration is logged and
+    ignored, never raised on, and still never trusted as a path segment.
+    """
+    monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, hostile)
     url = cdn.maidr_js_cdn_url()
 
     assert hostile not in url
