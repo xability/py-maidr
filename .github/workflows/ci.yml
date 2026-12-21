@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v4
@@ -136,7 +136,7 @@ jobs:
         with:
           # The floor `requires-python` promises, and the version where a
           # dependency is most likely to resolve differently.
-          python-version: "3.9"
+          python-version: "3.10"
 
       - name: Install the package with no extras
         run: |
@@ -196,11 +196,8 @@ jobs:
 
       # A plain `check`, which fails on every finding. `check --diff` prints
       # the safe fixes and exits 0 when a finding has none, so a rule whose
-      # only fix is unsafe -- FA102, F841 -- or which has no fix passed with
-      # the fault present. FA102 had a step of its own for that reason, scoped
-      # to the one rule because a plain `check` would have failed on findings
-      # that predated it; there are none left, so it is part of this one
-      # (`pyproject.toml` enables it, and says what it guards).
+      # only fix is unsafe -- F841 -- or which has no fix passed with the
+      # fault present.
       - name: Lint with ruff
         id: ruff
         uses: astral-sh/ruff-action@v3

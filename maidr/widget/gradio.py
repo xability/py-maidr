@@ -147,7 +147,7 @@ def output_maidr(
     except ImportError as error:
         from maidr.widget._extras import missing_extra_error
 
-        raise missing_extra_error(error, "gradio", "gradio", python=(3, 10)) from error
+        raise missing_extra_error(error, "gradio", "gradio") from error
 
     value = (
         None

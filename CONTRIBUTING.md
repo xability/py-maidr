@@ -9,7 +9,7 @@ shaping a change so it can be merged. By taking part you agree to our
 
 py-maidr manages its environment with [uv](https://docs.astral.sh/uv/), and
 `uv.lock` pins every dependency, so all you need installed is git and uv --
-uv fetches a suitable Python (3.9 or newer) if none is available.
+uv fetches a suitable Python (3.10 or newer) if none is available.
 
 ```sh
 git clone https://github.com/xability/py-maidr.git
@@ -63,10 +63,7 @@ uv run ruff format        # reformat
 ```
 
 Style: PEP 8 with 88-character lines, type annotations on every function, and
-NumPy-style docstrings on every public function and class. The package still
-supports Python 3.9, so a module that writes `X | Y` in an annotation needs
-`from __future__ import annotations` at the top (ruff rule `FA102` flags this,
-and CI fails on it).
+NumPy-style docstrings on every public function and class.
 
 ## Dependencies
 
@@ -116,6 +113,6 @@ Quarto itself is installed separately, following its own instructions.
 - Keep each pull request to one logical change, with a test that fails
   before and passes after, and update any docstring or documentation the
   change makes wrong.
-- Fill in the pull request template. CI runs the test suite on Python 3.9
+- Fill in the pull request template. CI runs the test suite on Python 3.10
   through 3.13, the browser tests, an install of the package with no extras,
   ruff, and commitlint.

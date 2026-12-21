@@ -276,4 +276,4 @@ matplotlib's current figure, which every user of a Gradio app shares.
 `use_cdn=False` embeds the ~1.9 MB `maidr.js` bundle in each chart, for an app
 without network access.
 
-Gradio 5 or newer is what the extra installs, on Python 3.10 or newer.
+Gradio 5 or newer is what the extra installs.

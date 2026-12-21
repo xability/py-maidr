@@ -22,7 +22,7 @@ import pytest
 
 try:  # Python 3.11 and later
     import tomllib
-except ModuleNotFoundError:  # Python 3.9 and 3.10
+except ModuleNotFoundError:  # Python 3.10
     # ``tomli`` is what ``tomllib`` was adopted from and has the same API.
     # ``pytest`` itself requires it below 3.11, and ``pytest`` is in the
     # ``test`` extra, so anything that can run this file at all has it --

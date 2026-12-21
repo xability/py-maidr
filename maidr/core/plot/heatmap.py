@@ -682,7 +682,7 @@ class HeatPlot(
         # this method for a 1000 x 1000 float64 `imshow`, min of 3 on a
         # shared box under load: 2.0 s for the loop against 0.09 s for the
         # path below. The gate is on the dtype rather than on the format alone
-        # because numpy 1.x, which the 3.9 floor still installs, formats a
+        # because numpy 1.x, which `numpy>=1.26` still allows, formats a
         # float32 at its *own* shortest repr, so only float64 and the integer
         # kinds are known to round-trip.
         if self._fmt == "" and (array.dtype.kind in "iu" or array.dtype == np.float64):

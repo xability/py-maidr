@@ -18,7 +18,7 @@ vertex at each x, which is exact and assumes nothing about orientation.
 **A band is not identified by its type.** seaborn draws a violin body with
 ``fill_betweenx``, so a violin is the same class as a band; and
 ``FillBetweenPolyCollection``, the subclass matplotlib 3.10 split out, does not
-exist on the older matplotlib the Python 3.9 floor resolves to. So the reading
+exist on matplotlib 3.8 and 3.9, which maidr still supports. So the reading
 validates itself: a region is a line's band only if it **brackets every one of
 that line's samples**, which is the property a band has by construction and an
 unrelated shaded region does not.
@@ -136,9 +136,9 @@ def band_edges_at(
         # Every shaded region is a candidate and the bracketing test decides.
         # Filtering on `FillBetweenPolyCollection` first looks tighter and is
         # not portable: matplotlib split that subclass out of `PolyCollection`
-        # in 3.10, so on an older one -- which the Python 3.9 floor still
-        # resolves to -- no band exists by that name and every chart silently
-        # lost its interval.
+        # in 3.10, so on an older one -- which `matplotlib>=3.8` still allows
+        # -- no band exists by that name and every chart silently lost its
+        # interval.
         if not isinstance(collection, PolyCollection):
             continue
         # Shaded along the other axis, so its interval is not one `edges_of`

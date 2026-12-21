@@ -22,7 +22,7 @@ import pytest
 
 try:  # pragma: no cover - the import itself is the version check
     import tomllib
-except ModuleNotFoundError:  # Python 3.9 and 3.10; this package supports 3.9+
+except ModuleNotFoundError:  # Python 3.10
     tomllib = None
 
 DOCS = Path(__file__).parents[2] / "docs"
@@ -119,8 +119,8 @@ def test_the_pandas_extras_are_the_ones_the_lock_says() -> None:
     """``PANDAS_EXTRAS`` is the lockfile's answer, kept in step with it.
 
     An extra whose library stops depending on pandas, or a new one that
-    starts, changes which pages need to name pandas. Skipped on Python 3.9 and
-    3.10, which have no ``tomllib``.
+    starts, changes which pages need to name pandas. Skipped on Python 3.10,
+    which has no ``tomllib``.
     """
     root = DOCS.parent
     with open(root / "pyproject.toml", "rb") as handle:

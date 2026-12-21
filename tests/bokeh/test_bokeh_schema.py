@@ -914,8 +914,8 @@ class TestHexbin:
             np.array([0, 0.1, 1, 0, 0.1, 0, 1]),
             size=0.5,
         )
-        # Bokeh's own bin order differs between versions (3.4 on Python 3.9
-        # lists them differently from 3.9), so rows are found by (q, r).
+        # Bokeh's own bin order differs between versions (3.4 lists them
+        # differently from 3.9), so rows are found by (q, r).
         row_of = {(q, r): i for i, (q, r) in enumerate(zip(bins.q, bins.r))}
         assert set(row_of) == {(0, 0), (2, 0), (2, -1), (3, 0), (-1, -1)}
 

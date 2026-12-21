@@ -44,11 +44,9 @@ from maidr.widget._focus import FOCUS_RESTORE_JS
 #: Accepted by ``use_cdn`` on :class:`render_maidr`; ``None`` defers to the
 #: process-wide default (:func:`maidr.get_use_cdn`).
 #:
-#: Spelled with ``Optional``/``Union`` rather than ``|`` because this is an
-#: assignment, not an annotation: ``from __future__ import annotations``
-#: defers annotations only, so ``bool | Literal["auto"] | None`` would be
-#: evaluated here and raises ``TypeError`` on Python 3.9, which this
-#: package supports.
+#: Spelled with ``Optional``/``Union``: this is an assignment, which
+#: ``from __future__ import annotations`` does not defer, so it is evaluated
+#: when the module is imported.
 UseCdn = Optional[Union[bool, Literal["auto"]]]
 
 #: A size as Shiny's own output functions take one: a CSS length, a number
