@@ -196,23 +196,28 @@ def test_a_hue_gives_a_layer_per_violin_named_for_category_and_level(inner, spli
 
 @pytest.mark.parametrize("inner", KINDS)
 def test_a_hue_differs_from_the_strip_plot_only_in_how_layers_are_cut(inner):
-    # `stripplot(hue=..., dodge=True)` emits one layer per hue level across
-    # the categories; a violin's marks are one collection per violin and
-    # are read as drawn. The points are the same.
+    # `stripplot(hue=..., dodge=True)` emits one layer across the
+    # categories, each point naming its hue level; a violin's marks are one
+    # collection per violin and are read as drawn. The points are the same.
     violin = sns.violinplot(frame(), x="g", y="y", hue="h", inner=inner)
     plt.figure()
     strip = sns.stripplot(frame(), x="g", y="y", hue="h", dodge=True, jitter=False)
 
-    want = point_layers(strip.figure)
-    assert [layer["name"] for layer in want] == ["u", "v"]
-    for level in want:
+    (want,) = point_layers(strip.figure)
+    assert want["scatterGroups"]["levels"] == ["u", "v"]
+    for level in ("u", "v"):
         mine = [
             point
             for layer in point_layers(violin.figure)
-            if layer["name"].endswith("_" + level["name"])
+            if layer["name"].endswith("_" + level)
             for point in layer["data"]
         ]
-        assert mine == level["data"]
+        theirs = [
+            {key: value for key, value in point.items() if key != "zGroup"}
+            for point in want["data"]
+            if point["zGroup"] == level
+        ]
+        assert mine == theirs
 
 
 @pytest.mark.parametrize("inner", KINDS)

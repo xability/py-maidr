@@ -59,6 +59,11 @@ class MaidrKey(str, Enum):
 
     # Grouped bar, heatmap, and z-axis keys.
     Z = "z"
+    #: A scatter point's category, apart from a numeric `z`, and the layer's
+    #: legend for it: the variable's name and its levels in legend order
+    #: (xability/maidr#1938). `LEVELS` above is the list's key.
+    Z_GROUP = "zGroup"
+    SCATTER_GROUPS = "scatterGroups"
     LABELS = "labels"
     DOM_MAPPING = "domMapping"
 

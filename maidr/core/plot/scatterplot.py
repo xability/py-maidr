@@ -52,6 +52,24 @@ HUE_GROUP = "_maidr_hue_group"
 #: kind of is half a reading.
 GROUP_LABEL = "_maidr_group_label"
 
+#: The keyword a patch hands *every* group of its points to one layer under:
+#: ``[(name, members), ...]`` in legend order, each ``members`` the shape
+#: :data:`HUE_GROUP` takes -- one collection of offsets per collection of
+#: ``DRAWN_POINTS``. The layer then reads every point and names each one's
+#: group on the point (``zGroup``), with the legend's order under
+#: ``scatterGroups``. maidr.js 5.2 gives such a layer an instrument per group
+#: and offers the whole cloud and one view per group from the one layer
+#: (xability/maidr#1938), which is what a layer per group could not: there
+#: was no whole cloud to return to, and nothing to hear the groups apart by.
+POINT_GROUPS = "_maidr_point_groups"
+
+#: The keyword a patch hands a layer its points' third, *numeric* value under,
+#: which maidr.js 5.2 sounds as distance. Either ``True`` -- read it off the
+#: one collection drawn, see :func:`drawn_depth` -- or a ``(label, values)``
+#: pair, one value per offset of that collection, for the charts whose artist
+#: holds only what the value was *drawn as*.
+POINT_DEPTH = "_maidr_point_depth"
+
 #: How closely two colors must agree to be the same color. Both sides come
 #: from the same palette object -- the legend handle is built from the swatch
 #: the points were colored with -- so they agree exactly today; the rounding
@@ -70,6 +88,89 @@ _COLOR_TOLERANCE = 6
 #: floats is not tracked at all. ``HistPlot`` keys its points the same way.
 _X = MaidrKey.X.value
 _Y = MaidrKey.Y.value
+_Z = MaidrKey.Z.value
+_Z_GROUP = MaidrKey.Z_GROUP.value
+
+
+def drawn_offsets(plot: PathCollection) -> np.ndarray:
+    """
+    A collection's offsets, ``nan`` where matplotlib draws no marker.
+
+    A masked offset is not drawn -- the collection fills it with ``nan``
+    before it paints -- but the number under the mask is still there, and
+    finite. ``Axes.scatter`` masks the position of every point whose ``c=``
+    or ``s=`` is missing, so ``scatter(x, y, c=[1, nan, 3])`` holds three
+    finite positions and draws two markers. Read through the mask, the
+    middle point was announced with no marker to outline, and the layer
+    held one point more than its selector matched.
+
+    Parameters
+    ----------
+    plot : PathCollection
+        The collection to read.
+
+    Returns
+    -------
+    ndarray, shape (N, 2)
+        The offsets as floats.
+    """
+    offsets = ma.asarray(plot.get_offsets(), dtype=float)
+    return np.asarray(ma.filled(offsets, np.nan), dtype=float).reshape(-1, 2)
+
+
+def drawn_depth(plot: PathCollection) -> tuple[str, np.ndarray] | None:
+    """
+    The numeric third value ``Axes.scatter`` drew a collection's points with.
+
+    ``c=`` first: an array of numbers put through a colormap stays on the
+    collection as it was given (``get_array``), and its colorbar, where the
+    chart has one, names it. Then ``s=``, when the marker areas differ -- a
+    bubble chart -- which are the numbers the call was given as well. Both
+    are what the *call* was handed, never a rendered paint: a color already
+    resolved to RGBA, or a size every point shares, says nothing.
+
+    Read when the schema is built rather than when the call returns, so a
+    colorbar added after the points still names them.
+
+    Parameters
+    ----------
+    plot : PathCollection
+        The collection ``Axes.scatter`` returned.
+
+    Returns
+    -------
+    tuple of (str, ndarray) or None
+        What the value is called and one float per offset, ``nan`` where a
+        point has none, or ``None`` when the points carry no third value.
+    """
+    offsets = plot.get_offsets()
+    count = 0 if offsets is None else len(offsets)
+    if not count:
+        return None
+
+    mapped = plot.get_array()
+    if mapped is not None and np.size(mapped) == count:
+        try:
+            values = np.asarray(
+                ma.filled(ma.asarray(mapped, dtype=float), np.nan), dtype=float
+            ).ravel()
+        except (TypeError, ValueError):
+            values = None
+        if values is not None and np.isfinite(values).any():
+            colorbar = getattr(plot, "colorbar", None)
+            bar = getattr(colorbar, "ax", None)
+            label = ""
+            if bar is not None:
+                label = bar.get_ylabel() or bar.get_xlabel()
+            return label or "Color", values
+
+    sizes = np.asarray(ma.filled(ma.asarray(plot.get_sizes(), dtype=float), np.nan))
+    sizes = sizes.ravel()
+    if len(sizes) == count and count > 1:
+        finite = sizes[np.isfinite(sizes)]
+        if len(finite) and finite.min() != finite.max():
+            return "Size", sizes
+    return None
 
 
 def _rgba(color) -> tuple[float, ...] | None:
@@ -431,6 +532,26 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
         self._group_label = str(kwargs.get(GROUP_LABEL, "") or "")
         self._group_members = [set(members) for members in group[1]] if group else None
 
+        # Every group of the layer's points, when the patch handed them over
+        # whole: the legend's order, and for each collection the name of the
+        # group each offset belongs to. Unlike `HUE_GROUP` nothing is
+        # filtered -- the layer reads every point, and says on each which
+        # group it is in.
+        groups = kwargs.get(POINT_GROUPS, None)
+        self._levels: list[str] | None = None
+        self._group_of: list[dict[int, str]] = []
+        if groups:
+            self._levels = [str(name) for name, _ in groups]
+            self._group_of = [{} for _ in self._own_points]
+            for name, parts in groups:
+                for named, members in zip(self._group_of, parts):
+                    named.update(dict.fromkeys(members, str(name)))
+
+        # The points' numeric third value, or how to find it; see
+        # `POINT_DEPTH`. Only ever read for a layer of one collection: the
+        # values are written against that collection's offsets.
+        self._depth_source = kwargs.get(POINT_DEPTH, None)
+
         # A grouped layer addresses its points through each collection's id,
         # so they need one before the SVG is written. Assigned here rather
         # than relied upon, for the reason `HexbinPlot` and `contour.tag`
@@ -476,7 +597,47 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
         name = self._group_name() if callable(self._group_name) else self._group_name
         if name:
             schema[MaidrKey.NAME] = name
+        if self._levels:
+            # The legend, for maidr.js to order the groups' instruments and
+            # views by. `label` names the variable the groups are levels of,
+            # here rather than on `axes.z` alone because `z` names the
+            # measurement when the points carry one of those as well.
+            legend: dict = {MaidrKey.LEVELS: list(self._levels)}
+            label = self._legend_title() or self._group_label
+            if label:
+                legend = {MaidrKey.LABEL: label, **legend}
+            schema[MaidrKey.SCATTER_GROUPS] = legend
         return schema
+
+    def _depth(self) -> tuple[str, np.ndarray] | None:
+        """
+        The numeric third value of this layer's points, and what it is called.
+
+        Returns
+        -------
+        tuple of (str, ndarray) or None
+            The label and one float per offset of the layer's one collection,
+            or ``None`` when the points have no such value, or the layer
+            spans several collections.
+        """
+        source = self._depth_source
+        if source is None or source is False or len(self._own_points) != 1:
+            return None
+        plot = self._own_points[0]
+        if source is True:
+            return drawn_depth(plot)
+
+        label, given = source
+        try:
+            values = np.asarray(given, dtype=float).ravel()
+        except (TypeError, ValueError):
+            return None
+        offsets = plot.get_offsets()
+        if offsets is None or len(values) != len(offsets):
+            return None
+        if not np.isfinite(values).any():
+            return None
+        return str(label or "Z"), values
 
     def _get_selector(self) -> str | list[str]:
         """
@@ -606,7 +767,15 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
         # The legend's title first, then whatever the patch could name the
         # variable from -- see `GROUP_LABEL` for the three charts that have a
         # grouping and no legend title to read it off.
-        if self._group_members is not None:
+        #
+        # A numeric third value takes `z` before a grouping does: the points
+        # then carry the measurement on `z` and the group on `zGroup`, and
+        # the grouping variable is named under `scatterGroups` (see
+        # `render`).
+        depth = self._depth()
+        if depth is not None:
+            axes_data[MaidrKey.Z] = self._axis_config(label=depth[0])
+        elif self._group_members is not None or self._levels:
             z_label = self._legend_title() or self._group_label
             if z_label:
                 axes_data[MaidrKey.Z] = self._axis_config(label=z_label)
@@ -697,6 +866,8 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
             self._category_tick_labels(self.ax, "y"),
         )
 
+        depth = self._depth()
+
         samples: list[dict] = []
         positions: list[tuple[int, int]] = []
         for part, (plot, mine) in enumerate(zip(parts, members)):
@@ -704,11 +875,79 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
             if read is None:
                 raise ExtractionError(self.type, plot)
             found, drawn = read
+            named = self._group_of[part] if part < len(self._group_of) else None
+            if depth is not None or named:
+                self._describe(found, self._offsets_read(plot, mine), depth, named)
             samples.extend(found)
             positions.extend((part, at) for at in drawn)
 
         self._drawn_positions = positions
         return samples
+
+    @staticmethod
+    def _offsets_read(plot: PathCollection, members: set[int] | None) -> list[int]:
+        """
+        The offsets :meth:`_extract_point_data` makes a sample of, in order.
+
+        The drawn ones -- both coordinates finite -- that belong to the
+        layer's group, which is the one rule both of its readings follow.
+
+        Parameters
+        ----------
+        plot : PathCollection
+            The collection read.
+        members : set of int or None
+            The offsets of the layer's group, or ``None`` for every offset.
+
+        Returns
+        -------
+        list of int
+            One offset per sample.
+        """
+        finite = np.isfinite(drawn_offsets(plot)).all(axis=1)
+        return [
+            at
+            for at in np.flatnonzero(finite).tolist()
+            if members is None or at in members
+        ]
+
+    @staticmethod
+    def _describe(
+        samples: list[dict],
+        offsets: list[int],
+        depth: tuple[str, np.ndarray] | None,
+        named: dict[int, str] | None,
+    ) -> None:
+        """
+        Put each point's third value and its group on its sample.
+
+        ``z`` is a number or absent, never ``NaN``: a point with no
+        measurement is one maidr.js sounds without depth, and a bare ``NaN``
+        is not JSON (#427). ``zGroup`` is the legend's name for the group;
+        a point no group claims goes without, and maidr.js gives those a
+        group of their own.
+
+        Parameters
+        ----------
+        samples : list of dict
+            The samples, changed in place.
+        offsets : list of int
+            The collection offset each sample was read from.
+        depth : tuple of (str, ndarray) or None
+            The label and one value per offset of the collection.
+        named : dict of int to str or None
+            The group of each offset.
+        """
+        values = depth[1].tolist() if depth is not None else None
+        for sample, at in zip(samples, offsets):
+            if values is not None and at < len(values):
+                value = values[at]
+                if value == value and value not in (float("inf"), float("-inf")):
+                    sample[_Z] = value
+            if named:
+                name = named.get(at)
+                if name:
+                    sample[_Z_GROUP] = name
 
     def _extract_point_data(
         self,
@@ -738,8 +977,9 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
         # Unlike a bar, a scatter point has nothing left to announce once its
         # position is gone: a bar keeps its category and reports a missing
         # height, while a marker at no coordinates has neither. Dropping is the
-        # whole answer here rather than half of one. Masked entries arrive as
-        # `NaN` through `getdata`, so they take the same path.
+        # whole answer here rather than half of one. A masked entry is not
+        # drawn either, whatever number lies under the mask; see
+        # `drawn_offsets`.
         if ticks is None:
             ticks = (
                 self._category_tick_labels(self.ax, "x"),
@@ -773,8 +1013,7 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
         x_slots = sorted(x_ticks)
         y_slots = sorted(y_ticks)
 
-        offsets = np.asarray(ma.getdata(plot.get_offsets()), dtype=float)
-        offsets = offsets.reshape(-1, 2)
+        offsets = drawn_offsets(plot)
         finite = np.isfinite(offsets).all(axis=1)
 
         if not x_ticks and not y_ticks:

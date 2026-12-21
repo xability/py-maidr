@@ -71,6 +71,16 @@ def _named(fig) -> list:
     ]
 
 
+def _point_levels(fig) -> list:
+    """The groups each ``point`` layer names its points by, after a render."""
+    maidr.render(fig)._repr_html_()
+    return [
+        plot.schema.get("scatterGroups", {}).get("levels")
+        for plot in FigureManager.get_maidr(fig).plots
+        if plot.type.value == "point"
+    ]
+
+
 def _diagonals(named: list, kind: str) -> list:
     return [name for layer, name in named if layer == kind]
 
@@ -93,9 +103,9 @@ def test_a_pairplots_histogram_diagonals_are_named():
 def test_the_scatters_beside_them_are_unchanged():
     # They were already named, by a legend the off-diagonal panels do have at
     # registration. Asserted so the deferral cannot have cost them.
-    named = _named(sns.pairplot(_frame(), hue="g").figure)
+    figure = sns.pairplot(_frame(), hue="g").figure
 
-    assert _diagonals(named, "point") == ["x", "y", "x", "y"]
+    assert _point_levels(figure) == [["x", "y"], ["x", "y"]]
 
 
 def test_a_plain_hue_grouped_kde_is_unchanged():

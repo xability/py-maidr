@@ -81,6 +81,16 @@ def _named(fig) -> list:
     ]
 
 
+def _point_levels(fig) -> list:
+    """The groups each ``point`` layer names its points by, after a render."""
+    maidr.render(fig)._repr_html_()
+    return [
+        plot.schema.get("scatterGroups", {}).get("levels")
+        for plot in FigureManager.get_maidr(fig).plots
+        if plot.type.value == "point"
+    ]
+
+
 def _of_kind(named: list, kind: str) -> list:
     return [name for layer, name in named if layer == kind]
 
@@ -100,12 +110,12 @@ def test_a_hue_split_jointplots_marginals_are_named():
 
 def test_the_joint_panel_is_unchanged():
     """Additive. The joint axes has a legend of its own and always did, so
-    its two point layers must be named exactly as before -- a fix that
-    reached them would mean the new fallback was running where the old rule
+    its point layer must name its two groups exactly as before -- a fix that
+    reached it would mean the new fallback was running where the old rule
     already answered."""
-    named = _named(sns.jointplot(data=_frame(), x="a", y="b", hue="g").figure)
+    figure = sns.jointplot(data=_frame(), x="a", y="b", hue="g").figure
 
-    assert sorted(_of_kind(named, "point")) == ["p", "q"]
+    assert _point_levels(figure) == [["p", "q"]]
 
 
 def test_a_jointplot_without_a_hue_is_untouched():

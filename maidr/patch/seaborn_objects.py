@@ -25,7 +25,7 @@ from maidr.core.plot.textplot import reads as reads_labels
 from maidr.core.plot.grouped_barplot import DRAWN_GROUPS
 from maidr.core.plot.intervalplot import DRAWN_INTERVALS
 from maidr.core.plot.maidr_plot import GROUP_NAME
-from maidr.core.plot.scatterplot import DRAWN_POINTS, HUE_GROUP, hue_groups
+from maidr.core.plot.scatterplot import DRAWN_POINTS, POINT_GROUPS, hue_groups
 from maidr.core.plot.segment_lineplot import DRAWN_SEGMENTS
 from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly
@@ -395,7 +395,6 @@ def _grouped_type(move: list[Any] | None) -> PlotType | None:
     return None
 
 
-
 def _unfolded(polygon: Polygon) -> list[tuple[float, float]] | None:
     """
     The positions and magnitudes one area polygon was folded from.
@@ -516,13 +515,14 @@ def _handovers(
 
     Four shapes, and each is a fact about the plot class being handed to.
 
-    A **color-split scatter** becomes one layer per group. `so.Dot(color=)`
-    draws a *single* ``PathCollection`` carrying a color per point -- the
-    same shape ``seaborn.scatterplot(hue=)`` produces -- so the grouping
-    survives only in those colors and in the legend naming them, which is
-    exactly what ``hue_groups`` inverts. Without it a reader is handed one
-    layer of every point where the classic spelling of the same chart gives
-    one per level, named (#617).
+    A **color-split scatter** becomes one layer whose points each name
+    their group. `so.Dot(color=)` draws a *single* ``PathCollection``
+    carrying a color per point -- the same shape
+    ``seaborn.scatterplot(hue=)`` produces -- so the grouping survives only
+    in those colors and in the legend naming them, which is exactly what
+    ``hue_groups`` inverts. Without it a reader is handed every point with
+    nothing to tell the groups apart, where the classic spelling of the same
+    chart names each point's (#617).
 
     A **color-split bar carrying a position transform** becomes one
     ``dodged_bar`` or ``stacked_bar`` layer holding every group, which is the
@@ -589,12 +589,16 @@ def _handovers(
             # asked about, and the layer takes a list of those -- one per
             # collection -- because a classic strip plot's groups span
             # several (#586). A mark draws one, so it is a list of one.
+            # One layer for them all, each point naming its level, as
+            # `seaborn.scatterplot(hue=)` is read (xability/maidr#1938).
             return [
                 (
                     reading.plot_type,
-                    {reading.binding: own, HUE_GROUP: (name, [members])},
+                    {
+                        reading.binding: own,
+                        POINT_GROUPS: [(name, [members]) for name, members in groups],
+                    },
                 )
-                for name, members in groups
             ]
 
     if reading.plot_type is PlotType.HIST and len(own) == 1:

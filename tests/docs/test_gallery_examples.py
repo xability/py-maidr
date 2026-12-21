@@ -156,8 +156,8 @@ EXPECTED_LAYERS: dict[str, dict[str, list[Figure]]] = {
         "Comparing classifiers": [["roc"]],
     },
     "examples/scatter-regression.qmd": {
-        # `hue="species"`: one point layer per species.
-        "Scatter Plot": [["point + point + point"]],
+        # `hue="species"`: one point layer, each point naming its species.
+        "Scatter Plot": [["point"]],
         "Regression Plot": [["point + smooth"]],
         # Declared with `maidr.volcano` / `maidr.manhattan`: the scatter's
         # layer, or the four per-chromosome scatters', becomes one layer.

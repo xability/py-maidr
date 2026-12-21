@@ -15,6 +15,12 @@ before maidr.js has copied anything:
   before (a hook on ``querySelector``/``querySelectorAll``);
 - walking a layer, each outline copies a mark that layer's own selectors
   named, and for a scatter the very mark of the point announced.
+
+A grouped scatter no longer splits its collection: it is one layer whose
+points name their groups, and maidr.js 5.2 makes a view of each group from
+it, borrowing the marks the one selector matched (xability/maidr#1938). The
+same two checks are made of such a view, since a view that paired its points
+with the marks afresh would be the same defect from the other side.
 """
 
 from __future__ import annotations
@@ -168,25 +174,28 @@ def _objects(build):
         pytest.param({"hue": "h", "size": "s"}, id="hue size"),
     ],
 )
-def test_the_second_hue_layer_outlines_the_point_it_announces(
-    browser, tmp_path, kwargs
-):
+def test_a_group_s_view_outlines_the_point_it_announces(browser, tmp_path, kwargs):
     chart = _save(tmp_path, "scatter", _scatter(**kwargs))
-    # Onto the second layer, then along all six of its points.
+    # Onto the first group's view, then along all six of its points.
     seen, layers, drift = _walk(
         browser, chart, ["ArrowRight", "PageUp"] + ["ArrowRight"] * 5
     )
 
     assert drift == []
-    assert seen[1][0].startswith("Layer 2 of 2")
-    second = layers[1]
+    # The whole chart, then a view of `u` and one of `v`.
+    assert seen[1][0].startswith("Layer 2 of 3: h: u"), seen[1][0]
+    (whole,) = layers
+    walked = set()
     for text, outlined in seen[1:]:
         x, y = (float(v) for v in re.findall(r"is (-?[\d.]+)", text)[:2])
         index = next(
-            i for i, p in enumerate(second["data"]) if p["x"] == x and p["y"] == y
+            i for i, p in enumerate(whole["data"]) if p["x"] == x and p["y"] == y
         )
-        # The scatter trace pairs the n-th mark with the n-th point.
-        assert outlined == [second["marks"][index]], text
+        assert whole["data"][index]["zGroup"] == "u", text
+        # The view's n-th point is the layer's own mark for that point.
+        assert outlined == [whole["marks"][index]], text
+        walked.add(index)
+    assert len(walked) == 6
 
 
 def _dash():
