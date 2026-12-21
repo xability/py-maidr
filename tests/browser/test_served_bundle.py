@@ -27,8 +27,11 @@ CHART = "[role=img], [role=application]"
 #: of both.
 _DOCUMENT_LIMIT = 256 * 1024
 
-#: The bundle itself is ~1.9 MB; nothing else on the page comes close.
-_BUNDLE_MIN = 1_000_000
+#: The bundle itself is ~2.1 MB, and ~620 KB on the wire from Shiny 1.11,
+#: which gzips static files; a response the browser answered from its cache
+#: or with a 304 is under a kilobyte. The bound sits below the compressed
+#: size and far above a revalidation.
+_BUNDLE_MIN = 200_000
 
 
 def _chart_frames(page) -> list:
@@ -106,8 +109,10 @@ def test_an_offline_chart_loads_its_runtime_from_the_app(
     for url, _ in bundle:
         assert url.startswith(f"{served_bundle_app_url}lib/maidr-bundle-"), url
 
-    # The frame's document no longer carries the runtime.
-    frame = frames[0]
+    # The frame's document no longer carries the runtime. Chromium lists the
+    # frames in the order they loaded, not the order they sit on the page,
+    # so the first chart is found by its title.
+    frame = next(f for f in frames if "Sales by region" in f.content())
     document = page.request.get(frame.url).text()
     assert "maidr=" in document, "the served document carries no MAIDR schema"
     assert len(document) < _DOCUMENT_LIMIT, (
