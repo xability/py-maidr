@@ -115,18 +115,17 @@ def test_the_classic_spelling_of_the_same_chart_reads_the_same_way():
 
 
 def test_a_color_split_so_dot_names_the_variable_too():
-    # The scatter path already split and named its *groups* -- it goes
-    # through `legend_of` via `hue_groups` -- but the `z` label came from
+    # The scatter path already named its *groups* -- it goes through
+    # `legend_of` via `hue_groups` -- but the `z` label came from
     # `_legend_title`, which did not, so the variable went unnamed.
     figure = plt.figure()
     so.Plot(_frame(), x="x", y="y", color="g").add(so.Dot()).on(figure).plot()
     maidr.render(figure)._repr_html_()
     plots = FigureManager.get_maidr(figure).plots
 
-    assert [plot.schema["axes"]["z"] for plot in plots] == [
-        {"label": "g"},
-        {"label": "g"},
-    ]
+    (plot,) = plots
+    assert plot.schema["axes"]["z"] == {"label": "g"}
+    assert plot.schema["scatterGroups"] == {"label": "g", "levels": ["p", "q"]}
 
 
 def _moved_to_the_figure(draw) -> plt.Figure:
@@ -149,9 +148,9 @@ def _moved_to_the_figure(draw) -> plt.Figure:
 
 def test_a_scatter_names_its_variable_from_a_legend_moved_to_the_figure():
     # `_legend_title` is shared, and `ScatterPlot` is one of the three other
-    # classes that read through it. Its groups were already named -- the
-    # split goes through `legend_of` -- so before this fix the chart said
-    # which side of a grouping each layer was on and never said what the
+    # classes that read through it. Its groups were already named -- they
+    # are read through `legend_of` -- so before this fix the chart said
+    # which side of a grouping each point was on and never said what the
     # grouping was.
     figure = _moved_to_the_figure(
         lambda ax: sns.scatterplot(data=_frame(), x="x", y="y", hue="g", ax=ax)
@@ -159,11 +158,9 @@ def test_a_scatter_names_its_variable_from_a_legend_moved_to_the_figure():
     maidr.render(figure)._repr_html_()
     plots = FigureManager.get_maidr(figure).plots
 
-    assert [plot.schema["name"] for plot in plots] == ["p", "q"]
-    assert [plot.schema["axes"]["z"] for plot in plots] == [
-        {"label": "g"},
-        {"label": "g"},
-    ]
+    (plot,) = plots
+    assert plot.schema["scatterGroups"] == {"label": "g", "levels": ["p", "q"]}
+    assert plot.schema["axes"]["z"] == {"label": "g"}
 
 
 def test_an_estimate_plot_names_its_variable_from_that_legend_too():

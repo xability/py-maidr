@@ -176,6 +176,88 @@ def test_a_scatter_selects_the_points_it_announces(browser, tmp_path):
         page.close()
 
 
+def test_a_group_s_view_selects_the_point_it_announces(browser, tmp_path):
+    """maidr.js 5.2 makes a view per legend group out of the one layer and
+    names a point there by its index into the whole layer's data, so the
+    row selected is the announced point's own, not the nth of the source."""
+    from bokeh.models import ColumnDataSource
+    from bokeh.plotting import figure
+
+    source = ColumnDataSource(
+        {
+            "x": [1, 2, 3, 4, 5, 6, 7],
+            # The fourth row is not drawn, so rows and points part there.
+            "y": [2, 5, 3, float("nan"), 7, 1, 4],
+            "team": ["bay", "inlet", "bay", "cape", "inlet", "cape", "cape"],
+            "mass": [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0],
+        }
+    )
+    p = figure(x_axis_label="Bill", y_axis_label="Depth")
+    renderer = p.scatter("x", "y", source=source, size="mass", legend_group="team")
+    page, errors = _open(browser, _save(p, tmp_path / "groups.html"))
+    try:
+        assert _step(page, "ArrowRight") == (
+            "Bill is 1, Depth is 2, mass is 10, team is bay"
+        )
+        assert page.evaluate(_SELECTED, renderer.id) == [0]
+
+        assert _step(page, "PageUp") == (
+            "Layer 2 of 4: team: bay at Bill is 1, Depth is 2, mass is 10"
+        )
+        assert _step(page, "PageUp") == (
+            "Layer 3 of 4: team: cape at Bill is 6, Depth is 1, mass is 60"
+        )
+        assert page.evaluate(_SELECTED, renderer.id) == [5]
+
+        assert _step(page, "ArrowRight") == (
+            "Bill is 7, Depth is 4, mass is 70, team is cape"
+        )
+        assert page.evaluate(_SELECTED, renderer.id) == [6]
+
+        assert _step(page, "PageUp") == (
+            "Layer 4 of 4: team: inlet at Bill is 5, Depth is 7, mass is 50"
+        )
+        assert page.evaluate(_SELECTED, renderer.id) == [4]
+        assert not errors, errors
+    finally:
+        page.close()
+
+
+def test_scatters_named_by_one_legend_select_in_their_own_renderer(
+    browser, tmp_path
+):
+    """One ``scatter`` call per legend label is one layer of groups; the
+    point read is selected in the renderer that drew it, the rest muted."""
+    from bokeh.plotting import figure
+
+    p = figure(x_axis_label="Bill", y_axis_label="Depth")
+    bay = p.scatter([1, 3], [2, 3], legend_label="bay", color="red")
+    cape = p.scatter([2, 5], [5, 7], legend_label="cape", color="blue")
+    p.legend.title = "Team"
+    page, errors = _open(browser, _save(p, tmp_path / "series.html"))
+    try:
+        assert _step(page, "ArrowRight") == "Bill is 1, Depth is 2, Team is bay"
+        assert page.evaluate(_SELECTED, bay.id) == [0]
+        assert page.evaluate(_MUTED, cape.id) is True
+
+        assert _step(page, "ArrowRight") == "Bill is 2, Depth is 5, Team is cape"
+        assert page.evaluate(_SELECTED, bay.id) == []
+        assert page.evaluate(_SELECTED, cape.id) == [0]
+
+        assert _step(page, "PageUp") == (
+            "Layer 2 of 3: Team: bay at Bill is 1, Depth is 2"
+        )
+        assert _step(page, "PageUp") == (
+            "Layer 3 of 3: Team: cape at Bill is 2, Depth is 5"
+        )
+        assert _step(page, "ArrowRight") == "Bill is 5, Depth is 7, Team is cape"
+        assert page.evaluate(_SELECTED, cape.id) == [1]
+        assert page.evaluate(_MUTED, bay.id) is True
+        assert not errors, errors
+    finally:
+        page.close()
+
+
 def test_a_heatmap_selects_the_cell_it_announces(browser, tmp_path):
     import pandas as pd
     from bokeh.plotting import figure

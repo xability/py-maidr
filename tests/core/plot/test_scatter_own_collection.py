@@ -223,7 +223,7 @@ class TestTheSingleCollectionCasesAreUnchanged:
         assert len(layers) == 1
         assert len(layers[0]) == len(data)
 
-    def test_seaborn_scatterplot_under_hue_is_one_collection_split_by_group(self):
+    def test_seaborn_scatterplot_under_hue_is_one_collection_and_one_layer(self):
         # Two halves of one fact, and they pull in opposite directions.
         #
         # seaborn draws every point as a *single* collection even under
@@ -232,16 +232,17 @@ class TestTheSingleCollectionCasesAreUnchanged:
         # assumed, so that if it ever changes this fails rather than the
         # reading going quietly wrong.
         #
-        # One collection is not one layer, though. The grouping is the chart
-        # here, and it survives only in the per-point colors and the legend
-        # that names them, so the layer count follows the groups rather than
-        # the artists (#544). Together they still account for every point --
-        # a split that lost one would be worse than no split at all.
+        # The grouping is the chart here, and it survives only in the
+        # per-point colors and the legend that names them (#544). It is read
+        # onto the points of the one layer -- each names its group, for
+        # maidr.js to offer a view of each (xability/maidr#1938) -- and the
+        # layer still accounts for every point.
         data = frame()
         ax = sns.scatterplot(data=data, x="x", y="y", hue="g")
 
         assert len([c for c in ax.collections if isinstance(c, PathCollection)]) == 1
 
         layers = scatter_layers(ax)
-        assert len(layers) == data["g"].nunique()
-        assert sum(len(layer) for layer in layers) == len(data)
+        assert len(layers) == 1
+        assert len(layers[0]) == len(data)
+        assert [point["zGroup"] for point in layers[0]] == list(data["g"])

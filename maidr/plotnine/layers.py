@@ -313,6 +313,7 @@ class _Context:
     labels: Any
     single_panel_title: str | None
     mapping: dict[str, str]
+    scales: Any = ()
 
     def title(self, panel: Panel) -> str:
         if self.single_panel_title is not None:
@@ -338,7 +339,11 @@ class _Context:
 
 
 def read_layer(
-    layer: Any, drawn: list[DrawnGroup], panels: dict[int, Panel], labels: Any
+    layer: Any,
+    drawn: list[DrawnGroup],
+    panels: dict[int, Panel],
+    labels: Any,
+    scales: Any = (),
 ) -> list[PlotnineLayer]:
     """
     One MAIDR layer per panel the ``ggplot`` layer drew on.
@@ -353,6 +358,9 @@ def read_layer(
         :func:`read_panels` of the drawn plot.
     labels : plotnine.labels_view
         The drawn plot's labels.
+    scales : plotnine.scales.scales.Scales, optional
+        The drawn plot's scales other than its positions': what names a
+        point's group and takes its third value back to the data's units.
 
     Returns
     -------
@@ -378,7 +386,7 @@ def read_layer(
     if reader is None:
         raise Unreadable(f"{geom} is not one of the geoms maidr reads")
 
-    context = _context(layer, panels, labels)
+    context = _context(layer, panels, labels, scales)
     by_panel = _by_panel(drawn)
     return [
         reader(by_panel[number], context.panels[number], context, position)
@@ -386,7 +394,9 @@ def read_layer(
     ]
 
 
-def _context(layer: Any, panels: dict[int, Panel], labels: Any) -> _Context:
+def _context(
+    layer: Any, panels: dict[int, Panel], labels: Any, scales: Any = ()
+) -> _Context:
     """What a reader of ``layer`` needs besides its drawn groups."""
     single = len(panels) == 1
     title = labels.get("title", None) if single else None
@@ -397,7 +407,9 @@ def _context(layer: Any, panels: dict[int, Panel], labels: Any) -> _Context:
         for ae, value in dict(layer.mapping or {}).items()
         if isinstance(value, str)
     }
-    return _Context(panels, labels, (title or "") if single else None, mapping)
+    return _Context(
+        panels, labels, (title or "") if single else None, mapping, scales
+    )
 
 
 def _by_panel(drawn: list[DrawnGroup]) -> dict[int, list[DrawnGroup]]:
@@ -592,42 +604,157 @@ def _points(
     A discrete axis keeps ``x`` (or ``y``) as the numeric position the core
     does arithmetic on, and names the category in ``xLabel`` (``yLabel``), as
     the strip plot path does.
+
+    A third variable is read from the values the aesthetic was given, not
+    from the colour or the size it was drawn as (xability/maidr#1938): a
+    discrete ``color``, ``fill`` or ``shape`` names each point's group in
+    ``zGroup``, with the legend under ``scatterGroups``, and a continuous
+    ``color``, ``fill`` or ``size`` is the point's numeric ``z``, which
+    ``axes.z`` names. A style set outside ``aes()`` has no scale and adds
+    neither.
+
+    plotnine draws a panel's points as one scatter per shape, in the order
+    of the shapes, so the points are read in that order too: maidr.js pairs
+    the n-th point with the n-th marker the selector matches.
     """
     if position != "position_identity":
         # A jitter moves each point off its value, by a random amount.
         raise Unreadable(f"points placed with {position} are not read")
+    first = groups[0].data
+    legend = _mapped_scale(context, first, ("color", "fill", "shape"), True)
+    depth = _mapped_scale(context, first, ("color", "fill", "size"), False)
+    names = _legend_names(legend[1]) if legend else {}
     points, gids = [], []
     for group in groups:
         collections = [a for a in group.artists if isinstance(a, PathCollection)]
         if not collections:
             raise Unreadable("the points were not drawn as a scatter")
+        units = [unit for _, unit in group.data.groupby("shape", dropna=False)]
+        if [len(unit) for unit in units] != [
+            len(collection.get_offsets()) for collection in collections
+        ]:
+            raise Unreadable("the points were not drawn as maidr expects")
         gids.extend(_gid(c) for c in collections)
-        data = group.data
-        xs, ys = data["x"].to_numpy(float), data["y"].to_numpy(float)
-        x_values = panel.x.values(xs)
-        y_values = panel.y.values(ys)
-        for i in range(len(data)):
-            point = {
-                MaidrKey.X: float(xs[i]) if panel.x.discrete else x_values[i],
-                MaidrKey.Y: float(ys[i]) if panel.y.discrete else y_values[i],
-            }
-            if panel.x.discrete:
-                point[MaidrKey.X_LABEL] = x_values[i]
-            if panel.y.discrete:
-                point[MaidrKey.Y_LABEL] = y_values[i]
-            points.append(point)
+        for data in units:
+            xs, ys = data["x"].to_numpy(float), data["y"].to_numpy(float)
+            x_values = panel.x.values(xs)
+            y_values = panel.y.values(ys)
+            zs = _data_values(depth[1], data[RAW + depth[0]]) if depth else None
+            for i in range(len(data)):
+                point = {
+                    MaidrKey.X: float(xs[i]) if panel.x.discrete else x_values[i],
+                    MaidrKey.Y: float(ys[i]) if panel.y.discrete else y_values[i],
+                }
+                if panel.x.discrete:
+                    point[MaidrKey.X_LABEL] = x_values[i]
+                if panel.y.discrete:
+                    point[MaidrKey.Y_LABEL] = y_values[i]
+                # A point with no measurement, or no group, says nothing of
+                # it: maidr.js reads a missing key, never a null.
+                if zs is not None and np.isfinite(zs[i]):
+                    point[MaidrKey.Z] = float(zs[i])
+                if legend:
+                    level = data[RAW + legend[0]].iloc[i]
+                    if not _missing(level):
+                        name = names.get(level, str(level))
+                        if name:
+                            point[MaidrKey.Z_GROUP] = name
+                points.append(point)
     selector = ", ".join(
         f"g[id='{gid}'] > path, g[id='{gid}'] > g > use" for gid in gids
     )
+    extra: dict = {}
+    if legend:
+        # The whole scale's levels, in the legend's order, on every panel: a
+        # group keeps its instrument where a facet holds only some of them.
+        extra[MaidrKey.SCATTER_GROUPS] = {
+            MaidrKey.LABEL: _legend_title(context, *legend),
+            MaidrKey.LEVELS: list(dict.fromkeys(n for n in names.values() if n)),
+        }
     return PlotnineLayer(
         panel.ax,
         PlotType.SCATTER,
         panel=panel,
         title=context.title(panel),
-        axes=context.axes(),
+        axes=context.axes(_legend_title(context, *depth) if depth else None),
         data=points,
         selectors=selector,
+        extra=extra,
     )
+
+
+def _mapped_scale(
+    context: _Context, data: Any, aesthetics: tuple[str, ...], discrete: bool
+) -> tuple[str, Any] | None:
+    """
+    The first of ``aesthetics`` the layer maps through a scale of one kind.
+
+    Parameters
+    ----------
+    context : _Context
+        The layer's context, for the plot's scales.
+    data : pandas.DataFrame
+        A frame the geom was handed; an aesthetic a scale mapped has its
+        values from before the mapping in a :data:`RAW` column.
+    aesthetics : tuple of str
+        The aesthetics to look for, the one that wins first.
+    discrete : bool
+        Whether a discrete scale is wanted, or a continuous one.
+
+    Returns
+    -------
+    tuple of (str, scale) or None
+        The aesthetic and its scale. An identity scale is passed over: its
+        values are the colours and sizes themselves, which measure nothing.
+    """
+    from plotnine.scales.scale_discrete import scale_discrete
+
+    for aesthetic in aesthetics:
+        if RAW + aesthetic not in data:
+            continue
+        for scale in context.scales:
+            if (
+                aesthetic in scale.aesthetics
+                and isinstance(scale, scale_discrete) == discrete
+                and not type(scale).__name__.endswith("_identity")
+            ):
+                return aesthetic, scale
+    return None
+
+
+def _legend_title(context: _Context, aesthetic: str, scale: Any) -> str:
+    """The title plotnine gives the aesthetic's legend: the scale's name,
+    else the plot's label for it (``labs()``, or the column it maps)."""
+    return str(scale.name or context.label(aesthetic, aesthetic.capitalize()))
+
+
+def _legend_names(scale: Any) -> dict[Any, str]:
+    """Each level of a discrete scale to the label its legend shows, in the
+    legend's order."""
+    breaks = [level for level in scale.get_breaks() if not _missing(level)]
+    return dict(zip(breaks, (str(label) for label in scale.get_labels(breaks))))
+
+
+def _data_values(scale: Any, values: Any) -> np.ndarray | None:
+    """
+    A continuous aesthetic's values in the data's own units, as floats.
+
+    The values a scale maps are already through its transform -- the
+    logarithms, on a log scale -- and its legend shows them taken back, so
+    that is what is read. None when they are not numbers (a date scale).
+    """
+    try:
+        back = np.asarray(scale.inverse(np.asarray(values, dtype=float)))
+        if not np.issubdtype(back.dtype, np.number):
+            return None
+        return back.astype(float)
+    except (TypeError, ValueError):
+        return None
+
+
+def _missing(value: Any) -> bool:
+    """Whether a level is plotnine's missing value: None or a NaN."""
+    return value is None or value != value
 
 
 def _lines(

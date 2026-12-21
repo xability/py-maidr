@@ -18,7 +18,7 @@ from maidr.plotly.hierarchy import has_one_root, is_hierarchy_trace
 from maidr.plotly.pie import draws_wedges
 from maidr.plotly.area import is_area_trace
 from maidr.plotly.contour import is_contour_trace
-from maidr.plotly.splom import is_splom_trace, splom_panels
+from maidr.plotly.splom import is_splom_trace, splom_groupings, splom_panels
 from maidr.plotly.histogram2d import is_histogram2d_trace
 from maidr.plotly.histogram2dcontour import is_histogram2dcontour_trace
 from maidr.plotly.grouped_histogram import is_histogram_trace
@@ -182,6 +182,59 @@ _DOMAIN_TRACE_TYPES = frozenset(
         "parcoords",
     }
 )
+
+
+def _is_marker_scatter(trace: dict, position_of: dict[int, int]) -> bool:
+    """
+    Whether a trace is a markers-only scatter with a place in its layer.
+
+    Parameters
+    ----------
+    trace : dict
+        The plotly trace dictionary.
+    position_of : dict of int to int
+        Each scatter-family trace's position in its subplot's
+        ``scatterlayer``, keyed by ``id``.
+
+    Returns
+    -------
+    bool
+        True for a ``scatter`` or ``scattergl`` trace that joins no points
+        up and was numbered.
+    """
+    return (
+        is_scatter_family_trace(trace)
+        and not is_connected_line_trace(trace)
+        and id(trace) in position_of
+    )
+
+
+def _share_legend_levels(plots: list) -> None:
+    """
+    Give the grouped scatters of one legend the same ordered levels.
+
+    ``px.scatter(..., color=..., facet_col=...)`` lists every colour once in
+    one legend and draws, in each facet, only the colours that occur there.
+    maidr.js picks a group's instrument by its place in
+    ``scatterGroups.levels``, so a layer listing only its own groups would
+    play one species on a different instrument in each facet. Each layer is
+    handed the names of every grouped layer under its legend, in the order
+    they are first met; a level with no point in a layer makes no view there.
+
+    Parameters
+    ----------
+    plots : list
+        Every plot built for the figure, in layer order. Changed in place.
+    """
+    from maidr.plotly.scatter import PlotlyScatterPlot
+
+    by_legend: dict[str, list[str]] = {}
+    grouped = [p for p in plots if isinstance(p, PlotlyScatterPlot) and p.levels]
+    for plot in grouped:
+        shared = by_legend.setdefault(plot.legend, [])
+        shared.extend(name for name in plot.levels if name not in shared)
+    for plot in grouped:
+        plot.levels = list(by_legend[plot.legend])
 
 
 def _carries_data(plot: Any) -> bool:
@@ -1010,8 +1063,8 @@ class PlotlyMaidr:
             # expands into many, each needing a grid position the factory
             # cannot know (#666).
             splom_traces = [t for t in group_traces if is_splom_trace(t)]
-            for splom in splom_traces:
-                for panel_row, panel_col, plot in splom_panels(splom):
+            for sploms in splom_groupings(splom_traces):
+                for panel_row, panel_col, plot in splom_panels(sploms, layout):
                     plot.row_index = row + panel_row
                     plot.col_index = col + panel_col
                     self._plots.append(plot)
@@ -1494,6 +1547,28 @@ class PlotlyMaidr:
                     self._plots.append(plot)
                 merged.update(id(t) for t in contour_traces)
 
+            # The markers-only scatters that are the groups of one legend
+            # -- the traces `px.scatter(..., color=...)` draws -- are read
+            # as one `point` layer whose points name their group, which
+            # maidr.js (5.2 and later) opens on every group at once, gives
+            # an instrument each and steps through; see `legend_grouping`.
+            # Not on an animated figure, whose drawing leaves the base
+            # traces behind.
+            from maidr.plotly.scatter import PlotlyScatterPlot, legend_grouping
+
+            grouped = (
+                []
+                if animated
+                else legend_grouping(
+                    [
+                        t
+                        for t in group_traces
+                        if id(t) not in merged and _is_marker_scatter(t, position_of)
+                    ]
+                )
+            )
+            merged.update(id(t) for t in grouped[1:])
+
             # Remaining traces
             for trace in group_traces:
                 if id(trace) in merged:
@@ -1548,22 +1623,23 @@ class PlotlyMaidr:
                     plot = PlotlyHistogramPlot(
                         trace, layout, bin_groups=bin_groups, **axis_kwargs
                     )
-                elif (
-                    is_scatter_family_trace(trace)
-                    and not is_connected_line_trace(trace)
-                    and id(trace) in position_of
-                ):
+                elif _is_marker_scatter(trace, position_of):
                     # Markers only. Built here rather than by the factory,
                     # which sees one trace: the selector names this trace's
                     # group in the `scatterlayer`, by the same position a
                     # line's does, so that a colour of `px.scatter` is
                     # highlighted on its own markers and not on every one.
-                    from maidr.plotly.scatter import PlotlyScatterPlot
-
+                    # The first trace of a legend grouping stands for all
+                    # of it, where the grouping's first trace was declared.
                     plot = PlotlyScatterPlot(
                         trace,
                         layout,
                         scatter_position=position_of[id(trace)],
+                        grouped=(
+                            [(t, position_of[id(t)]) for t in grouped]
+                            if grouped and trace is grouped[0]
+                            else None
+                        ),
                         **axis_kwargs,
                     )
                 else:
@@ -1583,6 +1659,7 @@ class PlotlyMaidr:
                     plot.col_index = col
                     self._plots.append(plot)
 
+        _share_legend_levels(self._plots)
         self._plots = [plot for plot in self._plots if _carries_data(plot)]
 
     def render(

@@ -590,6 +590,14 @@ fig = go.Figure(
 maidr.show(fig)  #<<
 ```
 
+A scatter split by a legend, such as `px.scatter(df, x=..., y=..., color="species")`,
+is read as one layer rather than one per colour. With maidr.js 5.2 or later the
+chart opens on all groups together, each group plays its own instrument, and
+the keys that move between layers step through the groups one at a
+time. A numeric third variable, on a colour scale (`color=` with numbers) or as
+marker size (`size=`), is heard as distance and read on each point; the colour
+is read when a chart has both.
+
 ### KDE (Histogram + KDE Overlay)
 
 ```{python}

@@ -178,6 +178,9 @@ class PlotReader:
         #: candlestick read as; see :meth:`_find_candlesticks`.
         self._candle_keys: dict[str, tuple] = {}
         self._candle_reads: dict[tuple, _Candles] = {}
+        #: Renderer id to the legend-labelled point cloud it is one group
+        #: of; see :meth:`_find_point_series`.
+        self._point_series: dict[str, tuple] = {}
 
     # ------------------------------------------------------------------ #
     #  Plot-level reading                                                  #
@@ -275,6 +278,7 @@ class PlotReader:
         # A candlestick is several renderers that only mean OHLC together,
         # so it is recognised across the plot before anything is grouped.
         self._find_candlesticks(readable)
+        self._find_point_series(readable)
         groups: dict[tuple, list] = {}
         for renderer in readable:
             try:
@@ -420,7 +424,7 @@ class PlotReader:
         if name == "Step":
             return ("step", glyph.mode, renderer.x_range_name, renderer.y_range_name)
         if name in _SCATTER_GLYPHS:
-            return ("scatter", renderer.id)
+            return self._point_series.get(renderer.id, ("scatter", renderer.id))
         if name == "Rect" and _is_continuous(_color_mapper(glyph)):
             # A categorical mapper colours cells by a label, which is not a
             # value a heatmap can announce or sonify.
@@ -1632,21 +1636,47 @@ class PlotReader:
     #  Scatter and heatmap                                                 #
     # ------------------------------------------------------------------ #
 
-    def _scatter(self, renderers: list) -> BokehLayer | None:
+    def _find_point_series(self, renderers: list) -> None:
         """
-        One marker renderer, read as a point cloud.
+        Find the point clouds that are the groups of one legend.
+
+        One ``scatter`` call per group, each with its own ``legend_label``,
+        is the other common way to colour points by a category. Marker
+        renderers on the same ranges whose legend labels name two groups or
+        more are read as one point layer, each point carrying its label, so
+        maidr.js offers them together and one group at a time.
 
         Parameters
         ----------
         renderers : list of bokeh.models.GlyphRenderer
-            The renderers grouped into this layer.
+            The plot's readable renderers.
+        """
+        self._point_series = {}
+        series: dict[tuple, list] = {}
+        for renderer in renderers:
+            labelled = renderer.id in self._legend_labels
+            if labelled and type(renderer.glyph).__name__ in _SCATTER_GLYPHS:
+                key = ("scatter", renderer.x_range_name, renderer.y_range_name)
+                series.setdefault(key, []).append(renderer)
+        for key, members in series.items():
+            if len({self._legend_labels[r.id] for r in members}) > 1:
+                self._point_series.update((r.id, key) for r in members)
+
+    def _points(self, renderer: Any) -> tuple[list[dict], list[int]]:
+        """
+        The points one marker renderer draws, and the source row of each.
+
+        Parameters
+        ----------
+        renderer : bokeh.models.GlyphRenderer
+            The renderer.
 
         Returns
         -------
-        BokehLayer or None
-            The layer, or ``None`` when nothing is drawn.
+        tuple of (list of dict, list of int)
+            One ``{x, y}`` per drawn point with both coordinates, and the
+            source rows they were read from, in the same order.
         """
-        renderer = renderers[0]
         glyph = renderer.glyph
         data = renderer.data_source.data
         xs, ys = resolve(glyph, "x", data), resolve(glyph, "y", data)
@@ -1659,27 +1689,204 @@ class PlotReader:
             (x_gaps, x_values), (y_gaps, y_values) = x, y
             rows = [i for i in visible if not x_gaps[i] and not y_gaps[i]]
             kx, ky = MaidrKey.X.value, MaidrKey.Y.value
-            points = [{kx: x_values[i], ky: y_values[i]} for i in rows]
+            return [{kx: x_values[i], ky: y_values[i]} for i in rows], rows
+        rows = [i for i in visible if not is_missing(xs[i]) and not is_missing(ys[i])]
+        announced_x = self._x_native([xs[i] for i in rows])
+        announced_y = self._y_native([ys[i] for i in rows])
+        points = [
+            {MaidrKey.X: ax, MaidrKey.Y: ay}
+            for ax, ay in zip(announced_x, announced_y)
+        ]
+        return points, rows
+
+    def _point_groups(
+        self, renderer: Any, rows: list[int]
+    ) -> tuple[str | None, list, list[str]] | None:
+        """
+        The category each point of one marker renderer belongs to.
+
+        The legend first, as it is what the chart shows: the column
+        ``legend_field=`` reads, or the one ``legend_group=`` was made from.
+        Without one, the column a categorical colour mapper (``factor_cmap``)
+        colours the points by.
+
+        Parameters
+        ----------
+        renderer : bokeh.models.GlyphRenderer
+            The renderer.
+        rows : list of int
+            The source rows of the points read from it.
+
+        Returns
+        -------
+        tuple of (str or None, list, list of str) or None
+            The variable's name, one group name per source row (``None``
+            for a row with none) and the groups in legend order; ``None``
+            when the points read are not split into two groups or more.
+        """
+        from bokeh.models import CategoricalColorMapper
+
+        data = renderer.data_source.data
+        mapper = next(
+            (
+                (spec_field(renderer.glyph, prop), transform)
+                for prop in ("fill_color", "line_color")
+                for transform in [spec_transform(renderer.glyph, prop)]
+                if isinstance(transform, CategoricalColorMapper)
+            ),
+            (None, None),
+        )
+        entries = {
+            row: text for (rid, row), text in self._legend_rows.items()
+            if rid == renderer.id
+        }
+        field_name = self._legend_fields.get(renderer.id)
+        levels: list[str] = []
+        if resolve_column(data, field_name) is not None:
+            column_name = field_name
+        elif entries:
+            # ``legend_group=`` leaves the legend the first row of each
+            # group and what it is called, not the column it grouped by.
+            column_name = _grouping_column(data, entries, mapper[0])
+            levels = list(entries.values())
         else:
-            rows = [
-                i for i in visible if not is_missing(xs[i]) and not is_missing(ys[i])
-            ]
-            announced_x = self._x_native([xs[i] for i in rows])
-            announced_y = self._y_native([ys[i] for i in rows])
-            points = [
-                {MaidrKey.X: ax, MaidrKey.Y: ay}
-                for ax, ay in zip(announced_x, announced_y)
-            ]
+            column_name = mapper[0]
+            levels = [factor_label(f) for f in getattr(mapper[1], "factors", [])]
+        column = resolve_column(data, column_name)
+        if column is None:
+            return None
+        names = [None if is_missing(v) else factor_label(v) for v in column]
+        seen = dict.fromkeys(names[i] for i in rows if names[i] is not None)
+        if len(seen) < 2:
+            return None
+        # BokehJS lists a ``legend_field`` column's values as they first
+        # occur; a level no point read belongs to is left out.
+        levels = [level for level in dict.fromkeys(levels) if level in seen]
+        levels += [name for name in seen if name not in levels]
+        return self._legend_title or str(column_name), names, levels
+
+    def _point_depth(
+        self, renderer: Any, rows: list[int]
+    ) -> tuple[str, np.ndarray] | None:
+        """
+        The numeric third value one marker renderer draws its points with.
+
+        The column a continuous colour mapper reads first, named by its
+        colour bar where the plot has one; then a ``size`` or ``radius``
+        column whose values differ. Both are the numbers the source holds,
+        never the paint or the pixels they were mapped to.
+
+        Parameters
+        ----------
+        renderer : bokeh.models.GlyphRenderer
+            The renderer.
+        rows : list of int
+            The source rows of the points read from it.
+
+        Returns
+        -------
+        tuple of (str, numpy.ndarray) or None
+            What the value is called and one float per source row, NaN
+            where a row has none; ``None`` when the points carry no value.
+        """
+        glyph = renderer.glyph
+        data = renderer.data_source.data
+        for prop in ("fill_color", "line_color"):
+            mapper = spec_transform(glyph, prop)
+            name = spec_field(glyph, prop)
+            values = _measurements(resolve_column(data, name))
+            if not _is_continuous(mapper) or values is None:
+                continue
+            if np.isfinite(values[rows]).any():
+                return _color_bar_title(self._plot, mapper) or str(name), values
+        for prop in ("size", "radius"):
+            name = spec_field(glyph, prop)
+            values = _measurements(resolve_column(data, name))
+            if values is None:
+                continue
+            drawn = values[rows][np.isfinite(values[rows])]
+            if len(drawn) and drawn.min() != drawn.max():
+                return str(name), values
+        return None
+
+    def _scatter(self, renderers: list) -> BokehLayer | None:
+        """
+        A point cloud: one marker renderer, or one per legend label.
+
+        A point carries its group's legend name as ``zGroup`` and a numeric
+        third value as ``z`` (maidr.js 5.2), each read from the source row
+        the point itself was, so a row left out for a missing coordinate
+        takes its own with it.
+
+        Parameters
+        ----------
+        renderers : list of bokeh.models.GlyphRenderer
+            The renderers grouped into this layer.
+
+        Returns
+        -------
+        BokehLayer or None
+            The layer, or ``None`` when nothing is drawn.
+        """
+        kz, kg = MaidrKey.Z.value, MaidrKey.Z_GROUP.value
+        series = len(renderers) > 1
+        points: list[dict] = []
+        cells: list[list] = []
+        depths: list[str | None] = []
+        label: str | None = self._legend_title if series else None
+        levels: list[str] = []
+        for renderer in renderers:
+            read, rows = self._points(renderer)
+            if not read:
+                continue
+            if series:
+                name = self._legend_labels[renderer.id]
+                names: list = [name] * (max(rows) + 1)
+                levels.append(name)
+            else:
+                split = self._point_groups(renderer, rows)
+                label, names, levels = split or (None, [], [])
+            depth = self._point_depth(renderer, rows)
+            depths.append(depth[0] if depth else None)
+            for point, row in zip(read, rows):
+                if depth is not None and np.isfinite(depth[1][row]):
+                    point[kz] = float(depth[1][row])
+                if names and names[row] is not None:
+                    point[kg] = names[row]
+            points += read
+            # A point cloud reports the points it is on as indices into
+            # ``data``, not as a row and column; see ``NavigateCallback``
+            # in grammar.ts.
+            cells += [[renderer.id, i] for i in rows]
         if not points:
             return None
-        schema = self._schema(PlotType.SCATTER, points)
-        name = self._series_label(renderer)
+        levels = list(dict.fromkeys(levels))
+        grouped = len(levels) > 1
+        if len(set(depths)) > 1:
+            # Renderers that do not agree on what the third value is have
+            # no one name for it, and no one scale to hear it on.
+            for point in points:
+                point.pop(kz, None)
+            depths = [None]
+        schema = self._schema(
+            PlotType.SCATTER, points, depths[0] or (label if grouped else None)
+        )
+        if grouped:
+            legend: dict = {MaidrKey.LEVELS: levels}
+            if label:
+                legend = {MaidrKey.LABEL: label, **legend}
+            schema[MaidrKey.SCATTER_GROUPS] = legend
+        else:
+            for point in points:
+                point.pop(kg, None)
+        if not series:
+            name = self._series_label(renderers[0])
+        else:
+            # One legend label left: the layer's name, as for one renderer.
+            name = None if grouped else levels[0]
         if name:
             schema[MaidrKey.NAME] = name
-        # A point cloud reports the points it is on as indices into ``data``,
-        # not as a row and column; see ``NavigateCallback`` in grammar.ts.
-        highlight = {"kind": "points", "points": [[renderer.id, i] for i in rows]}
-        return BokehLayer(schema, self._plot, highlight)
+        return BokehLayer(schema, self._plot, {"kind": "points", "points": cells})
 
     def _hexbin(self, renderers: list) -> BokehLayer | None:
         """
@@ -2607,6 +2814,63 @@ def _offset(renderer: Any, prop: str) -> float | None:
     for position in positions:
         if not is_missing(position):
             return _split_offset(position)[1]
+    return None
+
+
+def _measurements(column: list | None) -> np.ndarray | None:
+    """
+    A source column as floats, a missing value as NaN, or ``None``.
+
+    Parameters
+    ----------
+    column : list or None
+        One column of a ``ColumnDataSource``, from :func:`resolve_column`.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        The column, or ``None`` for no column, or one that holds anything
+        but numbers: colour names, dates, booleans.
+    """
+    if column is None:
+        return None
+    return _numeric_column([np.nan if v is None else v for v in column])
+
+
+def _grouping_column(data: dict, entries: dict, preferred: str | None) -> str | None:
+    """
+    The column ``legend_group=`` made a renderer's legend entries from.
+
+    Bokeh makes one entry per distinct value of the column, each pointing
+    at the first source row holding that value, so the column is the one
+    whose values at those rows are the entries' labels and which holds no
+    more distinct values than there are entries.
+
+    Parameters
+    ----------
+    data : dict
+        A ``ColumnDataSource.data`` mapping.
+    entries : dict of int to str
+        Source row to the legend label of the group that starts there.
+    preferred : str or None
+        A column to try first: the one the points are coloured by.
+
+    Returns
+    -------
+    str or None
+        The column's name, or ``None`` when no column fits.
+    """
+    for name in dict.fromkeys([preferred, *data]):
+        column = resolve_column(data, name)
+        if column is None or max(entries) >= len(column):
+            continue
+        try:
+            if all(str(column[row]) == text for row, text in entries.items()) and len(
+                set(map(str, column))
+            ) == len(entries):
+                return name
+        except TypeError:
+            continue
     return None
 
 

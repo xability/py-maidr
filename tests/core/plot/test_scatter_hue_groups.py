@@ -1,28 +1,26 @@
-"""A hue-grouped scatter reads as one layer per group (#544).
+"""A hue-grouped scatter is one layer whose points name their groups (#544).
 
 ``seaborn`` draws a hue-grouped scatter as **one** ``PathCollection`` with a
 color per point, not one collection per group, so the grouping survives in
 the drawn artist only as those colors and in the legend that names them.
-Read as a single layer -- which is what happened before this -- every point
-is announced and nothing says which group it belongs to. A sighted reader
-sees three colors and a legend; a blind reader gets one undifferentiated
-cloud, and the grouping *is* the chart.
+Read without it, every point is announced and nothing says which group it
+belongs to. A sighted reader sees three colors and a legend; a blind reader
+gets one undifferentiated cloud, and the grouping *is* the chart.
 
-The split is a layer per group rather than a field per point because the
-grammar has no series dimension for a scatter: ``MaidrLayer.data`` admits
-``LinePoint[][]`` and ``SmoothPoint[][]`` and ``ScatterPoint[]``, flat. It is
-also what the project already does elsewhere -- in plotly each hue group
-arrives as its own trace, and ``jointplot(hue=)``'s own marginals already
-emit one ``smooth`` per level.
+The groups used to be a layer each, because the grammar had no series
+dimension for a scatter. maidr.js 5.2 gave it one (xability/maidr#1938): a
+point names its group on ``zGroup``, the layer carries the legend under
+``scatterGroups``, and the reader gets the whole cloud with an instrument
+per group, then a view per group, from that one layer. So the layer is one
+again, and what is asserted is what maidr.js builds those views from:
 
-Two things are asserted throughout and neither is optional:
-
-- **Every point survives.** A split that loses one is worse than no split.
-- **Every selector resolves to its own group's marker.** This is the
-  highlight-only blind spot xability/maidr#814 names: the audio, braille and
-  text would all read correctly while the wrong dot lit up, and nothing that
-  listens to announcements can see it. So the tests below read the rendered
-  SVG rather than trusting the selector strings.
+- **Every point survives, and names the group it was drawn in.**
+- **The legend's order and the variable's name travel with the layer.**
+- **The selector resolves to every marker, in the order of the points**,
+  which is what puts a view's outline on its own group's markers. Read off
+  the rendered SVG rather than trusted, because the highlight is the one
+  channel nothing that listens to announcements can check
+  (xability/maidr#814).
 """
 
 from __future__ import annotations
@@ -204,31 +202,55 @@ def _collection(ax) -> PathCollection:
     return drawn[0]
 
 
-def test_a_hue_grouped_scatter_is_one_layer_per_group():
-    """Three groups, three layers, each named after the group it reads."""
+def _groups(layer: dict) -> dict:
+    """
+    The points of a layer by the group each names.
+
+    Parameters
+    ----------
+    layer : dict
+        A ``point`` layer.
+
+    Returns
+    -------
+    dict of str to list of dict
+        Group name to its points, in the layer's order.
+    """
+    found: dict = {}
+    for point in layer[MaidrKey.DATA]:
+        found.setdefault(point.get(MaidrKey.Z_GROUP), []).append(point)
+    return found
+
+
+def test_a_hue_grouped_scatter_is_one_layer_carrying_its_legend():
+    """Three groups, one layer, the legend's levels in the legend's order."""
     ax = sns.scatterplot(data=FRAME, x="x", y="y", hue="g")
 
     layers = _points(ax.figure)
 
-    assert [layer[MaidrKey.NAME] for layer in layers] == ["a", "b", "c"]
+    assert len(layers) == 1
+    assert layers[0][MaidrKey.SCATTER_GROUPS] == {
+        MaidrKey.LABEL: "g",
+        MaidrKey.LEVELS: ["a", "b", "c"],
+    }
+    # The layer is the whole cloud, so it is no one group's to be named for.
+    assert MaidrKey.NAME not in layers[0]
 
 
-def test_each_layer_holds_its_own_group_and_the_layers_hold_every_point():
+def test_each_point_names_its_own_group_and_every_point_is_read():
     """
-    A layer reads its group's observations, and between them nothing is lost.
+    A point names the group it was drawn in, and nothing is lost.
 
-    Both halves matter and they fail differently: a layer reading the wrong
-    rows describes a chart the reader does not have, while layers that
-    between them drop a row lose an observation with nothing to say so.
+    Both halves matter and they fail differently: a point naming the wrong
+    group describes a chart the reader does not have, while a dropped row
+    loses an observation with nothing to say so.
     """
     ax = sns.scatterplot(data=FRAME, x="x", y="y", hue="g")
 
-    layers = _points(ax.figure)
+    (layer,) = _points(ax.figure)
     announced = {
-        layer[MaidrKey.NAME]: sorted(
-            round(float(point[MaidrKey.X]), 9) for point in layer[MaidrKey.DATA]
-        )
-        for layer in layers
+        name: sorted(round(float(point[MaidrKey.X]), 9) for point in points)
+        for name, points in _groups(layer).items()
     }
     expected = {
         name: sorted(round(float(value), 9) for value in rows["x"])
@@ -236,12 +258,12 @@ def test_each_layer_holds_its_own_group_and_the_layers_hold_every_point():
     }
 
     assert announced == expected
-    assert sum(len(layer[MaidrKey.DATA]) for layer in layers) == len(FRAME)
+    assert len(layer[MaidrKey.DATA]) == len(FRAME)
 
 
 def test_the_grouping_variable_is_named_on_the_z_axis():
     """
-    ``z`` says what the split is *by*; ``name`` says which side of it.
+    ``z`` says what the groups are levels *of*; ``zGroup`` says which one.
 
     The variable's name appears nowhere else in the payload -- seaborn puts
     it on the legend title and nothing else -- so without this a reader is
@@ -253,37 +275,36 @@ def test_the_grouping_variable_is_named_on_the_z_axis():
         assert layer[MaidrKey.AXES][MaidrKey.Z][MaidrKey.LABEL] == "g"
 
 
-def test_every_selector_lands_on_a_marker_of_its_own_group():
+def test_the_nth_marker_drawn_is_the_nth_point_s_own_group():
     """
-    The highlight follows the split, asserted against the rendered SVG.
+    The highlight follows the groups, asserted against the rendered SVG.
 
-    This is the half no announcement can check. A layer whose selectors
-    resolved to another group's markers -- or to nothing -- would read
-    correctly through audio, braille and text while outlining the wrong dots,
-    which is the failure xability/maidr#814 describes. So the assertion is
-    made against the document: resolve each selector's position and check the
-    marker there is painted this group's color.
+    This is the half no announcement can check. maidr.js pairs the marks the
+    layer's selector matches with its points by position, and a view of one
+    group borrows its marks from that pairing -- so a layer whose n-th point
+    was not the n-th marker drawn would read correctly through audio, braille
+    and text while outlining another group's dots, which is the failure
+    xability/maidr#814 describes. So the assertion is made against the
+    document: the marker at each point's position is painted its group's
+    color.
     """
     ax = sns.scatterplot(data=FRAME, x="x", y="y", hue="g")
+    collection = _collection(ax)
+    collection.set_gid("points-under-test")
     html = str(maidr.render(ax.figure).get_html_string())
 
-    fills = _marker_fills(html, _collection(ax).get_gid())
+    fills = _marker_fills(html, "points-under-test")
     wanted = _legend_fills(ax)
+    (layer,) = _points(ax.figure)
 
     assert len(fills) == len(FRAME), "one marker per point is drawn"
-
-    for layer in _points(ax.figure):
-        name = layer[MaidrKey.NAME]
-        selectors = _selector_list(layer[MaidrKey.SELECTOR])
-
-        assert len(selectors) == len(layer[MaidrKey.DATA]), (
-            "the frontend withdraws highlighting unless the resolved element "
-            "count matches the point count, so a short list is worse than none"
-        )
-
-        for selector in selectors:
-            position = int(re.search(r"nth-of-type\((\d+)\)", selector).group(1))
-            assert fills[position - 1] == wanted[name]
+    assert len(layer[MaidrKey.DATA]) == len(fills), (
+        "the frontend withdraws highlighting unless the resolved element "
+        "count matches the point count"
+    )
+    # One selector for the whole collection, matching in document order.
+    assert "nth-of-type" not in layer[MaidrKey.SELECTOR]
+    assert [wanted[point[MaidrKey.Z_GROUP]] for point in layer[MaidrKey.DATA]] == fills
 
 
 def test_an_ungrouped_scatter_is_untouched():
@@ -332,15 +353,16 @@ def test_a_scatter_with_no_legend_is_read_as_one_layer():
     assert len(layers[0][MaidrKey.DATA]) == len(FRAME)
 
 
-def test_a_continuous_hue_is_not_split():
+def test_a_continuous_hue_is_not_read_as_groups():
     """
     A color *scale* is not a grouping.
 
     Measured: ``hue=`` on a numeric column gives one distinct color per
     point against a legend of round-numbered levels that mostly match no
-    point at all. Split on color it would give one layer per observation,
-    which is nonsense -- so a point that no swatch claims declines the whole
-    reading.
+    point at all. Read as groups it would give one per observation, which is
+    nonsense -- so a point that no swatch claims declines the whole reading.
+    What the scale *is* is read instead; see
+    ``tests/core/plot/test_scatter_depth.py``.
     """
     frame = FRAME.assign(v=_RNG.normal(0.0, 1.0, len(FRAME)))
     ax = sns.scatterplot(data=frame, x="x", y="y", hue="v")
@@ -349,6 +371,8 @@ def test_a_continuous_hue_is_not_split():
 
     assert len(layers) == 1
     assert len(layers[0][MaidrKey.DATA]) == len(FRAME)
+    assert MaidrKey.SCATTER_GROUPS not in layers[0]
+    assert all(MaidrKey.Z_GROUP not in point for point in layers[0][MaidrKey.DATA])
 
 
 def test_a_style_only_scatter_is_not_split():
@@ -367,7 +391,7 @@ def test_a_style_only_scatter_is_not_split():
     assert len(layers[0][MaidrKey.DATA]) == len(FRAME)
 
 
-def test_a_hue_and_style_scatter_still_splits_on_the_hue():
+def test_a_hue_and_style_scatter_still_groups_by_the_hue():
     """
     The extra legend entries do not confuse the split.
 
@@ -387,9 +411,15 @@ def test_a_hue_and_style_scatter_still_splits_on_the_hue():
     """
     ax = sns.scatterplot(data=FRAME, x="x", y="y", hue="g", style="s")
 
-    layers = _points(ax.figure)
+    (layer,) = _points(ax.figure)
 
-    assert [layer[MaidrKey.NAME] for layer in layers] == ["a", "b", "c"]
+    assert layer[MaidrKey.SCATTER_GROUPS][MaidrKey.LEVELS] == ["a", "b", "c"]
+    # The legend has no title here -- seaborn writes each variable's name as
+    # an entry instead -- so the variable is named from the call.
+    assert layer[MaidrKey.SCATTER_GROUPS][MaidrKey.LABEL] == "g"
+    assert [point[MaidrKey.Z_GROUP] for point in layer[MaidrKey.DATA]] == list(
+        FRAME["g"]
+    )
 
 
 def test_a_joint_panel_and_its_marginals_agree_about_the_groups():
@@ -397,9 +427,11 @@ def test_a_joint_panel_and_its_marginals_agree_about_the_groups():
     The inconsistency that made this worth fixing, pinned.
 
     ``jointplot(hue=)``'s marginals already emitted one ``smooth`` per hue
-    level while the joint panel emitted one ``point`` layer for all of them,
-    so within a single chart the summaries were navigable by group and the
-    observations they summarize were not.
+    level while the joint panel emitted one ``point`` layer that named none
+    of them, so within a single chart the summaries were navigable by group
+    and the observations they summarize were not. The joint panel's one
+    layer now carries the same levels, in the same order, for maidr.js to
+    offer a view of each.
     """
     grid = sns.jointplot(data=FRAME, x="x", y="y", hue="g")
 
@@ -407,14 +439,16 @@ def test_a_joint_panel_and_its_marginals_agree_about_the_groups():
     scatters = [layer for layer in layers if layer[MaidrKey.TYPE] == PlotType.SCATTER]
     smooths = [layer for layer in layers if layer[MaidrKey.TYPE] == PlotType.SMOOTH]
 
-    assert [layer[MaidrKey.NAME] for layer in scatters] == ["a", "b", "c"]
+    (scatter,) = scatters
+    assert scatter[MaidrKey.SCATTER_GROUPS][MaidrKey.LEVELS] == ["a", "b", "c"]
     # Two marginals, three levels each.
     assert len(smooths) == 6
+    assert {layer[MaidrKey.NAME] for layer in smooths} == {"a", "b", "c"}
 
 
-def test_a_pair_grid_splits_every_off_diagonal_panel():
+def test_a_pair_grid_groups_every_off_diagonal_panel():
     """
-    The split reaches a grid, where the scatter is drawn once per cell.
+    The grouping reaches a grid, where the scatter is drawn once per cell.
 
     ``pairplot`` draws each off-diagonal panel with its own ``scatterplot``
     call, so this is the same reading repeated -- which is exactly why it is
@@ -429,9 +463,11 @@ def test_a_pair_grid_splits_every_off_diagonal_panel():
         if layer[MaidrKey.TYPE] == PlotType.SCATTER
     ]
 
-    # Two off-diagonal panels, three groups each.
-    assert len(scatters) == 6
-    assert {layer[MaidrKey.NAME] for layer in scatters} == {"a", "b", "c"}
+    # Two off-diagonal panels, each one layer of three groups.
+    assert len(scatters) == 2
+    for layer in scatters:
+        assert layer[MaidrKey.SCATTER_GROUPS][MaidrKey.LEVELS] == ["a", "b", "c"]
+        assert set(_groups(layer)) == {"a", "b", "c"}
 
 
 def test_a_hue_order_that_names_only_some_levels_is_not_split():
@@ -483,7 +519,7 @@ def test_seaborn_drops_a_non_finite_row_before_drawing():
     assert np.isfinite(np.asarray(offsets)).all()
 
 
-def test_the_layers_come_out_in_the_legend_s_order_not_the_drawing_s():
+def test_the_levels_come_out_in_the_legend_s_order_not_the_drawing_s():
     """#502's convention, asserted on a chart where the two disagree.
 
     The frame's first two rows are level "b" and `hue_order` puts "a" first,
@@ -501,7 +537,9 @@ def test_the_layers_come_out_in_the_legend_s_order_not_the_drawing_s():
     ax = sns.scatterplot(data=frame, x="x", y="y", hue="g", hue_order=["a", "b"])
 
     assert [text.get_text() for text in ax.get_legend().get_texts()] == ["a", "b"]
-    assert [layer.get("name") for layer in _points(ax.figure)] == ["a", "b"]
+    (layer,) = _points(ax.figure)
+    assert layer[MaidrKey.SCATTER_GROUPS][MaidrKey.LEVELS] == ["a", "b"]
+    assert [point[MaidrKey.Z_GROUP] for point in layer[MaidrKey.DATA]] == list("bbaa")
 
 
 def test_a_hue_on_one_level_is_read_as_one_layer():

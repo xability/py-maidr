@@ -31,6 +31,14 @@ series and stays that way -- measured, that is exactly what
 spellings to close and naming multi-series lines is a question for both at
 once. `so.Bar(color=)` draws every level into one container, unlike
 `seaborn.barplot(hue=)`, so its split needs an answer this does not have.
+
+**What a group is now.** A grouped scatter was a layer per group when this
+was written. maidr.js 5.2 reads the groups from one layer instead -- each
+point names its group on ``zGroup``, the layer carries the legend under
+``scatterGroups``, and the reader is offered the whole cloud and then a view
+per group (xability/maidr#1938). Both spellings emit that, and `_named`
+below spells out those views, so what is asserted is still which points a
+reader finds under which name.
 """
 
 from __future__ import annotations
@@ -68,15 +76,27 @@ def _frame() -> pd.DataFrame:
 
 
 def _named(figure) -> list[tuple[str, object, list]]:
-    """Every layer as ``(type, name, the y values it holds)``."""
+    """
+    Every view as ``(type, name, the y values it holds)``.
+
+    A layer is one view, except a ``point`` layer carrying ``scatterGroups``:
+    maidr.js makes a view of each of its levels, in the legend's order, of
+    the points naming it, and those are what is listed for it.
+    """
     maidr.render(figure)._repr_html_()
     out = []
     for plot in FigureManager.get_maidr(figure).plots:
         data = plot.schema["data"]
-        held = (
-            [float(point["y"]) for point in data] if plot.type.value == "point" else []
-        )
-        out.append((plot.type.value, plot.schema.get("name"), held))
+        kind = plot.type.value
+        legend = plot.schema.get("scatterGroups")
+        if legend is None:
+            held = [float(point["y"]) for point in data] if kind == "point" else []
+            out.append((kind, plot.schema.get("name"), held))
+            continue
+        for level in legend["levels"]:
+            held = [float(point["y"]) for point in data if point["zGroup"] == level]
+            if held:
+                out.append((kind, level, held))
     return out
 
 
@@ -86,8 +106,8 @@ def _drawn(build) -> plt.Figure:
     return figure
 
 
-def test_a_color_split_dot_reads_one_named_layer_per_group():
-    """Two layers, named, each holding its own half."""
+def test_a_color_split_dot_reads_one_named_view_per_group():
+    """Two views, named, each holding its own half -- from one layer."""
     figure = _drawn(
         lambda fig: (
             so.Plot(_frame(), x="x", y="y", color="g").add(so.Dot()).on(fig).plot()
@@ -98,6 +118,9 @@ def test_a_color_split_dot_reads_one_named_layer_per_group():
         ("point", "p", [1.0, 2.0, 3.0]),
         ("point", "q", [11.0, 12.0, 13.0]),
     ]
+    (plot,) = FigureManager.get_maidr(figure).plots
+    assert plot.schema["scatterGroups"] == {"label": "g", "levels": ["p", "q"]}
+    assert "name" not in plot.schema
 
 
 def test_it_reads_exactly_as_the_classic_spelling_of_the_same_chart():
@@ -191,32 +214,31 @@ def test_each_facet_panel_splits_its_own_groups():
     ]
 
 
-def test_every_split_layer_can_be_highlighted():
+def test_a_grouped_layer_can_be_highlighted():
     """A layer that announces correctly and outlines nothing is the blind
-    spot xability/maidr#814 names, and a split layer addresses its points
-    through the collection it shares with its sibling."""
+    spot xability/maidr#814 names. The one layer addresses every point of
+    the collection, in the order it holds them, and a group's view borrows
+    its marks from there."""
     figure = _drawn(
         lambda fig: (
             so.Plot(_frame(), x="x", y="y", color="g").add(so.Dot()).on(fig).plot()
         )
     )
     html = maidr.render(figure)._repr_html_()
-    plots = FigureManager.get_maidr(figure).plots
+    (plot,) = FigureManager.get_maidr(figure).plots
 
-    assert len(plots) == 2
-    for plot in plots:
-        selectors = plot.schema["selectors"]
-        # Rendering joins a point layer's selectors into the one string the
-        # frontend's scatter model reads (xability/r-maidr#316 names the
-        # bundle contract); the per-point entries are recovered from it. Each
-        # point names two forms of its marker -- `<use>` or inline `<path>` --
-        # so the string splits where the next point's `<use>` begins.
-        if isinstance(selectors, str):
-            selectors = re.split(r", (?=g\[[^\]]*\] > g:nth-of-type)", selectors)
-        assert len(selectors) == len(plot.schema["data"])
-        for selector in selectors:
-            for identifier in re.findall(r"'([^']+)'", str(selector)):
-                assert identifier in html
+    # Rendering hands a point layer's selector over as the one string the
+    # frontend's scatter model reads (xability/r-maidr#316 names the bundle
+    # contract): the layer's own group, in either form matplotlib writes a
+    # marker in -- `<use>` or inline `<path>`.
+    selectors = plot.schema["selectors"]
+    assert isinstance(selectors, str)
+    identifiers = set(re.findall(r"'([^']+)'", selectors))
+    assert len(identifiers) == 1
+    (identifier,) = identifiers
+    assert f'maidr="{identifier}"' in html
+    assert "nth-of-type" not in selectors and "nth-child" not in selectors
+    assert len(plot.schema["data"]) == 6
 
 
 # --------------------------------------------------------------------------

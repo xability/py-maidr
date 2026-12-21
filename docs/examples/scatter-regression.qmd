@@ -16,6 +16,18 @@ between the points and the smooth curve, so the trend can be heard on its own
 and then checked against the scatter.
 `sns.residplot(..., lowess=True)` reads the same way: the residuals are the
 points and the lowess curve is the smooth layer.
+
+A scatter drawn with a third variable carries it too. Groups set with `hue=`
+(or the `color=` of a `seaborn.objects` dot, or the `hue=` of a strip or swarm
+plot) are read from one layer: each group plays its own instrument, the chart
+opens on all groups together, and Page Up and Page Down step through one
+group at a time in the legend's order. A numeric third variable is heard as
+distance, the smallest value closest, and is read with x and y on each point:
+the values given to `c=` or `s=` of `ax.scatter()`, named by the colorbar's
+label where there is one, or a numeric `size=` or `hue=` column of
+`sns.scatterplot()`. A chart can have both, such as `hue="species"` with
+`size="petal_length"`. This needs maidr.js 5.2 or later, which is what
+py-maidr loads unless an earlier version is pinned.
 A line drawn on the same axes as a fitted curve, with `ax.plot()` or
 `sns.lineplot()`, is read as a line layer beside the smooth layer. A line
 whose label names it a fit, such as `ax.plot(x, y, label="linear fit")`, is

@@ -21,10 +21,16 @@ markers on four of its six points. These selectors now use
 :func:`maidr.util.drawn_selector.nth_drawn`. The page is checked by
 ``tests/browser/test_shared_parent_outline.py``.
 
-Left as they were, with the reason pinned here: a scatter whose markers are
-``<use>`` elements, one per point ``<g>``, is named ``g:nth-of-type(n) >
-use``; a ``<use>``'s copy goes inside that point's ``<g>``, so the count of
-``<g>`` children never changes.
+The three scatters of that list no longer split their collection at all: a
+grouped scatter is one layer whose points name their groups, which maidr.js
+5.2 makes its views from (xability/maidr#1938). One layer, one selector for
+the whole collection, and nothing left to count past -- pinned below, with
+the dash and the bars that still split.
+
+Left as they were, with the reason pinned here: a scatter layer that reads
+a part of what was drawn as ``<use>`` elements, one per point ``<g>``, names
+each ``g:nth-of-type(n) > use``; a ``<use>``'s copy goes inside that point's
+``<g>``, so the count of ``<g>`` children never changes.
 """
 
 from __future__ import annotations
@@ -93,11 +99,15 @@ def _objects(plot):
     return draw
 
 
-#: Charts whose layers split one collection drawn as inline ``<path>``s.
-SHARED = {
+#: Grouped scatters drawn as inline ``<path>``s, which are one layer each.
+WHOLE = {
     "scatterplot hue style": _scatter(hue="h", style="h"),
     "scatterplot hue size": _scatter(hue="h", size="s"),
     "so.Dot color": _objects(so.Plot(frame(), x="x", y="y", color="h").add(so.Dot())),
+}
+
+#: Charts whose layers split one collection drawn as inline ``<path>``s.
+SHARED = {
     "so.Dash color": _objects(so.Plot(frame(), x="g", y="y", color="h").add(so.Dash())),
     "so.Bars color": _objects(
         so.Plot(frame(), x="x", color="h").add(so.Bars(), so.Hist())
@@ -105,7 +115,7 @@ SHARED = {
 }
 
 
-def _render(draw):
+def _render(draw, emitted: bool = False):
     figure = draw()
     html = maidr.render(figure)._repr_html_()
     svg = re.search(r"<svg.*?</svg>", html, re.S)
@@ -116,7 +126,12 @@ def _render(draw):
             element.tag = element.tag.split("}", 1)[1]
     # The selectors as each layer built them, one per point: the payload
     # joins a scatter's into one string.
-    layers = [plot._get_selector() for plot in FigureManager.get_maidr(figure)._plots]
+    plots = FigureManager.get_maidr(figure)._plots
+    if emitted:
+        # As the page carries them, where a layer's own group is named by
+        # the id this render gave it.
+        return [plot.schema["selectors"] for plot in plots], root
+    layers = [plot._get_selector() for plot in plots]
     return layers, root
 
 
@@ -155,10 +170,35 @@ def test_every_positional_selector_counts_only_drawn_paths(chart):
     assert len(set(matched)) == len(matched)
 
 
+@pytest.mark.parametrize("chart", list(WHOLE))
+def test_a_grouped_scatter_is_one_layer_naming_every_path_once(chart):
+    # No second layer, so no copies to count past: the one selector names
+    # the collection's paths as they were drawn, each once and in order.
+    layers, root = _render(WHOLE[chart], emitted=True)
+    (selector,) = layers
+    assert isinstance(selector, str)
+
+    assert "nth-of-type" not in selector and "nth-child" not in selector
+    found = CSSSelector(for_cssselect(selector))(root)
+    assert len(found) == len(frame())
+    assert {element.tag for element in found} == {"path"}
+    assert len({_path(element) for element in found}) == len(found)
+    assert len({_path(element.getparent()) for element in found}) == 1
+
+
 def test_a_scatter_of_use_markers_keeps_its_point_groups():
-    layers, root = _render(_scatter(hue="h"))
+    # A strip plot whose hue repeats its categories still reads a level a
+    # layer, each a part of what was drawn, through per-point selectors.
+    def draw():
+        figure, ax = plt.subplots()
+        sns.stripplot(frame(), x="g", y="y", hue="g", ax=ax)
+        return figure
+
+    layers, root = _render(draw)
+    assert len(layers) == 3
 
     for layer in layers:
+        assert len(layer) == 4
         for selector in layer:
             assert re.search(r"> g:nth-of-type\(\d+\) > use, ", selector)
             (found,) = CSSSelector(for_cssselect(selector))(root)

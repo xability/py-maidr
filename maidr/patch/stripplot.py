@@ -17,6 +17,7 @@ from maidr.core.plot.scatterplot import (
     DRAWN_POINTS,
     GROUP_LABEL,
     HUE_GROUP,
+    POINT_GROUPS,
     _rgba,
 )
 from maidr.patch._seaborn_version import when_seaborn_imported
@@ -134,7 +135,7 @@ def _hue_levels(
     One ``(name, members)`` group per hue level present among these points.
 
     ``members`` holds a list of offsets per collection, positionally paired
-    with ``drawn``, which is the shape :data:`HUE_GROUP` takes: seaborn draws
+    with ``drawn``, which is the shape :data:`POINT_GROUPS` takes: seaborn draws
     a categorical scatter as one collection per category, so a level spans
     every collection that holds a point of it.
 
@@ -281,6 +282,38 @@ def _added(ax: Axes, before: set) -> list:
     ]
 
 
+def _repeats_the_categories(levels: list[tuple[str, list[list[int]]]]) -> bool:
+    """
+    Whether each hue level is exactly one category's points.
+
+    Parameters
+    ----------
+    levels : list of (str, list of list of int)
+        What :func:`_hue_levels` answered: per level, its offsets in each
+        collection, and seaborn draws one collection per category.
+
+    Returns
+    -------
+    bool
+        ``True`` when every level holds points of one collection only and
+        no two levels share a collection.
+
+    Examples
+    --------
+    >>> _repeats_the_categories([("a", [[0, 1], []]), ("b", [[], [0, 1]])])
+    True
+    >>> _repeats_the_categories([("u", [[0], [0]]), ("v", [[1], [1]])])
+    False
+    """
+    held: list[int] = []
+    for _, members in levels:
+        own = [at for at, offsets in enumerate(members) if len(offsets)]
+        if len(own) != 1:
+            return False
+        held.extend(own)
+    return len(set(held)) == len(held)
+
+
 def sns_categorical_points(
     wrapped: Callable, instance: Any, args: Tuple[Any, ...], kwargs: Dict[str, Any]
 ) -> Any:
@@ -315,10 +348,15 @@ def sns_categorical_points(
 
     The layers a panel gets:
 
-    - **A hue level each**, spanning the categories, named by the level and
-      carrying the hue variable on ``z``. That is the decomposition
-      ``seaborn.scatterplot(hue=...)`` already emits for the same frame
-      (#544), and a dodged bar's before it.
+    - **One for every hue level together**, spanning the categories, each
+      point naming its level on ``zGroup`` and the layer carrying the hue
+      variable and the legend's order under ``scatterGroups``. That is what
+      ``seaborn.scatterplot(hue=...)`` emits for the same frame, and
+      maidr.js reads the whole chart and a view per level from it
+      (xability/maidr#1938).
+    - **A hue level each**, named by the level and carrying the hue variable
+      on ``z``, where the levels are the categories over again; see
+      :func:`_repeats_the_categories`.
     - **A collection each, unnamed**, for a chart with no hue to read --
       which is one layer per category, exactly what #426 settled these charts
       on and what ``tests/core/plot/test_scatter_own_collection.py`` pins.
@@ -341,7 +379,8 @@ def sns_categorical_points(
 
     Examples
     --------
-    >>> # Two named layers, nine points each, categories on `xLabel`.
+    >>> # One layer of eighteen points, each naming its hue level on
+    >>> # `zGroup`, categories on `xLabel`.
     >>> sns.stripplot(data=df, x="cat", y="val", hue="hue")
 
     >>> # Three unnamed layers, one per category, as before.
@@ -386,16 +425,48 @@ def sns_categorical_points(
         # chart drawn `legend=False`.
         label = (getattr(instance, "variables", None) or {}).get("hue")
 
-        for name, members in levels:
-            FigureManager.create_maidr(
-                ax,
-                PlotType.SCATTER,
-                **{
-                    DRAWN_POINTS: added,
-                    HUE_GROUP: (name, members),
-                    GROUP_LABEL: label,
-                },
-            )
+        # A hue that only repeats the categories -- `hue=` naming the
+        # category column, or a wide-form frame, whose columns are both --
+        # cuts the chart where the categories already do. Each level is then
+        # a layer, as each category is with no hue at all: a second name on
+        # every point, saying again which category it is in, is not a
+        # grouping to hear.
+        if _repeats_the_categories(levels):
+            for name, members in levels:
+                FigureManager.create_maidr(
+                    ax,
+                    PlotType.SCATTER,
+                    **{
+                        DRAWN_POINTS: added,
+                        HUE_GROUP: (name, members),
+                        GROUP_LABEL: label,
+                    },
+                )
+            continue
+
+        # One layer holding every level, each point naming its own: maidr.js
+        # reads the levels from it, an instrument and a view each, with the
+        # whole chart first (xability/maidr#1938).
+        #
+        # The legend it carries is the plotter's whole one, a level this
+        # panel holds no point of included. maidr.js gives a level its
+        # instrument by its place in that list, so a panel listing only what
+        # it holds would play one level on two instruments across a grid.
+        held = dict(levels)
+        hue_map = getattr(instance, "_hue_map", None)
+        order = [str(level) for level in getattr(hue_map, "levels", None) or []]
+        levels = [
+            (name, held.pop(name, [[] for _ in added])) for name in order
+        ] + list(held.items())
+        FigureManager.create_maidr(
+            ax,
+            PlotType.SCATTER,
+            **{
+                DRAWN_POINTS: added,
+                POINT_GROUPS: levels,
+                GROUP_LABEL: label,
+            },
+        )
 
     return drawn
 

@@ -198,7 +198,7 @@ def test_a_dimension_with_no_values_is_not_a_variable(empty):
     from maidr.plotly.splom import splom_panels
 
     trace = {"type": "splom", "dimensions": [{"label": "A", "values": A}, empty]}
-    panels = splom_panels(trace)
+    panels = splom_panels([trace], {})
 
     assert len(panels) == 1
     assert (panels[0][0], panels[0][1]) == (0, 0)

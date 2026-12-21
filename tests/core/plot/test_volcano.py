@@ -95,7 +95,7 @@ def test_a_manhattan_layer_carries_each_points_chromosome():
     }
 
 
-def test_the_axes_form_reads_every_scatter_on_it_including_a_hue_split():
+def test_the_axes_form_reads_every_scatter_on_it_including_a_hue_grouped_one():
     data = pd.DataFrame(
         {
             "fc": [-2.0, 1.0, 3.0, 0.2],
@@ -106,7 +106,7 @@ def test_the_axes_form_reads_every_scatter_on_it_including_a_hue_split():
     )
     figure, ax = plt.subplots()
     drawn = sns.scatterplot(data, x="fc", y="p", hue="call", ax=ax)
-    assert len(FigureManager.get_maidr(figure).plots) == 3
+    assert len(FigureManager.get_maidr(figure).plots) == 1
 
     maidr.volcano(drawn, significance=2.0, labels=data["gene"])
 

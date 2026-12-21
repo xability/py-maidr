@@ -283,7 +283,8 @@ WALKS: dict[str, list[tuple[str, str, list[str]]]] = {
         # Up reads every point at the next depth, and selects them all.
         (
             "ArrowUp",
-            "Bill Depth (mm) is 16.1, Bill Length (mm) are 33.1, 36.2, 46.8, 49, 49.5, 49.9",
+            "Bill Depth (mm) is 16.1, 6 points, Bill Length (mm) is 33.1 through "
+            "49.9. Press Enter to explore individual points.",
             [
                 "SEL Scatter x=33.1 y=16.1",
                 "SEL Scatter x=36.2 y=16.1",
@@ -291,6 +292,55 @@ WALKS: dict[str, list[tuple[str, str, list[str]]]] = {
                 "SEL Scatter x=49 y=16.1",
                 "SEL Scatter x=49.5 y=16.1",
                 "SEL Scatter x=49.9 y=16.1",
+            ],
+        ),
+    ],
+    # A group's view names its points by their place in the whole layer,
+    # so the row selected is the announced penguin's own.
+    "Scatter Plot with Groups and a Third Variable": [
+        (
+            "ArrowRight",
+            "Bill Length (mm) is 32.1, Bill Depth (mm) is 15.5, "
+            "Body Mass (g) is 3050, Species is Adelie",
+            [
+                "SEL Scatter Body Mass (g)=3050 Species=Adelie bill_depth_mm=15.5 "
+                "bill_length_mm=32.1 flipper_length_mm=188 island=Dream sex=Female",
+            ],
+        ),
+        (
+            "PageUp",
+            "Layer 2 of 4: Species: Adelie at Bill Length (mm) is 32.1, "
+            "Bill Depth (mm) is 15.5, Body Mass (g) is 3050",
+            [
+                "SEL Scatter Body Mass (g)=3050 Species=Adelie bill_depth_mm=15.5 "
+                "bill_length_mm=32.1 flipper_length_mm=188 island=Dream sex=Female",
+            ],
+        ),
+        (
+            "PageUp",
+            "Layer 3 of 4: Species: Chinstrap at Bill Length (mm) is 40.9, "
+            "Bill Depth (mm) is 16.6, Body Mass (g) is 3200",
+            [
+                "SEL Scatter Body Mass (g)=3200 Species=Chinstrap bill_depth_mm=16.6 "
+                "bill_length_mm=40.9 flipper_length_mm=187 island=Dream sex=Female",
+            ],
+        ),
+        (
+            "ArrowRight",
+            "Bill Length (mm) is 42.4, Bill Depth (mm) is 17.3, "
+            "Body Mass (g) is 3600, Species is Chinstrap",
+            [
+                "SEL Scatter Body Mass (g)=3600 Species=Chinstrap bill_depth_mm=17.3 "
+                "bill_length_mm=42.4 flipper_length_mm=181 island=Dream sex=Female",
+            ],
+        ),
+        (
+            "PageUp",
+            "Layer 4 of 4: Species: Gentoo at Bill Length (mm) is 42.6, "
+            "Bill Depth (mm) is 13.7, Body Mass (g) is 4950",
+            [
+                "SEL Scatter Body Mass (g)=4950 Species=Gentoo bill_depth_mm=13.7 "
+                "bill_length_mm=42.6 flipper_length_mm=213 island=Biscoe sex=Female",
             ],
         ),
     ],

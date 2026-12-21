@@ -50,9 +50,12 @@ def _nth(k: int, prefix: str = ".subplot.xy ") -> str:
 
 
 def test_each_colour_names_its_own_trace():
+    # The colours of one legend are one layer (maidr.js 5.2 splits it into a
+    # view per colour itself), so the layer names each colour's group in
+    # turn: a selector list resolves in document order, which is trace order.
     fig = px.scatter(FRAME, x="x", y="y", color="c")
 
-    assert _scatter_selectors(fig) == [_nth(1), _nth(2), _nth(3)]
+    assert _scatter_selectors(fig) == [", ".join([_nth(1), _nth(2), _nth(3)])]
 
 
 def test_go_scatter_traces_are_numbered_in_order():
@@ -115,10 +118,17 @@ def test_a_facet_numbers_from_one_in_its_own_subplot():
 def test_the_points_are_read_as_before():
     fig = px.scatter(FRAME, x="x", y="y", color="c")
 
+    # The same points in the same order, in one layer, each naming its colour.
     assert [layer["data"] for layer in _layers(fig)] == [
-        [{"x": 1, "y": 3}, {"x": 2, "y": 1}],
-        [{"x": 3, "y": 4}, {"x": 4, "y": 1}, {"x": 5, "y": 5}],
-        [{"x": 6, "y": 9}, {"x": 7, "y": 2}],
+        [
+            {"x": 1, "y": 3, "zGroup": "a"},
+            {"x": 2, "y": 1, "zGroup": "a"},
+            {"x": 3, "y": 4, "zGroup": "b"},
+            {"x": 4, "y": 1, "zGroup": "b"},
+            {"x": 5, "y": 5, "zGroup": "b"},
+            {"x": 6, "y": 9, "zGroup": "c"},
+            {"x": 7, "y": 2, "zGroup": "c"},
+        ]
     ]
 
 

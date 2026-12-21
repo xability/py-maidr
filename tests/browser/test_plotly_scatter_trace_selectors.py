@@ -1,12 +1,15 @@
 """Each plotly scatter layer highlights its own trace's markers.
 
-``px.scatter(frame, x, y, color=...)`` draws one scatter trace per colour,
-and py-maidr reads one layer per trace. Every layer used to name
+``px.scatter(frame, x, y, color=...)`` draws one scatter trace per colour.
+py-maidr read one layer per trace, and now reads the colours of one legend as
+one layer whose points name their group, which maidr.js 5.2 opens on every
+group and steps through group by group. Every layer used to name
 ``.subplot.xy .trace.scatter .point``, which matches every marker on the
 subplot: three colours of 2, 3 and 2 markers each resolved to all 7, so the
 core paired a layer's point *i* with the *i*-th marker of the subplot and
 outlined a marker of another colour. Each layer now names its own trace's
-group in the subplot's ``scatterlayer``.
+group in the subplot's ``scatterlayer``, and a grouped layer names each of
+its traces' groups in turn, in the order its points are in.
 
 These drive the shipped bundle over a saved page, as
 ``test_plotly_line_highlight.py`` does, and hold each layer's selector to the
@@ -72,6 +75,7 @@ FRAME = pd.DataFrame(
         "x": [1, 2, 3, 4, 5, 6, 7],
         "y": [3, 1, 4, 1, 5, 9, 2],
         "c": list("aabbbcc"),
+        "w": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5],
     }
 )
 
@@ -142,24 +146,47 @@ def test_each_layer_names_the_markers_of_its_own_trace(browser, tmp_path, name):
                 continue
             resolved = page.evaluate(_RESOLVED, layer["selectors"])
             assert len(resolved) == len(layer["data"]), (layer["selectors"], resolved)
-            # Every element is a marker of one trace, one per point.
-            assert len({trace for trace, _ in resolved}) == 1, resolved
-            assert sorted(point for _, point in resolved) == list(
-                range(len(layer["data"]))
-            )
+            # Every element is a marker of the layer's own traces, one per
+            # point: the traces in the order the points name their groups,
+            # which is the order the core pairs elements with points in.
+            traces = [trace for trace, _ in resolved]
+            groups = [point.get("zGroup") for point in layer["data"]]
+            assert len(set(traces)) == len(set(groups)), resolved
+            assert _run_lengths(traces) == _run_lengths(groups), resolved
+            for trace in set(traces):
+                points = [point for owner, point in resolved if owner == trace]
+                assert sorted(points) == list(range(len(points))), resolved
         assert not errors, errors
     finally:
         page.close()
 
 
-def _announced(page, key: str) -> tuple[float, float]:
+def _run_lengths(values: list) -> list[int]:
+    """How many times each value repeats before the next differs."""
+    runs: list[int] = []
+    for index, value in enumerate(values):
+        if index and value == values[index - 1]:
+            runs[-1] += 1
+        else:
+            runs.append(1)
+    return runs
+
+
+def _spoken(page, key: str) -> str:
     page.keyboard.press(key)
     page.wait_for_timeout(400)
-    spoken = page.evaluate(f"document.querySelector('{_TEXT}')?.innerText") or ""
+    return page.evaluate(f"document.querySelector('{_TEXT}')?.innerText") or ""
+
+
+def _point_in(spoken: str) -> tuple[float, float]:
     x = re.search(r"X is (-?[\d.]+)", spoken, re.IGNORECASE)
     y = re.search(r"Y is (-?[\d.]+)", spoken, re.IGNORECASE)
     assert x and y, spoken
     return float(x.group(1)), float(y.group(1))
+
+
+def _announced(page, key: str) -> tuple[float, float]:
+    return _point_in(_spoken(page, key))
 
 
 def _assert_outlined_at(page, point: tuple[float, float]) -> None:
@@ -175,22 +202,33 @@ def _assert_outlined_at(page, point: tuple[float, float]) -> None:
 
 
 def test_each_colour_outlines_the_marker_it_announces(browser, tmp_path):
-    fig = px.scatter(FRAME, x="x", y="y", color="c")
+    fig = px.scatter(FRAME, x="x", y="y", color="c", size="w")
     page, errors = _open(browser, fig, tmp_path / "chart.html")
     try:
         page.keyboard.press("Tab")
         page.wait_for_timeout(400)
-        point = _announced(page, "ArrowRight")
-        _assert_outlined_at(page, point)
-        seen = [point]
-        # PageUp moves to the next layer, at its point nearest the current one.
-        for _ in range(2):
-            point = _announced(page, "PageUp")
+        # The chart opens on every group. Its seven points sit at seven x
+        # positions, so each step right is one point: of the first colour,
+        # then the second, then the third, each outlined on its own marker.
+        group_of = dict(zip(zip(FRAME["x"], FRAME["y"]), FRAME["c"]))
+        size_of = dict(zip(zip(FRAME["x"], FRAME["y"]), FRAME["w"]))
+        seen = []
+        for _ in range(len(FRAME)):
+            spoken = _spoken(page, "ArrowRight")
+            point = _point_in(spoken)
             _assert_outlined_at(page, point)
+            # The group and the measurement are read on the point.
+            assert f"c is {group_of[point]}" in spoken, spoken
+            assert f"w is {size_of[point]:g}" in spoken, spoken
             seen.append(point)
-            _assert_outlined_at(page, _announced(page, "ArrowRight"))
-        # Three layers were read, each on its own markers.
-        assert len(set(seen)) == 3, seen
+        assert sorted(seen) == sorted(group_of), seen
+        # PageUp steps through the groups, one view each after the first.
+        for layer, group in enumerate("abc", start=2):
+            spoken = _spoken(page, "PageUp")
+            assert f"Layer {layer} of 4: c: {group}" in spoken, spoken
+            point = _point_in(spoken)
+            assert group_of[point] == group, spoken
+            _assert_outlined_at(page, point)
         assert not errors, errors
     finally:
         page.close()

@@ -22,9 +22,12 @@ Measured at each of the three returns: one uniform color, no legend.
 ``maidr/patch/stripplot.py`` moves the decision to the plotter method, which
 ``sns.catplot`` drives as well, and reads the grouping off the plotter's own
 ``_hue_map`` rather than off a legend that a faceted grid does not give a
-panel. The layers a grouped chart gets are one per hue level, spanning the
-categories -- the decomposition ``scatterplot(hue=)`` already emits (#544),
-with the category on each point's ``xLabel``.
+panel. A grouped chart gets one layer spanning the categories, each point
+naming its hue level on ``zGroup`` and its category on ``xLabel`` -- what
+``scatterplot(hue=)`` emits -- and maidr.js 5.2 reads the whole chart and a
+view per level from it (xability/maidr#1938). The levels used to be a layer
+each; what is asserted below is the views maidr.js makes of the one layer,
+which are those same layers, through :func:`views`.
 
 The ungrouped chart is untouched: one layer per category, which is what #426
 settled and what ``test_scatter_own_collection.py`` pins.
@@ -95,8 +98,43 @@ def _selector_list(selectors):
     return list(selectors)
 
 
+def views(figure) -> list[dict]:
+    """
+    What a reader pages through: each layer, or a grouped layer's levels.
+
+    maidr.js makes a view per level of a layer that carries
+    ``scatterGroups`` -- in the legend's order, of the points naming that
+    level, leaving out a level no point names -- and offers them after the
+    whole layer (``categoryViews`` in its ``src/model/scatterGroups.ts``).
+    They are spelled out here the same way, named by the level alone, so the
+    tests can say which points a reader finds under which level. A layer
+    with no groups is its own one view.
+
+    Parameters
+    ----------
+    figure : matplotlib.figure.Figure
+        The figure to read.
+
+    Returns
+    -------
+    list of dict
+        One layer-shaped dict per view.
+    """
+    found = []
+    for layer in layers(figure):
+        legend = layer.get("scatterGroups")
+        if legend is None:
+            found.append(layer)
+            continue
+        for level in legend["levels"]:
+            mine = [point for point in layer["data"] if point.get("zGroup") == level]
+            if mine:
+                found.append({**layer, "name": level, "data": mine})
+    return found
+
+
 def names(figure) -> list:
-    return [layer.get("name") for layer in layers(figure)]
+    return [layer.get("name") for layer in views(figure)]
 
 
 def points(layer: dict) -> list[tuple[float, float]]:
@@ -113,7 +151,7 @@ def drawn(ax) -> set[tuple[float, float]]:
 
 def announced(figure) -> list[tuple[float, float]]:
     return [
-        (round(x, 9), round(y, 9)) for layer in layers(figure) for x, y in points(layer)
+        (round(x, 9), round(y, 9)) for layer in views(figure) for x, y in points(layer)
     ]
 
 
@@ -131,6 +169,11 @@ class TestAHueGroupedCategoricalScatter:
         getattr(sns, plot)(data=frame(), x="cat", y="val", hue="hue", ax=ax)
 
         assert names(figure) == LEVELS
+        # From one layer, which is the whole chart and names the legend.
+        (layer,) = layers(figure)
+        assert layer["scatterGroups"] == {"label": "hue", "levels": LEVELS}
+        assert len(layer["data"]) == 18
+        assert "name" not in layer
 
     def test_each_level_spans_every_category(self, plot):
         # The point of grouping by level rather than by category: a reader
@@ -139,7 +182,7 @@ class TestAHueGroupedCategoricalScatter:
         figure, ax = plt.subplots()
         getattr(sns, plot)(data=frame(), x="cat", y="val", hue="hue", ax=ax)
 
-        for layer in layers(figure):
+        for layer in views(figure):
             assert len(layer["data"]) == 9
             assert {point["xLabel"] for point in layer["data"]} == set(CATEGORIES)
 
@@ -148,20 +191,24 @@ class TestAHueGroupedCategoricalScatter:
         # drop a point no swatch claims, or double one claimed by two.
         figure, ax = plt.subplots()
         getattr(sns, plot)(data=frame(), x="cat", y="val", hue="hue", ax=ax)
-        found = announced(figure)
+        found = [
+            (round(x, 9), round(y, 9))
+            for layer in layers(figure)
+            for x, y in points(layer)
+        ]
 
         assert len(found) == 18
         assert len(set(found)) == 18
         assert {y for _, y in found} == {y for _, y in drawn(ax)}
 
     def test_the_hue_variable_is_named_on_z(self, plot):
-        # `z` says what the split is by and `name` says which side of it this
-        # layer is; a group called "x" with nothing saying what "x" is a kind
-        # of is half a reading.
+        # `z` says what the levels are levels of and `zGroup` says which one a
+        # point is in; a group called "x" with nothing saying what "x" is a
+        # kind of is half a reading.
         figure, ax = plt.subplots()
         getattr(sns, plot)(data=frame(), x="cat", y="val", hue="hue", ax=ax)
 
-        assert [z_label(layer) for layer in layers(figure)] == ["hue", "hue"]
+        assert [z_label(layer) for layer in views(figure)] == ["hue", "hue"]
 
     def test_a_chart_with_no_hue_still_reads_one_layer_per_category(self, plot):
         # #426's shape, unchanged. Registration moved to the plotter method
@@ -174,8 +221,8 @@ class TestAHueGroupedCategoricalScatter:
         # hue grouping and does not pretend to be one: no `z` axis, which is
         # what a hue-read layer declares and what the declines below assert.
         assert names(figure) == CATEGORIES
-        assert [z_label(layer) for layer in layers(figure)] == [None, None, None]
-        assert [len(layer["data"]) for layer in layers(figure)] == [6, 6, 6]
+        assert [z_label(layer) for layer in views(figure)] == [None, None, None]
+        assert [len(layer["data"]) for layer in views(figure)] == [6, 6, 6]
         assert len(set(announced(figure))) == 18
 
 
@@ -188,7 +235,7 @@ class TestTheShapesTheGroupingSurvives:
         sns.stripplot(data=frame(), x="cat", y="val", hue="hue", dodge=True, ax=ax)
 
         assert names(figure) == LEVELS
-        assert [len(layer["data"]) for layer in layers(figure)] == [9, 9]
+        assert [len(layer["data"]) for layer in views(figure)] == [9, 9]
 
     def test_a_translucent_chart_is_still_named(self):
         # `alpha=` scales the drawn points' opacity and leaves the hue map's
@@ -206,7 +253,7 @@ class TestTheShapesTheGroupingSurvives:
         sns.stripplot(data=frame(), x="cat", y="val", hue="hue", legend=False, ax=ax)
 
         assert names(figure) == LEVELS
-        assert [z_label(layer) for layer in layers(figure)] == ["hue", "hue"]
+        assert [z_label(layer) for layer in views(figure)] == ["hue", "hue"]
 
     def test_a_chart_on_its_side_groups_the_same_way(self):
         # The categories move to `y` and the levels do not move at all.
@@ -214,7 +261,7 @@ class TestTheShapesTheGroupingSurvives:
         sns.stripplot(data=frame(), y="cat", x="val", hue="hue", ax=ax)
 
         assert names(figure) == LEVELS
-        for layer in layers(figure):
+        for layer in views(figure):
             assert {point["yLabel"] for point in layer["data"]} == set(CATEGORIES)
 
     def test_a_hue_that_repeats_the_category_names_the_categories(self):
@@ -225,7 +272,7 @@ class TestTheShapesTheGroupingSurvives:
         sns.stripplot(data=frame(), x="cat", y="val", hue="cat", ax=ax)
 
         assert names(figure) == CATEGORIES
-        assert [z_label(layer) for layer in layers(figure)] == ["cat"] * 3
+        assert [z_label(layer) for layer in views(figure)] == ["cat"] * 3
 
 
 class TestTheCategoryEachLayerHolds:
@@ -278,7 +325,7 @@ class TestTheCategoryEachLayerHolds:
         drawn_ticks = [tick.get_text() for tick in ax.get_xticklabels()]
         assert names(figure) == drawn_ticks
         assert [
-            point["xLabel"] for layer in layers(figure) for point in layer["data"][:1]
+            point["xLabel"] for layer in views(figure) for point in layer["data"][:1]
         ] == drawn_ticks
 
     def test_a_faceted_panel_names_what_it_holds(self):
@@ -299,7 +346,7 @@ class TestTheCategoryEachLayerHolds:
         assert emitted.count(None) == 2
         assert [
             len(layer["data"])
-            for layer in layers(grid.figure)
+            for layer in views(grid.figure)
             if layer.get("name") is None
         ] == [0, 0]
 
@@ -328,12 +375,12 @@ class TestTheCategoryEachLayerHolds:
     def test_a_dodged_chart_is_still_named_by_its_levels(self):
         # A hue that reads takes the other branch, and there the name is the
         # level -- the category travels on each point's `xLabel` instead.
-        # Two namings, and only one of them can be the layer's.
+        # Two namings, and only one of them can be the view's.
         figure, ax = plt.subplots()
         sns.stripplot(data=frame(), x="cat", y="val", hue="hue", dodge=True, ax=ax)
 
         assert names(figure) == LEVELS
-        assert [z_label(layer) for layer in layers(figure)] == ["hue", "hue"]
+        assert [z_label(layer) for layer in views(figure)] == ["hue", "hue"]
 
 
 class TestWhatIsDeclined:
@@ -354,9 +401,9 @@ class TestWhatIsDeclined:
         # names are the *categories* now (#662) and always were the reading
         # this chart keeps. A hue that was read declares the variable it
         # grouped by; a hue that was declined declares nothing.
-        assert [z_label(layer) for layer in layers(figure)] == [None, None, None]
+        assert [z_label(layer) for layer in views(figure)] == [None, None, None]
         assert names(figure) == CATEGORIES
-        assert [len(layer["data"]) for layer in layers(figure)] == [6, 6, 6]
+        assert [len(layer["data"]) for layer in views(figure)] == [6, 6, 6]
 
     @pytest.mark.parametrize(
         "palette",
@@ -378,7 +425,7 @@ class TestWhatIsDeclined:
         figure, ax = plt.subplots()
         sns.stripplot(data=frame(), x="cat", y="val", hue="hue", palette=palette, ax=ax)
 
-        assert [z_label(layer) for layer in layers(figure)] == [None, None, None]
+        assert [z_label(layer) for layer in views(figure)] == [None, None, None]
         assert names(figure) == CATEGORIES
         assert len(set(announced(figure))) == 18
 
@@ -391,14 +438,14 @@ class TestWhatIsDeclined:
             data=frame().assign(one=["only"] * 18), x="cat", y="val", hue="one", ax=ax
         )
 
-        assert [z_label(layer) for layer in layers(figure)] == [None, None, None]
+        assert [z_label(layer) for layer in views(figure)] == [None, None, None]
         assert names(figure) == CATEGORIES
 
 
 class TestTheOrderAndTheNeighbours:
     def test_the_layers_follow_the_hue_order_not_the_drawing_order(self):
-        # #502 settled that a grouped layer's layers come out in the order the
-        # chart names its levels, not the order the rows happen to arrive in.
+        # #502 settled that a grouped layer's levels come out in the order the
+        # chart names them, not the order the rows happen to arrive in.
         # This frame's first row is level "x", so a reading that kept the
         # drawing order would put "x" first under either `hue_order`.
         figure, ax = plt.subplots()
@@ -418,7 +465,7 @@ class TestTheOrderAndTheNeighbours:
         sns.stripplot(data=frame(), x="cat", y="val", hue="hue", ax=ax)
 
         assert names(figure) == [None, "x", "y"]
-        assert [len(layer["data"]) for layer in layers(figure)] == [1, 9, 9]
+        assert [len(layer["data"]) for layer in views(figure)] == [1, 9, 9]
 
 
 class TestTheFacetedAndFigureLevelInterfaces:
@@ -430,7 +477,7 @@ class TestTheFacetedAndFigureLevelInterfaces:
         grid = sns.catplot(data=frame(), x="cat", y="val", hue="hue", kind=kind)
 
         assert names(grid.figure) == LEVELS
-        assert [len(layer["data"]) for layer in layers(grid.figure)] == [9, 9]
+        assert [len(layer["data"]) for layer in views(grid.figure)] == [9, 9]
 
     def test_each_panel_names_only_the_levels_it_holds(self):
         # A faceted grid has no per-panel legend at all -- it builds one at
@@ -440,13 +487,33 @@ class TestTheFacetedAndFigureLevelInterfaces:
             data=frame(), x="cat", y="val", hue="hue", col="col", kind="strip"
         )
         found = [
-            (layer.get("name"), len(layer["data"])) for layer in layers(grid.figure)
+            (layer.get("name"), len(layer["data"])) for layer in views(grid.figure)
         ]
 
         # Panel "p": six x rows (a and b), three y rows (a).
         # Panel "q": three x rows (c), six y rows (b and c).
         assert found == [("x", 6), ("y", 3), ("x", 3), ("y", 6)]
-        assert {z_label(layer) for layer in layers(grid.figure)} == {"hue"}
+
+    def test_every_panel_carries_the_whole_legend(self):
+        # maidr.js gives a level its instrument by its place in `levels`, so
+        # a panel listing only the levels it holds would play one level on
+        # two instruments across the grid.
+        data = frame()
+        data = data[~((data["col"] == "q") & (data["hue"] == "x"))]
+        grid = sns.catplot(
+            data=data, x="cat", y="val", hue="hue", col="col", kind="strip"
+        )
+
+        assert [layer["scatterGroups"]["levels"] for layer in layers(grid.figure)] == [
+            LEVELS,
+            LEVELS,
+        ]
+        assert [(view["name"], len(view["data"])) for view in views(grid.figure)] == [
+            ("x", 6),
+            ("y", 3),
+            ("y", 6),
+        ]
+        assert {z_label(layer) for layer in views(grid.figure)} == {"hue"}
 
 
 class TestTheAssumptionTheGroupingRestsOn:
@@ -581,11 +648,13 @@ class TestHowThePointColorsAreRead:
 
 class TestHighlighting:
     def test_each_point_is_addressed_by_an_element_of_its_own(self):
-        # A group spans several collections, so its selectors have to name
-        # each through that collection's own id. One selector resolving to
-        # two elements, or two resolving to one, is a highlight on a point
-        # whose value is not being announced -- the failure nothing said
-        # aloud can catch.
+        # The layer spans several collections, and maidr.js pairs the marks
+        # its one selector matches with its points by position -- a level's
+        # view borrows its marks from that pairing. A count that is off, or
+        # an order that is, is a highlight on a point whose value is not
+        # being announced -- the failure nothing said aloud can catch. So
+        # the n-th mark has to be the n-th point's: drawn in its level's
+        # color.
         pytest.importorskip("lxml")
         from lxml import etree
         from lxml.cssselect import CSSSelector
@@ -603,13 +672,21 @@ class TestHighlighting:
             if isinstance(element.tag, str) and "}" in element.tag:
                 element.tag = element.tag.split("}", 1)[1]
 
-        matched = []
-        for layer in layers(figure):
-            selectors = _selector_list(layer["selectors"])
-            assert len(selectors) == len(layer["data"])
-            for selector in selectors:
-                found = CSSSelector(for_cssselect(selector))(root)
-                assert len(found) == 1
-                matched.append(found[0])
+        (layer,) = layers(figure)
+        assert isinstance(layer["selectors"], str)
+        matched = CSSSelector(for_cssselect(layer["selectors"]))(root)
 
+        assert len(matched) == len(layer["data"]) == 18
         assert len({id(element) for element in matched}) == 18
+
+        def fill(element) -> str:
+            style = element.get("style") or element.getparent().get("style") or ""
+            return re.search(r"fill: ?(#[0-9a-f]{6})", style).group(1)
+
+        painted = {
+            (point["zGroup"], fill(element))
+            for point, element in zip(layer["data"], matched)
+        }
+        # Two levels, two colors, and no level seen in the other's.
+        assert len(painted) == 2
+        assert {level for level, _ in painted} == set(LEVELS)

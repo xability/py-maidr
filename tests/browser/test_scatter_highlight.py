@@ -12,8 +12,8 @@ joins the list into that one string on the way out.
 
 This drives the shipped bundle: a reader steps onto a point, and the outline
 the core draws is a clone of the marker at that point's own coordinates, for
-a plain scatter and for a hue-grouped one whose layer names a third of the
-markers on the chart.
+a plain scatter and for a hue-grouped one, on the whole chart and on the
+view of one group the core makes from it.
 
 A swarm plot rides the same contract with one more step in front of it:
 seaborn packs the markers at draw time through a ``draw`` bound onto each
@@ -74,7 +74,7 @@ def plain_scatter(tmp_path) -> Path:
 
 @pytest.fixture
 def hue_scatter(tmp_path) -> Path:
-    """Six points in two named groups, so a layer owns three of six markers."""
+    """Six points in two named groups, so a group owns three of six markers."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -152,19 +152,37 @@ def test_a_hue_grouped_scatter_outlines_its_own_group_only(browser, hue_scatter)
 
         markers = page.evaluate(_DRAWN_MARKERS)
         assert len(markers) == 6
+        # The lowest three markers are group `a`, in SVG y (larger is lower).
+        by_height = sorted(markers, key=lambda m: -m[1])
+        group_a, group_b = by_height[:3], by_height[3:]
 
-        # The first layer is group `a`: x = 1, 2, 3 -- the three markers
-        # lowest on the chart, and the first of them the leftmost of those.
+        # The chart opens on every group together: the leftmost point is
+        # (1, 1), of group `a`, and is announced with its group.
         spoken = _step(page, "ArrowRight")
-        assert "1" in spoken, spoken
+        assert "1" in spoken and "g is a" in spoken, spoken
         outlined = page.evaluate(_HIGHLIGHTED)
         assert len(outlined) == 1, (
-            "one point announced, one marker outlined; a grouped layer that "
-            "names its points one by one must still reach the core as a string"
+            "one point announced, one marker outlined; the layer's selector "
+            "must reach the core as a string"
         )
-        # The lowest three markers are group `a`, in SVG y (larger is lower).
-        group_a = sorted(markers, key=lambda m: -m[1])[:3]
         assert outlined[0] == min(group_a, key=lambda m: m[0])
+
+        # Page Up is the first group alone, then the second. Each view walks
+        # its own three markers and none of the other group's.
+        for position, name, own in ((2, "a", group_a), (3, "b", group_b)):
+            spoken = _step(page, "PageUp")
+            assert spoken.startswith(f"Layer {position} of 3"), spoken
+            assert f"g: {name}" in spoken, spoken
+            walked = [page.evaluate(_HIGHLIGHTED)]
+            _step(page, "ArrowLeft")
+            _step(page, "ArrowLeft")
+            for _ in range(3):
+                walked.append(page.evaluate(_HIGHLIGHTED))
+                _step(page, "ArrowRight")
+            assert all(len(outlined) == 1 for outlined in walked), walked
+            assert {tuple(outlined[0]) for outlined in walked} == {
+                tuple(marker) for marker in own
+            }
         assert not errors, errors
     finally:
         page.close()
@@ -233,6 +251,12 @@ _FIRST_SELECTOR = """() => JSON.parse(document.querySelector("svg[maidr]")
 def _first_number(spoken: str) -> float:
     import re
 
+    # The value, where the announcement names it: one point of several is
+    # announced as "Point 2 of 12, g is a, v is 3.9" since maidr.js 5.2
+    # (xability/maidr#1937), and the first number there is its place.
+    found = re.search(r"\bv is (-?\d+(?:\.\d+)?)", spoken)
+    if found:
+        return float(found.group(1))
     found = re.search(r"-?\d+(?:\.\d+)?", spoken)
     assert found, spoken
     return float(found.group(0))
@@ -351,7 +375,8 @@ def _sized(ax):
 @pytest.mark.parametrize(
     ("draw", "first_layer"),
     [
-        (_hue_style, [(1, 6), (3, 5), (5, 4)]),
+        # Both groups together, which is the layer the chart opens on.
+        (_hue_style, [(1, 6), (2, 1), (3, 5), (4, 2), (5, 4), (6, 3)]),
         (_sized, [(1, 5), (2, 1), (3, 4), (4, 2), (5, 3)]),
     ],
     ids=["seaborn hue style", "ax.scatter s=array"],
