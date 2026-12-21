@@ -119,7 +119,7 @@ website:
       - file: stability.qmd
         text: "Plot Type Stability"
       - file: upgrading.qmd
-        text: "Upgrading to 2.0"
+        text: "Upgrading to 3.0"
       - text: "API Reference"
         href: api/
     right:

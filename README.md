@@ -131,9 +131,9 @@ one of those extras or on its own with `pip install pandas`.
 pip install -U git+https://github.com/xability/py-maidr.git
 ```
 
-Upgrading from maidr 1.x? 2.0 no longer installs seaborn, mplfinance or pandas,
+Upgrading from maidr 2.x or earlier? 3.0 no longer installs seaborn, mplfinance or pandas,
 so an environment built from scratch needs them named. See
-[Upgrading to maidr 2.0](https://py.maidr.ai/upgrading.html).
+[Upgrading to maidr 3.0](https://py.maidr.ai/upgrading.html).
 
 ## User Guide
 
