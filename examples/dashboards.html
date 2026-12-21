@@ -246,7 +246,7 @@ cookieconsent.run({
 <meta name="DC.format" content="text/html">
 <meta name="DC.language" content="en">
 <meta name="DC.rights" content="MIT">
-<meta name="DC.date" content="2026-10-17">
+<meta name="DC.date" content="2026-12-21">
 </head>
 
 <body class="nav-sidebar docked nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -793,7 +793,7 @@ cookieconsent.run({
 <span id="cb9-22"><a href="#cb9-22" aria-hidden="true" tabindex="-1"></a>demo.launch()</span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p><code>output_maidr(chart)</code> takes a chart to show from the start, and passes any other argument, such as <code>label=</code> or <code>elem_id=</code>, on to the <code>gr.HTML</code> it makes. Both take a matplotlib or seaborn artist, a Plotly <code>Figure</code>, a Bokeh figure, an Altair chart, or a chart a py-maidr reader returned, such as <code>maidr.read_wandb_history()</code>’s, and <code>use_cdn</code>.</p>
 <p><code>gr.HTML</code> does not run the scripts of its value, so the chart is placed in an iframe, the one maidr uses in a notebook: named after the chart, <code>"5 bars, accessible chart"</code> here, sized to it as maidr’s braille and text panels open, and allowed to reach a refreshable braille display. A reader tabs straight onto the chart inside it. The chart is always passed in rather than read from matplotlib’s current figure, which every user of a Gradio app shares. <code>use_cdn=False</code> embeds the ~1.9 MB <code>maidr.js</code> bundle in each chart, for an app without network access.</p>
-<p>Gradio 5 or newer is what the extra installs, on Python 3.10 or newer.</p>
+<p>Gradio 5 or newer is what the extra installs.</p>
 
 
 </section>
