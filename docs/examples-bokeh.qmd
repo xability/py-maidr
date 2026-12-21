@@ -24,6 +24,11 @@ deprecation period, whichever plot type is drawn: see
 `pip install "maidr[bokeh]"`.
 :::
 
+The examples load their data with seaborn's `load_dataset()` and build some of
+it with pandas, and neither `pip install maidr` nor the `bokeh` extra installs
+them. Install them with Bokeh support:
+`pip install -U "maidr[bokeh,seaborn]"` (seaborn brings pandas).
+
 **maidr** reads the figure's own renderers and data sources, not the drawn
 canvas, so what you hear is the data you plotted. As you move through a chart
 the mark being read is highlighted in the Bokeh plot itself: a bar, bin, cell,

@@ -618,7 +618,7 @@ runnable examples.
 
 ### Additional Libraries
 
-* **mplfinance**: Candlestick charts having one x (time/date) and four y (numerical) axes (open, high, low, close) for financial data with support for moving averages and volume data.
+* **mplfinance**: Candlestick charts having one x (time/date) and four y (numerical) axes (open, high, low, close) for financial data with support for moving averages and volume data. Install it with `pip install -U "maidr[mplfinance]"`.
 
 
 ## Installation
@@ -630,10 +630,24 @@ runnable examples.
 pip install -U maidr
 ```
 
+**seaborn** and **mplfinance** are optional extras, so `pip install maidr` installs neither. Install them with **maidr** to make their charts accessible:
+
+```{.bash}
+# seaborn charts
+pip install -U "maidr[seaborn]"
+
+# mplfinance candlestick charts
+pip install -U "maidr[mplfinance]"
+```
+
+**pandas**, which used to come with seaborn and mplfinance, does not come with `pip install maidr` either. If your own code imports pandas, install it with one of those extras or on its own with `pip install pandas`.
+
 ```{.bash}
 # or install the development version from GitHub
 pip install -U git+https://github.com/xability/py-maidr.git
 ```
+
+Upgrading from **maidr** 2.x or earlier? 3.0 no longer installs seaborn, mplfinance or pandas, so an environment built from scratch needs them named. See [Upgrading to maidr 3.0](upgrading.qmd).
 
 ## Getting Started
 

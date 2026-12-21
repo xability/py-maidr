@@ -16,6 +16,7 @@ from maidr.core.plot.grouped_barplot import (
     grouped_layout,
     shares_a_category,
 )
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _argument,
     _draw_quietly,
@@ -541,7 +542,7 @@ def _seaborn_bar_type(ax: Axes) -> PlotType:
 wrapt.wrap_function_wrapper(Axes, "bar", bar)
 wrapt.wrap_function_wrapper(Axes, "barh", bar)
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn functions.

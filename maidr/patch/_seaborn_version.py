@@ -1,84 +1,187 @@
-"""Fail understandably when seaborn is older than the patches expect.
+"""Leave a seaborn older than the patches expect alone, and say so.
 
 Nearly every module in this package wraps a seaborn internal by name, and
 the ones under ``_CategoricalPlotter`` and ``_DistributionPlotter``
 arrived with the categorical rewrite in seaborn **0.13**.  On an older
-seaborn ``wrapt`` cannot resolve the attribute and raises while
-``maidr.patch`` is being imported, so ``import maidr`` does not survive::
+seaborn ``wrapt`` cannot resolve the attribute and raises::
 
     AttributeError: type object '_CategoricalPlotter' has no attribute 'plot_bars'
 
-Nothing in that names seaborn, names a version, or suggests what to do,
-and it arrives before any of the user's own code runs.  ``pyproject.toml``
-declares ``seaborn>=0.13``, so a resolver will not choose 0.12 on its own
--- but `--no-deps`, a conflicting pin elsewhere in the environment, or an
-old lockfile all still land there, which is exactly the case #441 was
-filed about.
+Nothing in that names seaborn, names a version, or suggests what to do
+(#441).
 
-The patches are applied from ``wrapt.when_imported("seaborn")`` hooks, and
-this check is registered as the first of them (``maidr/patch/__init__.py``).
-So the error below comes out of ``import maidr`` when seaborn was imported
-first, and out of ``import seaborn`` when maidr was -- in both cases before
-any patch is attempted.
+seaborn is an extra, ``maidr[seaborn]``, rather than a requirement, so pip
+enforces ``seaborn>=0.13`` only for someone who asked for that extra.  An
+older seaborn installed for something else is a supported environment: the
+person may never draw a seaborn chart with maidr, and ``import seaborn`` must
+keep working for them.  So an unsupported seaborn is not an error at the
+import.  maidr warns once, naming the version installed, the version needed
+and the install that fixes it, and applies none of its seaborn patches.
 
-This check does not make an old seaborn work.  It replaces an error that
-says nothing with one that says which version is installed, which is
-needed, and that the two do not match.
+A seaborn chart drawn there would be read only through the matplotlib calls
+seaborn makes, which can miss or misread it.  So seaborn's public plotting
+calls, and the grids its figure-level calls build, are wrapped to note the
+figure they drew, and rendering that figure raises
+(:mod:`maidr.util.seaborn_version`).  These wrappers read nothing of
+seaborn's internals and do nothing to what it draws, so they are safe on any
+seaborn.
+
+Every seaborn patch is registered through :func:`when_seaborn_imported`
+rather than ``wrapt.when_imported("seaborn")`` directly, which is what
+holds them back.  The hooks run immediately at ``import maidr`` when seaborn
+is already loaded and at the end of ``import seaborn`` otherwise, so the
+warning comes out of whichever of the two happens second.
 """
 
 from __future__ import annotations
 
-#: The release that introduced the internals the patches wrap.
-MIN_SEABORN = (0, 13)
+import warnings
+from typing import Any, Callable
+
+import wrapt
+
+from maidr.util.seaborn_version import (
+    MIN_SEABORN,
+    is_supported,
+    min_seaborn_version,
+    note_drawn,
+)
+
+#: seaborn's public plotting calls, every one of which returns the axes or
+#: the grid it drew on.  Those an older seaborn lacks are skipped.
+_PLOTTING_CALLS = (
+    "barplot",
+    "boxenplot",
+    "boxplot",
+    "catplot",
+    "clustermap",
+    "countplot",
+    "displot",
+    "distplot",
+    "ecdfplot",
+    "heatmap",
+    "histplot",
+    "jointplot",
+    "kdeplot",
+    "lineplot",
+    "lmplot",
+    "pairplot",
+    "pointplot",
+    "regplot",
+    "relplot",
+    "residplot",
+    "rugplot",
+    "scatterplot",
+    "stripplot",
+    "swarmplot",
+    "violinplot",
+)
+
+#: The grids a figure-level chart is drawn on, which a person can also build
+#: and draw on themselves (``FacetGrid(...).map(plt.scatter, ...)``).
+_GRIDS = ("FacetGrid", "PairGrid", "JointGrid")
+
+#: Whether the warning has been given in this process.  One warning per
+#: process, not one per patch module: a dozen identical warnings out of a
+#: single ``import seaborn`` would bury the one sentence that matters.
+_warned = False
 
 
-def _parse(version: str) -> tuple[int, ...]:
-    """Return the leading numeric components of a version string.
+def check_seaborn_version() -> bool:
+    """Whether the installed seaborn is one the patches can wrap.
 
-    Deliberately tolerant: a version this cannot read must not become a
-    second, more confusing import failure than the one being replaced.
+    Warns, once per process, when it is not.
+
+    Returns
+    -------
+    bool
+        True when seaborn is at least :data:`MIN_SEABORN`, or its version
+        cannot be read; False when it is older, or not importable.
+
+    Warns
+    -----
+    UserWarning
+        The first time an unsupported seaborn is found, naming the version
+        installed, the version needed, and how to install it.
     """
-    parts: list[int] = []
-    for chunk in version.split(".")[:2]:
-        digits = ""
-        for char in chunk:
-            if not char.isdigit():
-                break
-            digits += char
-        if not digits:
-            break
-        parts.append(int(digits))
-    return tuple(parts)
+    global _warned
 
-
-def check_seaborn_version() -> None:
-    """Raise a readable ``ImportError`` on a seaborn the patches cannot wrap.
-
-    Raises
-    ------
-    ImportError
-        If the installed seaborn predates :data:`MIN_SEABORN`.
-    """
     try:
         import seaborn
     except ImportError:
-        # Not our problem to report: seaborn is a declared dependency, and
-        # the import that needs it will say so plainly enough.
-        return
+        # Nothing to patch. The hooks only run once seaborn has imported,
+        # so this is a seaborn that failed partway; its own error says why.
+        return False
 
     installed = getattr(seaborn, "__version__", "")
-    parsed = _parse(installed)
-    if not parsed or parsed >= MIN_SEABORN:
+    if is_supported(installed):
+        return True
+
+    if not _warned:
+        _warned = True
+        warnings.warn(
+            f"maidr: seaborn {installed} is installed, but maidr's seaborn "
+            f"support needs seaborn >= {min_seaborn_version()}, so maidr has "
+            f"left seaborn unpatched. seaborn charts are read only through "
+            f"the matplotlib calls seaborn makes, which can miss or misread "
+            f"them, so maidr will not render a chart seaborn drew. To read "
+            f'them, upgrade with: pip install -U "maidr[seaborn]" '
+            f'(or pip install -U "seaborn>={min_seaborn_version()}").',
+            UserWarning,
+            stacklevel=2,
+        )
+    return False
+
+
+def when_seaborn_imported(hook: Callable[[Any], None]) -> Callable[[Any], None]:
+    """Run ``hook`` once seaborn is imported, if that seaborn is supported.
+
+    ``wrapt.when_imported("seaborn")`` with the version check in front, so
+    an unsupported seaborn is left unpatched rather than half patched.
+
+    Parameters
+    ----------
+    hook : callable
+        Takes the seaborn module, as a ``wrapt`` post-import hook does.
+
+    Returns
+    -------
+    callable
+        ``hook`` itself, so this can be used as a decorator.
+    """
+
+    def gated(module: Any) -> None:
+        if check_seaborn_version():
+            hook(module)
+
+    wrapt.when_imported("seaborn")(gated)
+    return hook
+
+
+def _note_figure(wrapped: Any, instance: Any, args: Any, kwargs: Any) -> Any:
+    result = wrapped(*args, **kwargs)
+    # A grid's ``__init__`` returns None; the grid is the instance.  A
+    # plotting call that returned None would note nothing either way.
+    note_drawn(instance if result is None else result)
+    return result
+
+
+def _note_unpatched_charts(seaborn: Any) -> None:
+    """On a seaborn too old to patch, note the figures its calls draw."""
+    if check_seaborn_version():
         return
-
-    needed = ".".join(str(part) for part in MIN_SEABORN)
-    raise ImportError(
-        f"maidr requires seaborn >= {needed}, but seaborn {installed} is "
-        f"installed. maidr patches seaborn internals that arrived in "
-        f"{needed} (the categorical rewrite), so importing it against an "
-        f"older seaborn fails while those patches are applied. "
-        f"Upgrade with: pip install --upgrade 'seaborn>={needed}'"
-    )
+    for name in _PLOTTING_CALLS:
+        if callable(getattr(seaborn, name, None)):
+            wrapt.wrap_function_wrapper(seaborn, name, _note_figure)
+    for name in _GRIDS:
+        if isinstance(getattr(seaborn, name, None), type):
+            wrapt.wrap_function_wrapper(seaborn, f"{name}.__init__", _note_figure)
 
 
-__all__ = ["MIN_SEABORN", "check_seaborn_version"]
+# Registered once, when this module is first imported -- before any patch
+# module registers through `when_seaborn_imported`, so the import warning
+# still comes out of this hook first.
+wrapt.when_imported("seaborn")(_note_unpatched_charts)
+
+
+__all__ = ["MIN_SEABORN", "check_seaborn_version", "when_seaborn_imported"]

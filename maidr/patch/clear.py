@@ -7,11 +7,14 @@ from matplotlib.figure import Figure
 
 from maidr.core.figure_manager import FigureManager
 from maidr.patch.lineplot import forget_axes_state
+from maidr.util.seaborn_version import forget_drawn
 
 
 @wrapt.patch_function_wrapper(Figure, "clear")
 def clear(wrapped, instance, args, kwargs) -> None:
     wrapped(*args, **kwargs)
+    # What an older seaborn drew is gone; what is drawn next is read anew.
+    forget_drawn(instance)
     try:
         maidr = FigureManager.get_maidr(instance.get_figure())
     except KeyError:

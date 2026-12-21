@@ -23,6 +23,9 @@ change without a deprecation period: see
 
 Every example on this page needs only the import below. The plot cells repeat it so each one can be copied on its own.
 
+The candlestick examples also need mplfinance, which is an optional extra:
+`pip install -U "maidr[mplfinance]"`.
+
 ```{python}
 #| warning: false
 

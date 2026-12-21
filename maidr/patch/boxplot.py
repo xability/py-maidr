@@ -10,6 +10,7 @@ from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.boxplot import _box_color
 from maidr.core.plot.maidr_plot import GROUP_NAME
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly, resolve_orientation, wrap_seaborn
 from maidr.util.legend_names import name_for
 
@@ -150,7 +151,7 @@ def patch_seaborn():
     )
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn function.

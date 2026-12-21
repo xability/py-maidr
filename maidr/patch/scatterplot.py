@@ -10,6 +10,7 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.scatterplot import DRAWN_POINTS, HUE_GROUP, hue_groups
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import drew_nothing, prospective_axes
 from maidr.patch.common import _draw_quietly, wrap_seaborn
 
@@ -141,7 +142,7 @@ def scatter(wrapped, instance, args, kwargs) -> Axes | PathCollection:
 wrapt.wrap_function_wrapper(Axes, "scatter", scatter)
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(_seaborn: Any) -> None:
     """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
     # Patch seaborn function.

@@ -43,6 +43,7 @@ from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.heatmap import HeatPlot
 from maidr.core.plot.prebuilt import PrebuiltPlot
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly
 from maidr.util.panel_title import remember_panel_title
 
@@ -453,7 +454,7 @@ def _axis_name(index: Any, fallback: str) -> str:
     return "-".join(names) or fallback
 
 
-@wrapt.when_imported("seaborn")
+@when_seaborn_imported
 def _patch_seaborn(seaborn: Any) -> None:
     """Patch ``ClusterGrid`` once seaborn is imported; see ``maidr/patch``."""
     grid = seaborn.matrix.ClusterGrid

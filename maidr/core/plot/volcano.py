@@ -16,6 +16,7 @@ place of the plain scatter layer the patched ``Axes.scatter`` registered.
 from __future__ import annotations
 
 import math
+import sys
 from collections.abc import Sequence
 from numbers import Real
 from typing import Any, Literal
@@ -146,8 +147,17 @@ def _missing(value: Any) -> bool:
     """
     if value is None:
         return True
-    # Imported here: ``import maidr`` alone must not load pandas.
-    import pandas as pd
+    # Asked of ``sys.modules`` rather than imported: pandas is not a
+    # requirement of maidr, and without it loaded no entry can be ``pd.NA``
+    # or a pandas ``NaT``, so NumPy's answer for a float or a datetime is
+    # the whole answer.
+    pd = sys.modules.get("pandas")
+    if pd is None:
+        if isinstance(value, (float, np.floating)):
+            return bool(np.isnan(value))
+        if isinstance(value, (np.datetime64, np.timedelta64)):
+            return bool(np.isnat(value))
+        return False
 
     if not pd.api.types.is_scalar(value):
         return False
