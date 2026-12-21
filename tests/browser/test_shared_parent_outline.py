@@ -130,8 +130,11 @@ def _walk(browser, chart: Path, keys: list[str]):
         page.goto(chart.as_uri(), wait_until="load")
         page.wait_for_function(_BUNDLE_READY, timeout=_PARSE_TIMEOUT_MS)
         page.evaluate(_ARM)
+        # The click alone puts the reader in the chart. An Enter after it
+        # was once a harmless second way in; since maidr.js 5.2 it opens the
+        # points of the column the reader is on, one at a time, and Page Up
+        # there no longer changes layer (xability/maidr#1937).
         page.click("svg[maidr]", force=True)
-        page.keyboard.press("Enter")
         page.wait_for_timeout(1_500)
         seen = []
         for key in keys:

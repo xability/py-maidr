@@ -251,6 +251,12 @@ _FIRST_SELECTOR = """() => JSON.parse(document.querySelector("svg[maidr]")
 def _first_number(spoken: str) -> float:
     import re
 
+    # The value, where the announcement names it: one point of several is
+    # announced as "Point 2 of 12, g is a, v is 3.9" since maidr.js 5.2
+    # (xability/maidr#1937), and the first number there is its place.
+    found = re.search(r"\bv is (-?\d+(?:\.\d+)?)", spoken)
+    if found:
+        return float(found.group(1))
     found = re.search(r"-?\d+(?:\.\d+)?", spoken)
     assert found, spoken
     return float(found.group(0))

@@ -354,3 +354,18 @@ def test_plotnine_s_mapped_sizes_are_not_read_off_the_marks():
 
     assert len(layer["data"]) == len(FRAME)
     assert _z(layer) == [None] * len(FRAME)
+
+
+def test_a_dropped_row_keeps_groups_and_measurements_in_step():
+    """A grouped chart with a row seaborn leaves out: both stay on their points."""
+    frame = FRAME.copy()
+    frame.loc[2, "depth"] = np.nan
+
+    ax = sns.scatterplot(data=frame, x="x", y="y", hue="team", size="depth")
+
+    layer = _point_layer(ax.figure)
+    kept = frame.drop(index=2)
+
+    assert [point["x"] for point in layer["data"]] == list(kept["x"])
+    assert _z(layer) == list(kept["depth"])
+    assert [point["zGroup"] for point in layer["data"]] == list(kept["team"])
