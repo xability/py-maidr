@@ -47,7 +47,7 @@ since selecting their row would light up every bar at that category.
 | `quad` | histogram |
 | `line`, `multi_line` | line, one series per renderer or path |
 | `step` | step |
-| `scatter`, `circle` | point |
+| `scatter`, `circle` | point, with an instrument and a view per legend group |
 | `rect` coloured through a continuous colour mapper (`linear_cmap`, `log_cmap`) | heatmap |
 | `image` of up to 10,000 cells | heatmap |
 | `wedge`, `annular_wedge` | pie, one slice per row |
@@ -336,6 +336,54 @@ p.scatter(
 
 maidr.show(p)  #<<
 ```
+
+### Scatter Plot with Groups and a Third Variable
+
+```{python}
+#| warning: false
+#| fig-alt: Scatter plot of penguin bill length against bill depth, coloured by species and sized by body mass
+
+import seaborn as sns
+from bokeh.models import ColumnDataSource, LinearInterpolator
+from bokeh.plotting import figure
+from bokeh.transform import factor_cmap, transform
+
+import maidr  #<<
+
+penguins = sns.load_dataset("penguins").dropna()
+source = ColumnDataSource(
+    penguins.rename(columns={"species": "Species", "body_mass_g": "Body Mass (g)"})
+)
+
+p = figure(
+    title="Bill Length, Bill Depth, Species and Body Mass",
+    x_axis_label="Bill Length (mm)",
+    y_axis_label="Bill Depth (mm)",
+    height=350,
+)
+p.scatter(
+    "bill_length_mm", "bill_depth_mm", source=source, alpha=0.7,
+    legend_group="Species",
+    color=factor_cmap(
+        "Species", ["#1f77b4", "#ff7f0e", "#2ca02c"],
+        ["Adelie", "Chinstrap", "Gentoo"],
+    ),
+    size=transform("Body Mass (g)", LinearInterpolator(x=[2700, 6300], y=[4, 16])),
+)
+
+maidr.show(p)  #<<
+```
+
+Points split into legend groups -- by `legend_group=`, `legend_field=`, a
+`factor_cmap` colour, or one `scatter` call per `legend_label` -- are one layer:
+each group plays an instrument of its own, and every point is announced with
+the name its legend gives it. The chart opens on all the groups together, and
+<kbd>Page Up</kbd> and <kbd>Page Down</kbd> step through one group at a time.
+A numeric column behind a continuous colour (`linear_cmap`, `log_cmap`) or
+behind `size=` or `radius=` is a third variable: it is heard as distance and
+read on each point in the data's own units -- the penguin's body mass here, not
+the size its marker was drawn at -- named by the colour bar's title or else by
+the column. Both need maidr.js 5.2 or later, which **maidr** loads by default.
 
 ### Heatmap
 
