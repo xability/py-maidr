@@ -30,10 +30,10 @@ import pytest
 from maidr.patch import _seaborn_version
 from maidr.patch._seaborn_version import (
     MIN_SEABORN,
-    _parse,
     check_seaborn_version,
     when_seaborn_imported,
 )
+from maidr.util.seaborn_version import parse
 
 
 @pytest.fixture(autouse=True)
@@ -54,7 +54,7 @@ class TestParsingAVersion:
         ],
     )
     def test_it_reads_the_leading_numbers(self, text, expected):
-        assert _parse(text) == expected
+        assert parse(text) == expected
 
     @pytest.mark.parametrize("text", ["", "unknown", "v0.13"])
     def test_an_unreadable_version_yields_nothing(self, text):
@@ -64,7 +64,7 @@ class TestParsingAVersion:
         confusing import failure than the one being replaced -- so it
         parses to nothing and the check lets the import proceed.
         """
-        assert _parse(text) == ()
+        assert parse(text) == ()
 
 
 class TestTheCheck:
