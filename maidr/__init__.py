@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"
 
 # --- Matplotlib backend activation -----------------------------------------
 # Auto-activate the maidr backend so ``plt.show()`` renders accessible HTML.

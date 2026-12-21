@@ -1,6 +1,51 @@
 # CHANGELOG
 
 
+## v2.1.0 (2026-12-21)
+
+### Build System
+
+- Make seaborn and mplfinance optional extras
+  ([#1058](https://github.com/xability/py-maidr/pull/1058),
+  [`f2f5073`](https://github.com/xability/py-maidr/commit/f2f50731204d6f8a167e030feef55639f57382a6))
+
+### Continuous Integration
+
+- **release**: Let a run by hand force the bump level
+  ([#1064](https://github.com/xability/py-maidr/pull/1064),
+  [`d495af8`](https://github.com/xability/py-maidr/commit/d495af8af15ccd76841048da7b05e14dd57644b6))
+
+### Documentation
+
+- Name the dependency change 2.1, the version it ships as
+  ([#1065](https://github.com/xability/py-maidr/pull/1065),
+  [`a28d148`](https://github.com/xability/py-maidr/commit/a28d148a9461ffa62da2147891d553f1db30a784))
+
+### Features
+
+- Raise ValueError from set_cdn_version() on an invalid pin
+  ([#1057](https://github.com/xability/py-maidr/pull/1057),
+  [`2a9e602`](https://github.com/xability/py-maidr/commit/2a9e602760b4638c39c09b4c957f186faa44cd2f))
+
+### Refactoring
+
+- Remove bundled_css_path(), maidr_css_cdn_url() and the placeholder maidr.css
+  ([#1059](https://github.com/xability/py-maidr/pull/1059),
+  [`3aed162`](https://github.com/xability/py-maidr/commit/3aed16222a1983626b7e906576ca47df972cb60f))
+
+### Breaking Changes
+
+- Maidr.bundled_css_path(), maidr.util.cdn.maidr_css_cdn_url() and the bundled maidr.css are
+  removed. Link nothing, or use maidr.bundled_math_css_path() for the math stylesheet.
+
+- Maidr.set_cdn_version() raises ValueError on an invalid pin. It warned with a FutureWarning and
+  ignored the pin before.
+
+- Pip install maidr no longer installs seaborn, mplfinance or pandas. Install maidr[seaborn] and
+  maidr[mplfinance] for their charts, and pandas for your own code. With a seaborn older than 0.13,
+  rendering a chart seaborn drew raises a RuntimeError.
+
+
 ## v2.0.0 (2026-12-14)
 
 ### Bug Fixes
