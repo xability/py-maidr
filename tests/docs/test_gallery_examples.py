@@ -1062,6 +1062,26 @@ def test_plotly_waterfall_reads_the_table_on_the_page(gallery: _Gallery) -> None
     ]
 
 
+def test_plotly_hierarchy_charts_read_identically(gallery: _Gallery) -> None:
+    """examples-plotly.qmd: "The three readings are identical" -- the treemap,
+    the sunburst and the icicle of the same tree announce the same points."""
+    treemap, sunburst, icicle = gallery[DOCS / "examples-plotly.qmd"][
+        "Hierarchy Charts: Treemap, Sunburst and Icicle [experimental]"
+    ]
+    readings = [
+        shown.layer(kind)[MaidrKey.DATA]
+        for shown, kind in (
+            (treemap, PlotType.TREEMAP),
+            (sunburst, PlotType.SUNBURST),
+            (icicle, PlotType.ICICLE),
+        )
+    ]
+
+    assert readings[0], "the treemap announces no points"
+    assert readings[1] == readings[0]
+    assert readings[2] == readings[0]
+
+
 def test_plotly_alluvial_counts_the_five_rows_as_three_flows(
     gallery: _Gallery,
 ) -> None:
