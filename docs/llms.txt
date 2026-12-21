@@ -32,7 +32,7 @@ maidr (pronounced "mader") patches matplotlib, seaborn and Plotly at import time
 - [MLflow Examples](https://py.maidr.ai/examples-mlflow.html): the training curves of MLflow runs, read by `maidr.read_mlflow_metrics(runs)` from any tracking server, and an accessible chart stored in a run, where the MLflow UI shows it, by `maidr.log_mlflow_chart(chart, "charts/loss.html")` (MLflow support is experimental)
 - [Altair Examples](https://py.maidr.ai/examples-altair.html): Altair (Vega-Lite) accessible chart examples
 - [Plot Type Stability](https://py.maidr.ai/stability.html): Which plot types are stable and which are experimental
-- [Upgrading to maidr 3.0](https://py.maidr.ai/upgrading.html): 3.0 no longer installs seaborn, mplfinance or pandas; which environments notice and what to name instead
+- [Upgrading to maidr 2.1](https://py.maidr.ai/upgrading.html): 2.1 no longer installs seaborn, mplfinance or pandas; which environments notice and what to name instead
 - [API Reference](https://py.maidr.ai/api/): show, render, save_html, stacked, close, set_backend, set_use_cdn, init_notebook, read_wandb_history, read_mlflow_metrics, log_mlflow_chart, plot_survival, Shiny, Streamlit and Gradio widgets
 
 ## Experimental plot families
