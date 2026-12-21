@@ -257,7 +257,6 @@ from .util.cdn import (  # noqa: E402
     set_cdn_version,
 )
 from .util.dependencies import (  # noqa: E402
-    bundled_css_path,
     bundled_js_path,
     bundled_math_css_path,
     maidr_js_version,
@@ -343,7 +342,6 @@ __all__ = [
     "STALE_MINOR_GAP",
     "bundle_status",
     "resolver_outcome",
-    "bundled_css_path",
     "bundled_js_path",
     "bundled_math_css_path",
     "close",

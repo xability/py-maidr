@@ -35,15 +35,13 @@ from maidr.util import dependencies as _deps
 from maidr.util.dependencies import (
     MAIDR_CSS_FILENAME,
     MAIDR_JS_FILENAME,
-    # Unused here, re-exported so `maidr_css_cdn_url`'s deprecation can tell
-    # people to call `cdn_url(MAIDR_MATH_CSS_FILENAME)` *from this module*
-    # and have both names resolve from it. `test_deprecation_names_only_
-    # importable_symbols` fails if advice names a symbol the reader cannot
-    # import where they were sent.
+    # Unused here, re-exported so ``cdn_url(MAIDR_MATH_CSS_FILENAME)`` -- the
+    # URL of the one stylesheet with rules in it, and what callers of the
+    # removed ``maidr_css_cdn_url`` were told to use instead (#333) -- has
+    # both names resolve from this module.
     MAIDR_MATH_CSS_FILENAME,  # noqa: F401
     _UNKNOWN_VERSION,
     _is_valid_version,
-    _warn_placeholder_css,
     _version_key,
 )
 from maidr.util.environment import Environment
@@ -225,8 +223,8 @@ _resolver_outcome: ResolverOutcome | None = None
 # DO NOT reference these from a render path.  ``@latest`` is the mutable
 # dist-tag whose seven-day cache lifetime is the bug this module exists to
 # fix, so emitting one into HTML silently reintroduces it.  Call
-# :func:`maidr_js_cdn_url` / :func:`maidr_css_cdn_url` / :func:`cdn_url`
-# instead — ``tests/core/test_cdn_version.py`` enforces this.
+# :func:`maidr_js_cdn_url` / :func:`cdn_url` instead —
+# ``tests/core/test_cdn_version.py`` enforces this.
 #
 # Derived from :func:`unresolved_cdn_url` rather than formatting the
 # template again, so "the unresolved URL" is spelled out in exactly one
@@ -808,45 +806,6 @@ def maidr_js_cdn_url() -> str:
         A fully qualified jsDelivr URL.
     """
     return cdn_url(MAIDR_JS_FILENAME)
-
-
-
-
-def maidr_css_cdn_url() -> str:
-    """Return the CDN URL for ``maidr.css`` at the resolved version.
-
-    .. deprecated::
-        Linking this buys nothing and will be removed, along with
-        ``maidr.css`` itself, in the next major release.  If what you
-        wanted was the stylesheet that carries rules, and you want it from
-        the CDN as this function returns it, call
-        ``cdn_url(MAIDR_MATH_CSS_FILENAME)`` -- both from this module, which
-        is also the only place this function itself is importable from.
-        :func:`bundled_math_css_path` is the local-file counterpart, and is
-        re-exported as ``maidr.bundled_math_css_path``.  Or link nothing at
-        all -- MAIDR styles its interface at runtime.
-
-    Nothing in ``maidr/`` emits this any more.  From maidr 3.75.1 the file
-    it points at is a placeholder with no rules in it, published only so
-    that ``<link>`` tags written before the split keep resolving; linking
-    it costs a request and buys nothing.  Kept for callers outside this
-    package that already build their own HTML around it.
-
-    Returns
-    -------
-    str
-        A fully qualified jsDelivr URL.
-
-    Warns
-    -----
-    FutureWarning
-        Always.  See :func:`_warn_placeholder_css` for why this category.
-    """
-    _warn_placeholder_css(
-        "maidr.util.cdn.maidr_css_cdn_url",
-        "cdn_url(MAIDR_MATH_CSS_FILENAME) from maidr.util.cdn",
-    )
-    return cdn_url(MAIDR_CSS_FILENAME)
 
 
 def _strip_v_prefix(candidate: str) -> str:
