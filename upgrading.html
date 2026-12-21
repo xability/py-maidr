@@ -7,9 +7,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
 <meta name="author" content="(x)Ability Design Lab, University of Illinois Urbana-Champaign">
-<meta name="description" content="What changes when maidr 3.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
+<meta name="description" content="What changes when maidr 2.1 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
 
-<title>Upgrading to maidr 3.0 – py-maidr</title>
+<title>Upgrading to maidr 2.1 – py-maidr</title>
 <style>
 /* Default styles provided by pandoc.
 ** See https://pandoc.org/MANUAL.html#variables-for-html for config info.
@@ -220,25 +220,25 @@ cookieconsent.run({
 
 
 <link rel="stylesheet" href="styles.css">
-<meta property="og:title" content="Upgrading to maidr 3.0 – py-maidr">
-<meta property="og:description" content="What changes when maidr 3.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
+<meta property="og:title" content="Upgrading to maidr 2.1 – py-maidr">
+<meta property="og:description" content="What changes when maidr 2.1 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
 <meta property="og:image" content="https://py.maidr.ai/media/logo.jpg">
 <meta property="og:site_name" content="py-maidr">
 <meta property="og:locale" content="en_US">
 <meta property="og:image:alt" content="MAIDR logo - Data Insight for All">
 <meta property="og:image:height" content="887">
 <meta property="og:image:width" content="1642">
-<meta name="twitter:title" content="Upgrading to maidr 3.0 – py-maidr">
-<meta name="twitter:description" content="What changes when maidr 3.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
+<meta name="twitter:title" content="Upgrading to maidr 2.1 – py-maidr">
+<meta name="twitter:description" content="What changes when maidr 2.1 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
 <meta name="twitter:image" content="https://py.maidr.ai/media/logo.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image:alt" content="MAIDR logo - Data Insight for All">
 <link rel="canonical" href="https://py.maidr.ai/upgrading.html">
-<meta name="DC.title" content="Upgrading to maidr 3.0">
+<meta name="DC.title" content="Upgrading to maidr 2.1">
 <meta name="DC.creator" content="Seo, JooYoung">
 <meta name="DC.creator" content="Venkatesh, Saairam">
 <meta name="DC.publisher" content="(x)Ability Design Lab, University of Illinois Urbana-Champaign">
-<meta name="DC.description" content="What changes when maidr 3.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
+<meta name="DC.description" content="What changes when maidr 2.1 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.">
 <meta name="DC.identifier" content="https://py.maidr.ai/upgrading.html">
 <meta name="DC.type" content="Text">
 <meta name="DC.format" content="text/html">
@@ -388,7 +388,7 @@ cookieconsent.run({
   </li>  
   <li class="nav-item">
     <a class="nav-link active" href="./upgrading.html" aria-current="page"> 
-<span class="menu-text">Upgrading to 3.0</span></a>
+<span class="menu-text">Upgrading to 2.1</span></a>
   </li>  
   <li class="nav-item">
     <a class="nav-link" href="./api/"> 
@@ -431,12 +431,12 @@ cookieconsent.run({
 
 <header id="title-block-header" class="quarto-title-block default">
 <div class="quarto-title">
-<h1 class="title">Upgrading to maidr 3.0</h1>
+<h1 class="title">Upgrading to maidr 2.1</h1>
 </div>
 
 <div>
   <div class="description">
-    What changes when maidr 3.0 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.
+    What changes when maidr 2.1 stops installing seaborn, mplfinance and pandas, which environments notice, and what to change before they do.
   </div>
 </div>
 
@@ -455,7 +455,7 @@ cookieconsent.run({
 
 <section id="what-changed" class="level2">
 <h2 class="anchored" data-anchor-id="what-changed">What changed</h2>
-<p>Up to 2.x, <code>pip install maidr</code> installed <strong>seaborn</strong> and <strong>mplfinance</strong>, and with them <strong>pandas</strong>. From 3.0 it installs none of the three. seaborn and mplfinance are optional extras, <code>maidr[seaborn]</code> and <code>maidr[mplfinance]</code>; pandas comes with either extra, or on its own.</p>
+<p>Up to 2.0, <code>pip install maidr</code> installed <strong>seaborn</strong> and <strong>mplfinance</strong>, and with them <strong>pandas</strong>. From 2.1 it installs none of the three. seaborn and mplfinance are optional extras, <code>maidr[seaborn]</code> and <code>maidr[mplfinance]</code>; pandas comes with either extra, or on its own.</p>
 <p>maidr itself does not need them. A matplotlib chart renders with none of them installed, and maidr still makes seaborn and mplfinance charts accessible whenever you have the library, however it was installed.</p>
 </section>
 <section id="who-notices" class="level2">
@@ -503,18 +503,18 @@ cookieconsent.run({
 </tbody>
 </table>
 <p>In a <code>requirements.txt</code>:</p>
-<pre class="text" data-code-line-numbers=""><code>maidr[seaborn,mplfinance]&gt;=3</code></pre>
+<pre class="text" data-code-line-numbers=""><code>maidr[seaborn,mplfinance]&gt;=2.1</code></pre>
 <p>In a <code>pyproject.toml</code>:</p>
 <div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb2" data-code-line-numbers=""><pre class="sourceCode toml code-with-copy"><code class="sourceCode toml"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="kw">[project]</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="dt">dependencies</span> <span class="op">=</span> <span class="op">[</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"maidr[seaborn]&gt;=3"</span><span class="op">,</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="st">"maidr[seaborn]&gt;=2.1"</span><span class="op">,</span></span>
 <span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="op">]</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>With uv or Poetry, give the version too, so a project locked to an earlier release moves to 3.0 rather than keeping its old lock:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" data-code-line-numbers=""><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> add <span class="st">"maidr[seaborn]&gt;=3"</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">poetry</span> add <span class="st">"maidr[seaborn]&gt;=3"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>With uv or Poetry, give the version too, so a project locked to an earlier release moves to 2.1 rather than keeping its old lock:</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb3" data-code-line-numbers=""><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> add <span class="st">"maidr[seaborn]&gt;=2.1"</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">poetry</span> add <span class="st">"maidr[seaborn]&gt;=2.1"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
 <p>In a Dockerfile or a CI step that installs packages one by one:</p>
-<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" data-code-line-numbers=""><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install <span class="st">"maidr[seaborn]&gt;=3"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
-<p>A project that is not ready can stay on 2.x with <code>maidr&lt;3</code>.</p>
+<div class="code-copy-outer-scaffold"><div class="sourceCode" id="cb4" data-code-line-numbers=""><pre class="sourceCode bash code-with-copy"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install <span class="st">"maidr[seaborn]&gt;=2.1"</span></span></code></pre></div><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></div>
+<p>A project that is not ready can stay on 2.0 with <code>maidr&lt;2.1</code>.</p>
 </section>
 <section id="check-before-you-deploy" class="level2">
 <h2 class="anchored" data-anchor-id="check-before-you-deploy">Check before you deploy</h2>

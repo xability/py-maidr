@@ -1386,42 +1386,42 @@
   {
     "objectID": "upgrading.html",
     "href": "upgrading.html",
-    "title": "Upgrading to maidr 3.0",
+    "title": "Upgrading to maidr 2.1",
     "section": "",
-    "text": "Up to 2.x, pip install maidr installed seaborn and mplfinance, and with them pandas. From 3.0 it installs none of the three. seaborn and mplfinance are optional extras, maidr[seaborn] and maidr[mplfinance]; pandas comes with either extra, or on its own.\nmaidr itself does not need them. A matplotlib chart renders with none of them installed, and maidr still makes seaborn and mplfinance charts accessible whenever you have the library, however it was installed."
+    "text": "Up to 2.0, pip install maidr installed seaborn and mplfinance, and with them pandas. From 2.1 it installs none of the three. seaborn and mplfinance are optional extras, maidr[seaborn] and maidr[mplfinance]; pandas comes with either extra, or on its own.\nmaidr itself does not need them. A matplotlib chart renders with none of them installed, and maidr still makes seaborn and mplfinance charts accessible whenever you have the library, however it was installed."
   },
   {
     "objectID": "upgrading.html#what-changed",
     "href": "upgrading.html#what-changed",
-    "title": "Upgrading to maidr 3.0",
+    "title": "Upgrading to maidr 2.1",
     "section": "",
-    "text": "Up to 2.x, pip install maidr installed seaborn and mplfinance, and with them pandas. From 3.0 it installs none of the three. seaborn and mplfinance are optional extras, maidr[seaborn] and maidr[mplfinance]; pandas comes with either extra, or on its own.\nmaidr itself does not need them. A matplotlib chart renders with none of them installed, and maidr still makes seaborn and mplfinance charts accessible whenever you have the library, however it was installed."
+    "text": "Up to 2.0, pip install maidr installed seaborn and mplfinance, and with them pandas. From 2.1 it installs none of the three. seaborn and mplfinance are optional extras, maidr[seaborn] and maidr[mplfinance]; pandas comes with either extra, or on its own.\nmaidr itself does not need them. A matplotlib chart renders with none of them installed, and maidr still makes seaborn and mplfinance charts accessible whenever you have the library, however it was installed."
   },
   {
     "objectID": "upgrading.html#who-notices",
     "href": "upgrading.html#who-notices",
-    "title": "Upgrading to maidr 3.0",
+    "title": "Upgrading to maidr 2.1",
     "section": "Who notices",
     "text": "Who notices\nAn environment you upgrade in place does not. pip install -U maidr does not uninstall anything, so seaborn, mplfinance and pandas stay where they are.\nAn environment built from scratch does, the next time it is built, even though your code has not changed:\n\na new virtual environment, a CI job or a Docker image that runs pip install maidr or pip install -r requirements.txt;\na hosted app that installs your requirements on every deploy, such as a Shiny, Streamlit or Gradio app;\na project whose lockfile is regenerated (uv lock, poetry lock): the new lockfile no longer lists the three unless something else needs them, and uv sync then removes them from the environment as well.\n\nThere, import seaborn, import mplfinance or import pandas in your own code fails with ModuleNotFoundError."
   },
   {
     "objectID": "upgrading.html#what-to-change",
     "href": "upgrading.html#what-to-change",
-    "title": "Upgrading to maidr 3.0",
+    "title": "Upgrading to maidr 2.1",
     "section": "What to change",
-    "text": "What to change\nName what your code imports, next to maidr:\n\n\n\nYour code uses\nInstall\n\n\n\n\nseaborn\nmaidr[seaborn]\n\n\nmplfinance\nmaidr[mplfinance]\n\n\nboth\nmaidr[seaborn,mplfinance]\n\n\npandas, without seaborn or mplfinance\nmaidr and pandas\n\n\nmatplotlib alone\nmaidr, as before\n\n\n\nIn a requirements.txt:\nmaidr[seaborn,mplfinance]&gt;=3\nIn a pyproject.toml:\n[project]\ndependencies = [\n    \"maidr[seaborn]&gt;=3\",\n]\nWith uv or Poetry, give the version too, so a project locked to an earlier release moves to 3.0 rather than keeping its old lock:\nuv add \"maidr[seaborn]&gt;=3\"\npoetry add \"maidr[seaborn]&gt;=3\"\nIn a Dockerfile or a CI step that installs packages one by one:\npip install \"maidr[seaborn]&gt;=3\"\nA project that is not ready can stay on 2.x with maidr&lt;3."
+    "text": "What to change\nName what your code imports, next to maidr:\n\n\n\nYour code uses\nInstall\n\n\n\n\nseaborn\nmaidr[seaborn]\n\n\nmplfinance\nmaidr[mplfinance]\n\n\nboth\nmaidr[seaborn,mplfinance]\n\n\npandas, without seaborn or mplfinance\nmaidr and pandas\n\n\nmatplotlib alone\nmaidr, as before\n\n\n\nIn a requirements.txt:\nmaidr[seaborn,mplfinance]&gt;=2.1\nIn a pyproject.toml:\n[project]\ndependencies = [\n    \"maidr[seaborn]&gt;=2.1\",\n]\nWith uv or Poetry, give the version too, so a project locked to an earlier release moves to 2.1 rather than keeping its old lock:\nuv add \"maidr[seaborn]&gt;=2.1\"\npoetry add \"maidr[seaborn]&gt;=2.1\"\nIn a Dockerfile or a CI step that installs packages one by one:\npip install \"maidr[seaborn]&gt;=2.1\"\nA project that is not ready can stay on 2.0 with maidr&lt;2.1."
   },
   {
     "objectID": "upgrading.html#check-before-you-deploy",
     "href": "upgrading.html#check-before-you-deploy",
-    "title": "Upgrading to maidr 3.0",
+    "title": "Upgrading to maidr 2.1",
     "section": "Check before you deploy",
     "text": "Check before you deploy\nBuild the environment the way your deploy does, in a new virtual environment, and import your code there. A missing library fails here rather than in production:\npython -m venv maidr-check\nmaidr-check/bin/python -m pip install -r requirements.txt\nmaidr-check/bin/python -c \"import your_module\"\nName the module your charts are drawn in. If you have tests, running them with that interpreter checks more. Importing a script that does its work at the top level runs it: a Streamlit app, or a Gradio app that calls launch(), starts its server. Stop it once it is up; reaching that point means the imports worked.\nOn Windows the interpreter is maidr-check\\Scripts\\python.exe rather than maidr-check/bin/python.\nWith uv, make the environment with uv venv maidr-check and install into it with uv pip install --python maidr-check/bin/python -r requirements.txt."
   },
   {
     "objectID": "upgrading.html#an-older-seaborn",
     "href": "upgrading.html#an-older-seaborn",
-    "title": "Upgrading to maidr 3.0",
+    "title": "Upgrading to maidr 2.1",
     "section": "An older seaborn",
     "text": "An older seaborn\nmaidr[seaborn] asks for seaborn 0.13 or later, which is what maidr’s seaborn support reads. Without the extra, pip no longer checks the version, so an environment can keep an older seaborn that something else installed.\nmaidr then leaves seaborn unpatched and warns once, at the import, and import seaborn keeps working. A chart drawn with matplotlib alone renders as before. A chart seaborn drew would be read only through the matplotlib calls seaborn makes, which can miss or misread it, so rendering it raises a RuntimeError that names the version installed. In a notebook the error shows where the chart would have been.\nmaidr knows a chart was drawn with seaborn through seaborn’s plotting calls, such as sns.barplot, and its grids. Two cases go unnoticed and render without the error: a function imported by name before import maidr (from seaborn import barplot), and charts drawn with seaborn.objects.\nUpgrade with:\npip install -U \"maidr[seaborn]\""
   },
@@ -3174,7 +3174,7 @@
     "href": "index.html#installation",
     "title": "py-maidr: Accessible Data Visualization for Python",
     "section": "Installation",
-    "text": "Installation\nPython 3.9 or later is required to use maidr; the package is tested on 3.9 through 3.13. On an older interpreter pip reports that no matching distribution was found, rather than installing a version that cannot work. After installing Python, you can install maidr using the following commands in your terminal:\n# install the latest release from PyPI\npip install -U maidr\nseaborn and mplfinance are optional extras, so pip install maidr installs neither. Install them with maidr to make their charts accessible:\n# seaborn charts\npip install -U \"maidr[seaborn]\"\n\n# mplfinance candlestick charts\npip install -U \"maidr[mplfinance]\"\npandas, which used to come with seaborn and mplfinance, does not come with pip install maidr either. If your own code imports pandas, install it with one of those extras or on its own with pip install pandas.\n# or install the development version from GitHub\npip install -U git+https://github.com/xability/py-maidr.git\nUpgrading from maidr 2.x or earlier? 3.0 no longer installs seaborn, mplfinance or pandas, so an environment built from scratch needs them named. See Upgrading to maidr 3.0."
+    "text": "Installation\nPython 3.9 or later is required to use maidr; the package is tested on 3.9 through 3.13. On an older interpreter pip reports that no matching distribution was found, rather than installing a version that cannot work. After installing Python, you can install maidr using the following commands in your terminal:\n# install the latest release from PyPI\npip install -U maidr\nseaborn and mplfinance are optional extras, so pip install maidr installs neither. Install them with maidr to make their charts accessible:\n# seaborn charts\npip install -U \"maidr[seaborn]\"\n\n# mplfinance candlestick charts\npip install -U \"maidr[mplfinance]\"\npandas, which used to come with seaborn and mplfinance, does not come with pip install maidr either. If your own code imports pandas, install it with one of those extras or on its own with pip install pandas.\n# or install the development version from GitHub\npip install -U git+https://github.com/xability/py-maidr.git\nUpgrading from maidr 2.0 or earlier? 2.1 no longer installs seaborn, mplfinance or pandas, so an environment built from scratch needs them named. See Upgrading to maidr 2.1."
   },
   {
     "objectID": "index.html#getting-started",
