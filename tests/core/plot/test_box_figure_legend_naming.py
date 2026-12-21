@@ -21,13 +21,13 @@ boxenplot    on the figure   **absent**             ``"a"``  ``"a"``  ...
 
 So the two halves fail differently, and the boxen half is the worse one.
 
-``BoxPlot`` names each box by matching its drawn colour against a swatch,
+``BoxPlot`` names each box by matching its drawn color against a swatch,
 through :func:`~maidr.util.legend_names.names_for`, which already reads the
 chosen legend -- so only the *variable*'s name was dropped. A reader was
 told which side of a grouping each box was on and never told what the
 grouping was.
 
-``BoxenPlot`` cannot match on colour: a ladder is many boxes shading from
+``BoxenPlot`` cannot match on color: a ladder is many boxes shading from
 dark to light, so its level comes from its rank in the dodge lattice looked
 up in the legend's own list of names. With no axes legend that list was
 empty, and **every ladder in a category was announced identically** -- two
@@ -76,11 +76,11 @@ def _moved_to_the_figure(draw, title: str = "g") -> plt.Figure:
 
     The swatches are the *drawn* ones. That is what makes this the real case
     rather than a stand-in: a grid's ``add_legend()`` gathers the panels' own
-    handles, so the colour match that names a box still holds and only the
+    handles, so the color match that names a box still holds and only the
     legend's owner has changed. Handing it fresh patches instead would break
     the match for a reason that has nothing to do with where the legend is --
     seaborn desaturates a box's face, so a stand-in swatch in the palette
-    colour names nothing.
+    color names nothing.
     """
     figure, ax = plt.subplots()
     draw(ax)
@@ -99,7 +99,7 @@ def _schema(figure: plt.Figure) -> dict:
 
 
 def _boxes(figure: plt.Figure) -> list[str]:
-    """Each drawn box's own name, in drawing order."""
+    """Each drawn box's own name, in the order the boxes are read."""
     return [str(entry["z"]) for entry in _schema(figure)["data"]]
 
 
@@ -123,7 +123,7 @@ def test_a_box_chart_still_names_each_box_from_that_same_legend():
     # Asserted beside the label rather than assumed: the point of the fix is
     # that both now come from one legend, and a change that moved only the
     # title would pass the test above while leaving them on two.
-    assert _boxes(_moved_to_the_figure(_box)) == ["a, p", "b, p", "a, q", "b, q"]
+    assert _boxes(_moved_to_the_figure(_box)) == ["a, p", "a, q", "b, p", "b, q"]
 
 
 def test_a_boxen_chart_names_its_variable_from_a_legend_moved_to_the_figure():
@@ -171,11 +171,11 @@ def test_the_axes_own_legend_still_wins_over_the_figures(draw):
 
 @pytest.mark.parametrize(
     ("draw", "categories"),
-    # The two classes walk their boxes in different orders -- `BoxPlot` reads
-    # matplotlib's `bxp` output, level by level, and `BoxenPlot` reads the
-    # dodge lattice, category by category -- so the expected order is named
-    # per class rather than accepted either way.
-    [(_box, ["a", "b", "a", "b"]), (_boxen, ["a", "a", "b", "b"])],
+    # Both classes walk their boxes category by category, as they stand:
+    # `BoxPlot` sorts matplotlib's `bxp` output, drawn level by level, by
+    # where each box stands, and `BoxenPlot` reads the dodge lattice. The
+    # order is still named per class rather than accepted either way.
+    [(_box, ["a", "a", "b", "b"]), (_boxen, ["a", "a", "b", "b"])],
     ids=["box", "boxen"],
 )
 def test_a_chart_with_no_legend_names_nothing_rather_than_something(draw, categories):
@@ -193,7 +193,7 @@ def test_a_chart_with_no_legend_names_nothing_rather_than_something(draw, catego
 @pytest.mark.parametrize("draw", [_box, _boxen], ids=["box", "boxen"])
 def test_two_figure_legends_name_nothing_rather_than_one_of_them(draw):
     # Also `legend_of`'s: two figure legends cannot say which names this
-    # axes' colours, and a confident wrong name is worse than none. Asserted
+    # axes' colors, and a confident wrong name is worse than none. Asserted
     # for both classes because both now route through it.
     figure, ax = plt.subplots()
     draw(ax)

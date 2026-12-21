@@ -22,6 +22,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
 from maidr.util.dependencies import read_bundled_js  # noqa: E402
+import maidr.widget._document as document  # noqa: E402
 from maidr.widget.streamlit import maidr_html, render_maidr  # noqa: E402
 
 #: A slice of the real bundle, so "is the bundle inlined?" is answered by
@@ -103,12 +104,15 @@ def test_each_cdn_mode_ships_the_source_it_promises(
 ):
     """Every mode must put a real source for maidr.js in the string.
 
-    ``use_cdn=False`` has to inline: serialising to HTML is what makes the
+    ``use_cdn=False`` has to inline: serializing to HTML is what makes the
     embed possible, and it drops ``HTMLDependency`` children on the way,
     so a reference to the bundle would not survive the trip.
     """
     html = maidr_html(bar_axes, use_cdn=use_cdn)
-    assert ("cdn.jsdelivr" in html) is expect_cdn
+    # The maidr loader URL rather than the bare host: the inlined bundle
+    # names jsDelivr itself, for the DotPad SDK it fetches on first connect
+    # (#771), so the host alone is in every offline document too.
+    assert ("cdn.jsdelivr.net/npm/maidr" in html) is expect_cdn
     assert (_BUNDLE_HEAD in html) is expect_inline_bundle
 
 
@@ -120,7 +124,6 @@ def test_offline_bundle_precedes_the_bootstrap(bar_axes):
 
 def test_a_chart_with_no_runtime_warns(bar_axes, monkeypatch):
     """The silent failure this library can least afford gets a loud check."""
-    import maidr.widget.streamlit as widget
 
     class _Bare:
         """A rendered tag that carries no source for maidr.js."""
@@ -130,8 +133,8 @@ def test_a_chart_with_no_runtime_warns(bar_axes, monkeypatch):
 
     # Both halves are needed: the render supplies nothing, and the inline
     # fallback that would otherwise rescue it is unavailable too.
-    monkeypatch.setattr(widget, "inline_bundle_tags", lambda: None)
-    monkeypatch.setattr(widget.maidr, "render", lambda *a, **k: _Bare())
+    monkeypatch.setattr(document, "inline_bundle_tags", lambda: None)
+    monkeypatch.setattr(document.maidr, "render", lambda *a, **k: _Bare())
 
     with pytest.warns(UserWarning, match="no source for maidr.js"):
         maidr_html(bar_axes, use_cdn=False)
@@ -151,8 +154,90 @@ def test_render_maidr_prefers_st_iframe(bar_axes, monkeypatch):
     assert len(st.iframe.calls) == 1
     assert v1.html.calls == []
     (args, kwargs) = st.iframe.calls[0]
-    assert "cdn.jsdelivr" in args[0]
+    assert "cdn.jsdelivr.net/npm/maidr" in args[0]
     assert kwargs == {"width": "stretch", "height": "content", "tab_index": None}
+
+
+def _stub_iframe_with_alt(monkeypatch):
+    """Install a streamlit whose ``st.iframe`` takes ``alt`` (Streamlit #17040)."""
+    st, _v1 = _stub_streamlit(monkeypatch, with_iframe=True)
+    calls: list = []
+
+    def iframe(src, *, width="stretch", height="content", tab_index=None, alt=None):
+        calls.append({"alt": alt, "tab_index": tab_index})
+
+    st.iframe = iframe
+    return calls
+
+
+def test_the_frame_is_named_after_its_chart(bar_axes, monkeypatch):
+    """Where ``st.iframe`` takes ``alt``, the frame is named for the chart.
+
+    Without it every chart on the page is announced as "st.iframe", so a
+    screen-reader user tabbing a dashboard cannot tell them apart (#461).
+    The name is the one py-maidr gives its own frames.
+    """
+    calls = _stub_iframe_with_alt(monkeypatch)
+    bar_axes.set_title("Sales by region")
+
+    render_maidr(bar_axes, use_cdn=True)
+
+    assert calls[0]["alt"] == "Sales by region, accessible chart"
+
+
+def test_an_untitled_chart_still_gets_a_name(bar_axes, monkeypatch):
+    """No title still beats "st.iframe": it says the frame holds a chart."""
+    calls = _stub_iframe_with_alt(monkeypatch)
+
+    render_maidr(bar_axes, use_cdn=True)
+
+    assert calls[0]["alt"] == "Accessible chart"
+
+
+def test_plotly_and_altair_charts_are_named_too(monkeypatch):
+    """Every renderer hands its title over, not only matplotlib's."""
+    go = pytest.importorskip("plotly.graph_objects")
+    alt = pytest.importorskip("altair")
+    import pandas as pd
+
+    calls = _stub_iframe_with_alt(monkeypatch)
+    fig = go.Figure(go.Bar(x=["a", "b"], y=[1, 2]))
+    fig.update_layout(title="Plotly title")
+    chart = (
+        alt.Chart(pd.DataFrame({"x": ["a", "b"], "y": [1, 2]}))
+        .mark_bar()
+        .encode(x="x", y="y")
+        .properties(title="Altair title")
+    )
+
+    render_maidr(fig, use_cdn=True)
+    render_maidr(chart)
+
+    assert [c["alt"] for c in calls] == [
+        "Plotly title, accessible chart",
+        "Altair title, accessible chart",
+    ]
+
+
+def test_alt_is_not_passed_to_a_streamlit_without_it(bar_axes, monkeypatch):
+    """Streamlit before #17040 would reject the keyword outright."""
+    st, _v1 = _stub_streamlit(monkeypatch, with_iframe=True)
+    calls: list = []
+
+    def iframe(src, *, width="stretch", height="content", tab_index=None):
+        calls.append(tab_index)
+
+    st.iframe = iframe
+
+    render_maidr(bar_axes, use_cdn=True)
+
+    assert calls == [None]
+
+
+def test_maidr_html_is_unchanged_by_the_title(bar_axes):
+    """The title rides on the Python object, never in the markup."""
+    bar_axes.set_title("Sales by region")
+    assert "_maidr_chart_title" not in maidr_html(bar_axes, use_cdn=True)
 
 
 def test_render_maidr_falls_back_to_components_html(bar_axes, monkeypatch):
@@ -169,7 +254,7 @@ def test_render_maidr_falls_back_to_components_html(bar_axes, monkeypatch):
 
 
 def test_legacy_fallback_passes_an_integer_height_through(bar_axes, monkeypatch):
-    """An explicit int height is honoured rather than replaced."""
+    """An explicit int height is honored rather than replaced."""
     _st, v1 = _stub_streamlit(monkeypatch, with_iframe=False)
 
     render_maidr(bar_axes, height=321, width=654, use_cdn=True)
@@ -180,7 +265,7 @@ def test_legacy_fallback_passes_an_integer_height_through(bar_axes, monkeypatch)
 
 
 def test_tab_index_is_passed_through_verbatim(bar_axes, monkeypatch):
-    """The default is the browser's, and an explicit value is honoured.
+    """The default is the browser's, and an explicit value is honored.
 
     An iframe's contents already take part in sequential focus navigation
     and maidr gives the chart its own tab stop, so the frame does not need
@@ -251,10 +336,8 @@ def test_legacy_fallback_forwards_tab_index_when_supported(bar_axes, monkeypatch
     assert v1.calls[0]["tab_index"] == 5
 
 
-def test_legacy_fallback_says_so_when_tab_index_cannot_be_set(
-    bar_axes, monkeypatch
-):
-    """Older still: the argument cannot be honoured, so it is not dropped mutely."""
+def test_legacy_fallback_says_so_when_tab_index_cannot_be_set(bar_axes, monkeypatch):
+    """Older still: the argument cannot be honored, so it is not dropped mutely."""
     v1 = _stub_legacy_html(monkeypatch, accepts_tab_index=False)
 
     with pytest.warns(UserWarning, match="too old to set tab_index"):
@@ -264,7 +347,7 @@ def test_legacy_fallback_says_so_when_tab_index_cannot_be_set(
 
 
 def test_legacy_fallback_is_quiet_when_tab_index_is_unset(bar_axes, monkeypatch):
-    """Nothing to honour, so nothing to warn about."""
+    """Nothing to honor, so nothing to warn about."""
     _stub_legacy_html(monkeypatch, accepts_tab_index=False)
 
     with warnings.catch_warnings(record=True) as caught:
@@ -274,23 +357,23 @@ def test_legacy_fallback_is_quiet_when_tab_index_is_unset(bar_axes, monkeypatch)
     assert not [w for w in caught if "tab_index" in str(w.message)]
 
 
-def test_a_chart_that_only_loads_maidr_remotely_is_not_inlined(
-    bar_axes, monkeypatch
-):
-    """The Altair shape: ``use_cdn=False`` cannot be honoured, so say so.
+def test_a_chart_that_only_loads_maidr_remotely_is_not_inlined(bar_axes, monkeypatch):
+    """The Altair shape: ``use_cdn=False`` cannot be honored, so say so.
 
     ``maidr.render`` hands an Altair chart to the Vega-Lite adapter before
     ``use_cdn`` is consulted, so the chart already names a remote runtime.
     Inlining on top of that adds ~1.9 MB the page never loads while still
     requiring the network.
     """
-    import maidr.widget.streamlit as widget
 
     class _Remote:
         def get_html_string(self):
-            return '<div><script src="https://cdn.example/maidr@1/vegalite.js">' "</script></div>"
+            return (
+                '<div><script src="https://cdn.example/maidr@1/vegalite.js">'
+                "</script></div>"
+            )
 
-    monkeypatch.setattr(widget.maidr, "render", lambda *a, **k: _Remote())
+    monkeypatch.setattr(document.maidr, "render", lambda *a, **k: _Remote())
 
     _stub_streamlit(monkeypatch, with_iframe=True)
 
@@ -300,39 +383,36 @@ def test_a_chart_that_only_loads_maidr_remotely_is_not_inlined(
         lambda: maidr_html(bar_axes, use_cdn=False),
         lambda: render_maidr(bar_axes, use_cdn=False),
     ):
-        with pytest.warns(UserWarning, match="cannot be honoured") as caught:
+        with pytest.warns(UserWarning, match="cannot be honored") as caught:
             call()
-        assert caught[0].filename == __file__, (
-            f"warning was blamed on {caught[0].filename}, not the caller"
-        )
+        assert (
+            caught[0].filename == __file__
+        ), f"warning was blamed on {caught[0].filename}, not the caller"
 
     assert _BUNDLE_HEAD not in maidr_html(bar_axes, use_cdn=False)
 
 
-def test_an_empty_bundle_does_not_vouch_for_a_missing_runtime(
-    bar_axes, monkeypatch
-):
+def test_an_empty_bundle_does_not_vouch_for_a_missing_runtime(bar_axes, monkeypatch):
     """A zero-byte bundle must not silence the no-runtime warning.
 
     A marker sliced from an empty file is ``""``, which is a substring of
     every string -- so a naive check would report a runtime present for a
     chart that has none, which is the one thing the check exists to catch.
     """
-    import maidr.widget.streamlit as widget
 
     class _Bare:
         def get_html_string(self):
             return "<div>no runtime here</div>"
 
-    monkeypatch.setattr(widget, "read_bundled_js", lambda: "")
-    monkeypatch.setattr(widget, "inline_bundle_tags", lambda: None)
-    monkeypatch.setattr(widget.maidr, "render", lambda *a, **k: _Bare())
-    widget._bundle_marker.cache_clear()
+    monkeypatch.setattr(document, "read_bundled_js", lambda: "")
+    monkeypatch.setattr(document, "inline_bundle_tags", lambda: None)
+    monkeypatch.setattr(document.maidr, "render", lambda *a, **k: _Bare())
+    document._bundle_marker.cache_clear()
     try:
         with pytest.warns(UserWarning, match="no source for maidr.js"):
             maidr_html(bar_axes, use_cdn=False)
     finally:
-        widget._bundle_marker.cache_clear()
+        document._bundle_marker.cache_clear()
 
 
 def test_the_no_runtime_warning_blames_the_caller_not_the_library(
@@ -344,17 +424,16 @@ def test_the_no_runtime_warning_blames_the_caller_not_the_library(
     a fixed ``stacklevel`` is right for one entry point and wrong for the
     other -- and the one it was wrong for is the documented one.
     """
-    import maidr.widget.streamlit as widget
 
     class _Bare:
         def get_html_string(self):
             return "<div>no runtime here</div>"
 
     _stub_streamlit(monkeypatch, with_iframe=True)
-    monkeypatch.setattr(widget, "inline_bundle_tags", lambda: None)
-    monkeypatch.setattr(widget.maidr, "render", lambda *a, **k: _Bare())
+    monkeypatch.setattr(document, "inline_bundle_tags", lambda: None)
+    monkeypatch.setattr(document.maidr, "render", lambda *a, **k: _Bare())
 
-    library = widget.__file__
+    library = document.__file__
 
     for call in (
         lambda: maidr_html(bar_axes, use_cdn=False),
@@ -362,9 +441,9 @@ def test_the_no_runtime_warning_blames_the_caller_not_the_library(
     ):
         with pytest.warns(UserWarning, match="no source for maidr.js") as caught:
             call()
-        assert caught[0].filename != library, (
-            f"warning was blamed on the library itself, at line {caught[0].lineno}"
-        )
+        assert (
+            caught[0].filename != library
+        ), f"warning was blamed on the library itself, at line {caught[0].lineno}"
         assert caught[0].filename == __file__
 
 
@@ -376,7 +455,6 @@ def test_an_unrelated_cdn_script_does_not_vouch_for_maidr(bar_axes, monkeypatch)
     could not be read would have had its no-runtime warning suppressed by a
     script tag belonging to a different library.
     """
-    import maidr.widget.streamlit as widget
 
     class _PlotlyOnly:
         def get_html_string(self):
@@ -385,15 +463,15 @@ def test_an_unrelated_cdn_script_does_not_vouch_for_maidr(bar_axes, monkeypatch)
                 "</script><div>chart</div></div>"
             )
 
-    monkeypatch.setattr(widget, "inline_bundle_tags", lambda: None)
-    monkeypatch.setattr(widget.maidr, "render", lambda *a, **k: _PlotlyOnly())
+    monkeypatch.setattr(document, "inline_bundle_tags", lambda: None)
+    monkeypatch.setattr(document.maidr, "render", lambda *a, **k: _PlotlyOnly())
 
     with pytest.warns(UserWarning, match="no source for maidr.js"):
         maidr_html(bar_axes, use_cdn=False)
 
 
 @pytest.mark.parametrize("use_cdn", [True, "auto"])
-def test_a_normal_render_is_recognised_as_having_a_runtime(bar_axes, use_cdn):
+def test_a_normal_render_is_recognized_as_having_a_runtime(bar_axes, use_cdn):
     """The runtime check must not fire on the ordinary path.
 
     matplotlib and Plotly build the script element in JavaScript, so the
@@ -450,7 +528,7 @@ def test_a_real_streamlit_app_embeds_the_chart_as_srcdoc(monkeypatch):
     assert proto.srcdoc, "no document reached the frame"
     # The chart and its runtime both have to survive the trip.
     assert "maidr=" in proto.srcdoc
-    assert "cdn.jsdelivr" in proto.srcdoc
+    assert "cdn.jsdelivr.net/npm/maidr" in proto.srcdoc
 
 
 def test_a_real_streamlit_app_leaves_tab_index_unset(monkeypatch):
@@ -485,14 +563,14 @@ def test_tab_index_support_is_detected_on_the_real_streamlit():
     pytest.importorskip("streamlit")
     import streamlit.components.v1 as components
 
-    from maidr.widget.streamlit import _accepts_tab_index
+    from maidr.widget.streamlit import _accepts
 
     # Whatever the answer, it must be the true one for this install.
     expected = "tab_index" in inspect.signature(components.html).parameters
-    assert _accepts_tab_index(components.html) is expected
-    assert hasattr(components.html, "__wrapped__"), (
-        "streamlit stopped wrapping components.html; re-check the probe"
-    )
+    assert _accepts(components.html, "tab_index") is expected
+    assert hasattr(
+        components.html, "__wrapped__"
+    ), "streamlit stopped wrapping components.html; re-check the probe"
     assert expected is True, "this streamlit should support tab_index"
 
 
@@ -509,7 +587,7 @@ def test_tab_index_support_is_detected_on_the_real_streamlit():
 )
 def test_only_a_maidr_package_url_counts_as_a_runtime(url, is_maidr):
     """The runtime check names the package, not just the letters in it."""
-    from maidr.widget.streamlit import _references_maidr_runtime
+    from maidr.widget._document import _references_maidr_runtime
 
     assert _references_maidr_runtime(f'<script src="{url}"></script>') is is_maidr
 
@@ -524,14 +602,14 @@ def test_the_resolved_mode_is_the_one_the_chart_was_built_with(bar_axes, monkeyp
     import maidr.widget.streamlit as widget
 
     seen = []
-    real_render = widget.maidr.render
+    real_render = document.maidr.render
 
-    def spy(plot, use_cdn=None):
+    def spy(plot, use_cdn=None, **kwargs):
         seen.append(use_cdn)
-        return real_render(plot, use_cdn=use_cdn)
+        return real_render(plot, use_cdn=use_cdn, **kwargs)
 
-    monkeypatch.setattr(widget.maidr, "render", spy)
-    monkeypatch.setattr(widget.maidr, "get_use_cdn", lambda: "auto")
+    monkeypatch.setattr(document.maidr, "render", spy)
+    monkeypatch.setattr(document.maidr, "get_use_cdn", lambda: "auto")
 
     widget.maidr_html(bar_axes)
 
@@ -559,7 +637,7 @@ def test_the_resolved_mode_is_the_one_the_chart_was_built_with(bar_axes, monkeyp
 def test_import_error_advice_matches_the_failure(
     bar_axes, monkeypatch, error, expected
 ):
-    """"Install the extra" is wrong advice for a package already installed."""
+    """ "Install the extra" is wrong advice for a package already installed."""
     import builtins
 
     real_import = builtins.__import__
@@ -681,10 +759,382 @@ def test_an_axes_less_current_figure_is_still_resolved_only_once(monkeypatch):
 
     monkeypatch.setattr(pyplot, "gcf", counting_gcf)
     try:
-        with pytest.raises(Exception):  # noqa: B017 - what it raises is not the point
+        # A figure with no axes used to raise out of the entry point; since
+        # #694 it reaches the same warn-and-fall-back path as a figure with
+        # an empty axes. What comes out is not the point -- the count is.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
             maidr_html(use_cdn=True)
     finally:
         monkeypatch.setattr(pyplot, "gcf", real_gcf)
         plt.close("all")
 
     assert calls == [1], f"the current figure was resolved {len(calls)} times"
+
+
+# ---------------------------------------------------------------------------
+# The current-figure default (#713)
+# ---------------------------------------------------------------------------
+
+
+def test_no_plot_warns_and_blames_the_caller(bar_axes, monkeypatch):
+    """Rendering with no plot still works, and says what it fell back on.
+
+    ``plt.gcf()`` is process-global and Streamlit runs each session on its
+    own thread, so a render that resolves it can serve one session another
+    session's chart -- silently, since the render succeeds.  The default
+    is kept, because it is ``maidr.render``'s and scripts rely on it, but
+    it is not kept quiet.  Both entry points, because they sit at
+    different call depths and the warning has to land on the user's line
+    from either.
+    """
+    st, _v1 = _stub_streamlit(monkeypatch, with_iframe=True)
+    # ``bar_axes`` is what makes there be a current figure to fall back to.
+    assert plt.gcf() is bar_axes.figure
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        html = maidr_html(use_cdn=True)
+    fallbacks = [w for w in caught if "current figure" in str(w.message)]
+    assert len(fallbacks) == 1, [str(w.message) for w in caught]
+    assert issubclass(fallbacks[0].category, UserWarning)
+    assert (
+        fallbacks[0].filename == __file__
+    ), f"warning was blamed on {fallbacks[0].filename}, not the caller"
+    # The default still renders the current figure; the warning is not a refusal.
+    assert "maidr=" in html
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        render_maidr(use_cdn=True)
+    fallbacks = [w for w in caught if "current figure" in str(w.message)]
+    assert len(fallbacks) == 1, [str(w.message) for w in caught]
+    assert (
+        fallbacks[0].filename == __file__
+    ), f"warning was blamed on {fallbacks[0].filename}, not the caller"
+    assert "maidr=" in st.iframe.calls[0][0][0]
+
+
+def test_an_explicit_plot_does_not_warn(bar_axes):
+    """The warning is about the fallback, not about rendering."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        maidr_html(bar_axes, use_cdn=True)
+    assert not [w for w in caught if "current figure" in str(w.message)]
+
+
+# ---------------------------------------------------------------------------
+# The same chart is the same string on every rerun (#460)
+# ---------------------------------------------------------------------------
+
+#: A uuid, the shape of the ids py-maidr mints.
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def _bar(ax):
+    ax.bar(["a", "b"], [1, 2])
+    ax.set_title("Sales by region")
+
+
+def _line_and_scatter(ax):
+    ax.plot([1, 2, 3], [1, 3, 2])
+    ax.scatter([1, 2, 3], [3, 1, 2])
+
+
+def _box(ax):
+    ax.boxplot([[1, 2, 3, 9], [4, 5, 6]])
+
+
+def _heat(ax):
+    import seaborn as sns
+
+    sns.heatmap([[1, 2, 3], [4, 5, 6]], ax=ax)
+
+
+def _violin(ax):
+    import seaborn as sns
+
+    sns.violinplot(x=[1, 2, 2, 3, 5], ax=ax)
+
+
+def _hatched_bar(ax):
+    ax.bar(["a", "b"], [1, 2], hatch="//")
+
+
+def _imshow(ax):
+    ax.imshow([[1, 2, 3], [4, 5, 6]])
+
+
+#: Between them, every kind of id a render mints: gids and selector ids,
+#: schema ids in the SVG's attribute, and matplotlib's clip paths, markers,
+#: path collections, hatches and images -- so a matplotlib release that
+#: changes one of those prefixes fails here rather than in a reader's frame.
+_CHARTS = [_bar, _line_and_scatter, _box, _heat, _violin, _hatched_bar, _imshow]
+
+
+def _html_of(draw, use_cdn=True, **kwargs) -> str:
+    """Build the chart ``draw`` describes on a new figure, as a rerun does."""
+    fig, ax = plt.subplots()
+    try:
+        draw(ax, **kwargs)
+        return maidr_html(ax, use_cdn=use_cdn)
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("draw", _CHARTS, ids=lambda draw: draw.__name__[1:])
+def test_an_unchanged_chart_renders_to_the_same_string(draw):
+    """What keeps Streamlit from reloading the frame on an unrelated rerun.
+
+    Streamlit reruns the script on every widget interaction and gives the
+    frame whatever this returned; a different string reloads it, and a
+    reader inside is dropped with nothing said. Every render used to differ
+    -- fresh uuids, a random matplotlib hash salt, a timestamp -- so every
+    rerun did that. ``tests/browser/test_streamlit_rerun.py`` drives the
+    consequence in a browser.
+
+    Built on a new figure each time, as a rerun builds it, rather than one
+    figure rendered twice, which would share the gids its first render set.
+    """
+    assert _html_of(draw) == _html_of(draw)
+
+
+def test_the_offline_embed_is_the_same_string_too():
+    """The bundle is inlined after the ids are settled, not serialized over them."""
+    first = _html_of(_bar, use_cdn=False)
+    assert _BUNDLE_HEAD in first
+    assert first == _html_of(_bar, use_cdn=False)
+
+
+def test_render_maidr_hands_streamlit_the_same_string_twice(monkeypatch):
+    """The entry point most apps call, not only the string one."""
+    st, _v1 = _stub_streamlit(monkeypatch, with_iframe=True)
+
+    for _ in range(2):
+        fig, ax = plt.subplots()
+        _bar(ax)
+        render_maidr(ax, use_cdn=True)
+        plt.close(fig)
+
+    (first, _), (second, _) = st.iframe.calls
+    assert first == second
+
+
+def test_a_changed_chart_is_a_different_string_with_different_ids():
+    """The frame must still be rebuilt when the chart itself changed.
+
+    And its ids change with it: they are derived from the chart, so two
+    different charts do not share one.
+    """
+
+    def bars(ax, heights):
+        ax.bar(["a", "b"], heights)
+
+    before = _html_of(bars, heights=[1, 2])
+    after = _html_of(bars, heights=[1, 3])
+
+    assert before != after
+    assert not set(_UUID.findall(before)) & set(_UUID.findall(after))
+
+
+#: Every id a render mints: py-maidr's uuids, and matplotlib's clip paths,
+#: markers, hatches, path collections and images.
+_MINTED_IDS = re.compile(
+    rf"{_UUID.pattern}"
+    r"|\b(?:[hpm]|(?:Im_)?image|C[0-9a-f]+_[0-9a-f]+_)[0-9a-f]{10}\b"
+)
+
+
+def _shape(html: str) -> str:
+    """The document with each id replaced by the order it first appears in."""
+    seen: dict = {}
+    html = re.sub(r"\s*<dc:date>[^<]*</dc:date>", "", html)
+    return _MINTED_IDS.sub(
+        lambda m: f"<{seen.setdefault(m.group(0), len(seen))}>", html
+    )
+
+
+def _raw_and_stable(plot) -> tuple[str, str]:
+    """One render as ``maidr.render`` gives it, and as this module passes it on."""
+    import maidr
+    from maidr.widget._document import _stable_ids
+
+    raw = str(maidr.render(plot, use_cdn=True).get_html_string())
+    return raw, _stable_ids(raw)
+
+
+def _assert_renamed_one_for_one(raw: str, stable: str) -> None:
+    """Every minted id renamed, each everywhere it occurs, no two into one."""
+    assert _shape(stable) == _shape(raw)
+    assert len(set(_MINTED_IDS.findall(stable))) == len(set(_MINTED_IDS.findall(raw)))
+    assert not set(_MINTED_IDS.findall(stable)) & set(_MINTED_IDS.findall(raw))
+
+
+@pytest.mark.parametrize("draw", _CHARTS, ids=lambda draw: draw.__name__[1:])
+def test_ids_are_renamed_one_for_one(draw):
+    """Ids distinct in the document stay distinct, and keep their references.
+
+    A selector names its layer's elements by id, and a ``url(#...)`` points
+    at a clip path: renaming is only safe if every occurrence of an id
+    becomes the same new id and no two ids become one. An occurrence missed
+    would leave a reference to an id that no longer exists -- a highlight
+    that silently lands nowhere.
+    """
+    fig, ax = plt.subplots()
+    try:
+        draw(ax)
+        raw, stable = _raw_and_stable(ax)
+    finally:
+        plt.close(fig)
+
+    _assert_renamed_one_for_one(raw, stable)
+
+
+def test_a_uuid_in_the_charts_own_data_is_left_alone():
+    """Only ids a render minted are renamed, never a value shaped like one.
+
+    An order id on a category axis is data: renaming it would have the
+    reader hear a different id from the one drawn.
+    """
+    order_id = "123e4567-e89b-42d3-a456-426614174000"
+
+    def orders(ax):
+        ax.bar([order_id, "other"], [1, 2])
+        ax.set_title(order_id)
+
+    html = _html_of(orders)
+
+    assert html == _html_of(orders)
+    # The category and the title in the schema, and the drawn title and
+    # tick label in the SVG's comments.
+    assert html.count(order_id) >= 3
+
+
+def test_the_svg_timestamp_is_not_emitted():
+    """matplotlib stamps the time it wrote the SVG, to the microsecond."""
+    assert "<dc:date>" not in _html_of(_bar)
+
+
+def test_an_altair_chart_renders_to_the_same_string():
+    """Its one minted id carries a ``maidr-`` prefix, so it is renamed too."""
+    alt = pytest.importorskip("altair")
+    pd = pytest.importorskip("pandas")
+
+    def chart() -> str:
+        data = pd.DataFrame({"a": ["x", "y"], "b": [1, 2]})
+        return maidr_html(alt.Chart(data).mark_bar().encode(x="a", y="b"), use_cdn=True)
+
+    assert chart() == chart()
+
+
+def test_an_altair_datasets_id_column_is_left_alone():
+    """Why an ``id`` key in raw JSON is never taken as minted by its shape.
+
+    Altair inlines the whole DataFrame, so a column named ``id`` of uuids
+    lands in the page as uuids under an ``id`` key -- where a Plotly
+    schema's ids sit too. Only the schema py-maidr wrote is read for those.
+    """
+    alt = pytest.importorskip("altair")
+    pd = pytest.importorskip("pandas")
+    order_ids = [
+        "123e4567-e89b-42d3-a456-426614174000",
+        "9b2f4c1e-7d3a-4e8b-a1c2-3d4e5f607182",
+    ]
+
+    def chart():
+        data = pd.DataFrame({"id": order_ids, "b": [1, 2]})
+        return alt.Chart(data).mark_bar().encode(x="id", y="b")
+
+    raw, stable = _raw_and_stable(chart())
+
+    assert maidr_html(chart(), use_cdn=True) == maidr_html(chart(), use_cdn=True)
+    for order_id in order_ids:
+        assert stable.count(order_id) == raw.count(order_id) >= 1
+
+
+def _plotly_bar(heights=(1, 2)):
+    go = pytest.importorskip("plotly.graph_objects")
+    fig = go.Figure(go.Bar(x=["a", "b"], y=list(heights)))
+    fig.update_layout(title="Sales by region")
+    return fig
+
+
+def _plotly_grid():
+    """Two subplots of a 2x2 grid: each names its ``axes_<uuid>``, two are gaps."""
+    go = pytest.importorskip("plotly.graph_objects")
+    subplots = pytest.importorskip("plotly.subplots")
+    fig = subplots.make_subplots(rows=2, cols=2)
+    fig.add_trace(go.Bar(x=["a", "b"], y=[1, 2]), row=1, col=1)
+    fig.add_trace(go.Scatter(x=[1, 2, 3], y=[3, 1, 2]), row=2, col=2)
+    return fig
+
+
+_PLOTLY_CHARTS = [_plotly_bar, _plotly_grid]
+
+
+@pytest.mark.parametrize("build", _PLOTLY_CHARTS, ids=["bar", "grid"])
+@pytest.mark.parametrize("use_cdn", [True, False], ids=["cdn", "offline"])
+def test_an_unchanged_plotly_chart_renders_to_the_same_string(build, use_cdn):
+    """Plotly's schema ids are raw JSON, found by parsing the schema itself."""
+    assert maidr_html(build(), use_cdn=use_cdn) == maidr_html(build(), use_cdn=use_cdn)
+
+
+@pytest.mark.parametrize("build", _PLOTLY_CHARTS, ids=["bar", "grid"])
+def test_plotly_ids_are_renamed_one_for_one(build):
+    """The chart's div, and every figure, subplot, layer and ``axes_`` id."""
+    raw, stable = _raw_and_stable(build())
+    _assert_renamed_one_for_one(raw, stable)
+
+
+def test_a_changed_plotly_chart_is_a_different_string_with_different_ids():
+    """A new chart must still reach the reader, under ids of its own."""
+    before = maidr_html(_plotly_bar((1, 2)), use_cdn=True)
+    after = maidr_html(_plotly_bar((1, 3)), use_cdn=True)
+
+    assert before != after
+    assert not set(_UUID.findall(before)) & set(_UUID.findall(after))
+
+
+def test_a_uuid_in_a_plotly_figures_own_json_is_left_alone():
+    """The figure's ``meta`` has an ``id`` key too; it is the user's, not ours.
+
+    It sits in raw JSON a few lines from the schema's, which is why the
+    schema is parsed rather than matched.
+    """
+    order_id = "123e4567-e89b-42d3-a456-426614174000"
+
+    def chart():
+        fig = _plotly_bar()
+        fig.update_layout(title=order_id, meta={"id": order_id})
+        fig.update_traces(x=[order_id, "other"])
+        return fig
+
+    raw, stable = _raw_and_stable(chart())
+
+    assert maidr_html(chart(), use_cdn=True) == maidr_html(chart(), use_cdn=True)
+    assert re.search(rf'"meta":\s*\{{"id":\s*"{order_id}"\}}', stable)
+    # Wherever it was -- the figure's category, title and ``meta``, and the
+    # schema's category and title -- it still is.
+    assert stable.count(order_id) == raw.count(order_id) >= 5
+
+
+def test_a_bokeh_chart_is_renamed_consistently_if_not_stably():
+    """Bokeh is not made stable, but what is renamed must not break it.
+
+    Its model ids come from a process-wide counter and are referenced from
+    Bokeh's document and from the highlight map in several shapes, beside
+    data that can hold the same strings, so they are left alone and the
+    chart is rebuilt on a rerun as before. Its wrapper's id is minted by
+    py-maidr with a ``maidr-`` prefix and is renamed, and every reference
+    to it has to follow.
+    """
+    plotting = pytest.importorskip("bokeh.plotting")
+    plot = plotting.figure(title="t")
+    plot.line([1, 2, 3], [1, 3, 2])
+
+    raw, stable = _raw_and_stable(plot)
+    wrapper = re.search(rf"maidr-bokeh-({_UUID.pattern})", raw)
+
+    assert wrapper is not None, "the Bokeh wrapper's id changed shape"
+    assert wrapper.group(1) not in stable
+    assert _shape(stable) == _shape(raw)

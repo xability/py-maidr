@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Dict, Tuple, Union
 
+import numpy as np
 import wrapt
 from matplotlib.axes import Axes
 from matplotlib.container import BarContainer
@@ -10,13 +11,20 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.barplot import DRAWN_BARS
+from maidr.core.plot.grouped_barplot import (
+    bars_are_ragged,
+    grouped_layout,
+    shares_a_category,
+)
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
+    _argument,
     _draw_quietly,
+    _resolve,
     common,
     plotter_panels,
     wrap_seaborn,
 )
-from maidr.util.mixin import LevelExtractorMixin
 
 
 def bar(
@@ -27,12 +35,14 @@ def bar(
 
     This function patches the bar plotting functions to identify whether the
     plot should be rendered as a normal, stacked, or dodged bar plot.
-    It uses the 'bottom' keyword -- or 'left', which is how a horizontal bar
-    spells the same thing -- to identify stacked bar plots. For dodged
-    plots, it uses robust detection logic that considers both width and
-    context to avoid misclassifying simple bar plots with narrow widths as
-    dodged plots. Seaborn's bar plots do not come through here — they are
-    classified from the bars they drew, in `sns_bar` below.
+    It uses the 'bottom' argument -- or 'left', which is how a horizontal bar
+    spells the same thing -- to identify stacked bar plots, whether passed by
+    name or by position; a baseline of zeros is not one, and neither is a
+    constant baseline with no bar layer beneath it. For dodged plots, it
+    uses robust detection logic that considers both width and context to
+    avoid misclassifying simple bar plots with narrow widths as dodged plots.
+    Seaborn's bar plots do not come through here — they are classified from
+    the bars they drew, in `sns_bar` below.
 
     Parameters
     ----------
@@ -66,15 +76,53 @@ def bar(
     # The numbers were right and the layer count was plausible; what a reader
     # was not told is that the second bar sits on top of the first, which is
     # the whole content of a stacked chart (#385).
-    baseline = kwargs.get("bottom", kwargs.get("left"))
-    if baseline is not None:
+    #
+    # Read by name or by position, because both spellings are matplotlib's:
+    # `bottom` is the fourth parameter of `Axes.bar` and `left` the fourth of
+    # `Axes.barh`, and `ax.bar(x, b, 0.8, a)` said where its baseline was just
+    # as plainly as `bottom=a` -- yet arrived as a second plain bar layer, the
+    # same failure one argument over (#754).
+    #
+    # A baseline of zeros is where a bar starts anyway, so it says nothing
+    # about stacking: `bottom=0` is matplotlib's own default written out, and
+    # reading it as a stack announced a plain chart as a one-group stack named
+    # after its container. The first layer of a stack registers BAR either way
+    # and is superseded by the STACKED layer that follows it -- see
+    # `_drop_superseded_layers`, which records that idiom as the supported one.
+    baseline = _argument("bottom", wrapped, args, kwargs)
+    if baseline is None:
+        baseline = _argument("left", wrapped, args, kwargs)
+    # A name under `data=` is looked up before the zero test, so the two
+    # spellings of one chart -- `bottom="b", data=df` and `bottom=df["b"]` --
+    # read the same column and give the same answer.
+    baseline = _resolve(baseline, kwargs.get("data"))
+    #
+    # A constant non-zero baseline is the same misreading one step over. A
+    # baseline only says "stacked" when another bar layer sits under it;
+    # `ax.bar(x, h, bottom=5)` on bare axes draws every bar from 5 upward,
+    # which is an axis offset and not a second series, yet it registered a
+    # one-group stack named `_container0` too (#760). So a scalar -- or a
+    # sequence that is one value repeated -- reads as a stack only when a bar
+    # container already stands on the axes. It has to be asked here, before
+    # `common` draws: what is on the axes now is what this call sits on. A
+    # per-bar baseline with differing values is a stack whatever is beneath
+    # it, because only another series has that shape. The one idiom this
+    # cannot see is a stack drawn top segment first, `bar(x, b, bottom=a)`
+    # and then `bar(x, a)`: at the first call nothing is beneath it yet.
+    if (
+        baseline is not None
+        and not _is_zero_baseline(baseline)
+        and (not _is_constant_baseline(baseline) or _has_bar_layer(instance))
+    ):
         plot_type = PlotType.STACKED
     else:
-        # Extract width and align parameters
-        if len(args) >= 3:
-            real_width = args[2]
-        else:
-            real_width = kwargs.get("width", 0.8)
+        # The thickness across the bar, which is `height` on `barh` -- where
+        # `width` is the bar's length, and reading it compared two calls'
+        # values rather than their spacing.
+        thickness = "height" if getattr(wrapped, "__name__", "") == "barh" else "width"
+        real_width = _argument(thickness, wrapped, args, kwargs)
+        if real_width is None:
+            real_width = 0.8
 
         align = kwargs.get("align", "center")
 
@@ -99,6 +147,117 @@ def bar(
     return common(plot_type, wrapped, instance, args, kwargs, drawn_as=DRAWN_BARS)
 
 
+def _baseline_values(baseline: Any) -> Any:
+    """
+    The measured values of a bar's baseline, or None when it has none.
+
+    Parameters
+    ----------
+    baseline : Any
+        The ``bottom`` or ``left`` argument, a scalar or a sequence, after
+        a name under ``data=`` has been resolved to its column.
+
+    Returns
+    -------
+    numpy.ndarray or None
+        The finite entries as a flat float array: a masked or NaN entry
+        draws no bar, so it is left out rather than compared. None for
+        anything that cannot be read as numbers -- a name that resolved to
+        nothing, in particular -- so the callers keep reading it as the
+        stack it names.
+    """
+    try:
+        values = np.ma.filled(np.ma.asarray(baseline), np.nan)
+        values = np.asarray(values, dtype=float).ravel()
+    except (TypeError, ValueError):
+        return None
+    # NaN is not equal to itself, and not equal to zero either, so compare
+    # only what was measured.
+    return values[np.isfinite(values)]
+
+
+def _is_zero_baseline(baseline: Any) -> bool:
+    """
+    Whether a bar's baseline is zero everywhere, and so no baseline at all.
+
+    Parameters
+    ----------
+    baseline : Any
+        The ``bottom`` or ``left`` argument, a scalar or a sequence, after
+        a name under ``data=`` has been resolved to its column.
+
+    Returns
+    -------
+    bool
+        True for a scalar zero or a sequence whose measured entries are all
+        zero. Anything that cannot be read as numbers is False, so it keeps
+        reading as the stack it names.
+    """
+    values = _baseline_values(baseline)
+    return values is not None and bool(np.all(values == 0))
+
+
+def _is_constant_baseline(baseline: Any) -> bool:
+    """
+    Whether a bar's baseline is one value everywhere, and so an axis offset.
+
+    Parameters
+    ----------
+    baseline : Any
+        The ``bottom`` or ``left`` argument, a scalar or a sequence, after
+        a name under ``data=`` has been resolved to its column.
+
+    Returns
+    -------
+    bool
+        True for a scalar or a sequence whose measured entries are all
+        equal. An empty sequence is constant too, vacuously, and so is one
+        with no measured entry: a NaN or masked baseline draws no bar, so
+        it says nothing about stacking either. Anything that cannot be read
+        as numbers is False, so it keeps reading as the stack it names.
+    """
+    values = _baseline_values(baseline)
+    if values is None:
+        return False
+    return values.size == 0 or bool(np.all(values == values[0]))
+
+
+#: The layer types a bar call registers, any of which a later constant
+#: baseline can sit on.
+_BAR_LAYERS = (PlotType.BAR, PlotType.STACKED, PlotType.DODGED)
+
+
+def _has_bar_layer(ax: Any) -> bool:
+    """
+    Whether a bar layer is already registered on the axes.
+
+    Asked of maidr's own registrations rather than of ``ax.containers``,
+    because ``Axes.hist`` leaves a ``BarContainer`` behind too and a
+    histogram is not a series a bar can stack on: ``ax.hist(sample)`` then
+    ``ax.bar(x, h, bottom=5)`` on one axes would otherwise read the offset
+    as a stack.
+
+    Parameters
+    ----------
+    ax : Any
+        The axes the patched call is bound to. Read before the call draws,
+        so only earlier calls' layers are seen.
+
+    Returns
+    -------
+    bool
+        True when a bar, stacked or dodged layer stands on the axes.
+    """
+    figure = getattr(ax, "figure", None)
+    if figure is None:
+        return False
+    try:
+        maidr = FigureManager.get_maidr(figure)
+    except KeyError:
+        return False
+    return any(plot.ax is ax and plot.type in _BAR_LAYERS for plot in maidr.plots)
+
+
 def _should_classify_as_dodged(
     ax: Any, width: Any, align: str, args: Tuple[Any, ...], kwargs: Dict[str, Any]
 ) -> bool:
@@ -113,7 +272,8 @@ def _should_classify_as_dodged(
     ax : Any
         The axes instance where the plot is being created.
     width : Any
-        The width parameter for the bar plot.
+        The thickness across the bar: ``width`` on ``bar``, ``height`` on
+        ``barh``, whichever the caller passed.
     align : str
         The alignment parameter for the bar plot.
     args : tuple
@@ -293,7 +453,7 @@ def sns_categorical_bars(
     oriented to a chart that is not there -- ``Axes.bar`` has to guess at that
     from bar widths and positions, because seaborn does not forward the
     decision to it, and here it guessed wrong. And the ``line`` layer is the
-    error-bar geometry travelling as a two-sample series of its own, the
+    error-bar geometry traveling as a two-sample series of its own, the
     #440 shape.
 
     Both fall out of registering here: the type comes from
@@ -332,10 +492,13 @@ def _seaborn_bar_type(ax: Axes) -> PlotType:
     Classify a drawn seaborn bar layer as grouped or plain.
 
     A grouped layer draws one container per hue level, each holding one bar
-    per category. Anything else — a single container, or containers that do
-    not line up with the categorical axis — is a plain bar layer. The bars
-    are counted against the same tick labels `GroupedBarPlot` pairs them
-    with, so the layer is only called grouped when it can be read as one.
+    per category -- or short of it, where seaborn dropped a ``NaN`` cell
+    before drawing (#752). Anything else — a single container, or
+    containers that do not line up with the categorical axis — is a plain
+    bar layer. Whether the containers line up is
+    :func:`~maidr.core.plot.grouped_barplot.grouped_layout`'s answer, the
+    same one `GroupedBarPlot` reads the layer by, so the layer is only
+    called grouped when it will be read as one.
 
     Parameters
     ----------
@@ -359,11 +522,17 @@ def _seaborn_bar_type(ax: Axes) -> PlotType:
 
     # The bar labels sit on y when the bars grow along x.
     level_key = MaidrKey.Y if containers[0].orientation == "horizontal" else MaidrKey.X
-    levels = LevelExtractorMixin.extract_level(ax, level_key)
-    if not levels:
+    layout = grouped_layout(ax, containers, level_key)
+    if layout is None:
         return PlotType.BAR
+    _, rows = layout
 
-    if any(len(container.patches) != len(levels) for container in containers):
+    # Ragged containers can only be a hue split. Equal-length ones short of
+    # the axis are either that with a category missing from every level, or
+    # the hue that repeats the category -- one container per bar, coloring
+    # a plain chart. Side by side is what dodged means, so a category that
+    # holds bars of two containers is what tells them apart.
+    if not bars_are_ragged(containers) and not shares_a_category(rows):
         return PlotType.BAR
 
     return PlotType.DODGED
@@ -373,15 +542,19 @@ def _seaborn_bar_type(ax: Axes) -> PlotType:
 wrapt.wrap_function_wrapper(Axes, "bar", bar)
 wrapt.wrap_function_wrapper(Axes, "barh", bar)
 
-# Patch seaborn functions.
-wrap_seaborn("barplot", sns_bar)
-wrap_seaborn("countplot", sns_bar)
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    # Patch seaborn functions.
+    wrap_seaborn("barplot", sns_bar)
+    wrap_seaborn("countplot", sns_bar)
 
-# And the plotter method beneath both of them, which is the only thing
-# `catplot` drives. Wrapped by module path rather than by importing the private
-# class, matching how `maidr/patch/boxplot.py` reaches `_CategoricalPlotter`.
-wrapt.wrap_function_wrapper(
-    "seaborn.categorical",
-    "_CategoricalPlotter.plot_bars",
-    sns_categorical_bars,
-)
+    # And the plotter method beneath both of them, which is the only thing
+    # `catplot` drives. Wrapped by module path rather than by importing the
+    # private class, matching how `maidr/patch/boxplot.py` reaches
+    # `_CategoricalPlotter`.
+    wrapt.wrap_function_wrapper(
+        "seaborn.categorical",
+        "_CategoricalPlotter.plot_bars",
+        sns_categorical_bars,
+    )

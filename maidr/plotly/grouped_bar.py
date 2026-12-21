@@ -8,7 +8,7 @@ from maidr.plotly.plotly_plot import PlotlyPlot, paired_axes
 
 class PlotlyGroupedBarPlot(PlotlyPlot):
     """Extract data from multiple Plotly bar traces (dodged, stacked or
-    normalised).
+    normalized).
 
     The class does not branch on *plot_type*: every combination hands the
     traces' own ``x``/``y``/``fill`` through unchanged, and the type decides
@@ -32,11 +32,19 @@ class PlotlyGroupedBarPlot(PlotlyPlot):
         traces: list[dict],
         layout: dict,
         plot_type: PlotType,
+        layer_positions: list[int] | None = None,
         **kwargs: str,
     ) -> None:
         # Use the first trace for base class init (title / axes)
         super().__init__(traces[0], layout, plot_type, **kwargs)
         self._traces = traces
+        # Each trace's zero-based place among the subplot's `.trace.bars`
+        # groups, which bar and histogram traces share; their places in the
+        # group where not given.
+        self._layer_positions = layer_positions or list(range(len(traces)))
+        # How many points each trace holds, for the selectors. Set by
+        # `_extract_plot_data`.
+        self._lengths: list[int] = []
 
         # Where each drawn category sits in each trace's own arrays, when
         # ``categoryorder`` puts the two in different orders -- **one list
@@ -78,15 +86,21 @@ class PlotlyGroupedBarPlot(PlotlyPlot):
         stays corrected.
         """
         prefix = f"{self._subplot_css_prefix()}.barlayer .trace.bars"
-        if self._drawn is None:
+        alone = self._layer_positions == list(range(len(self._traces)))
+        if self._drawn is None and alone:
             return f"{prefix} .point > path"
+        # Another bar or histogram trace drawing into the same `barlayer`
+        # puts groups of its own among these traces': the one selector named
+        # its bars too, and maidr.js outlined a series on the other trace's
+        # bar (#1033). Each trace's group is then named by its place.
+        orders = self._drawn or [list(range(length)) for length in self._lengths]
         return [
             [
-                f"{prefix}:nth-of-type({group + 1}) "
+                f"{prefix}:nth-of-type({position + 1}) "
                 f".point:nth-of-type({index + 1}) > path"
                 for index in order
             ]
-            for group, order in enumerate(self._drawn)
+            for position, order in zip(self._layer_positions, orders)
         ]
 
     def _horizontal(self, trace: dict) -> bool:
@@ -131,10 +145,10 @@ class PlotlyGroupedBarPlot(PlotlyPlot):
         they share the drawn sequence of category *names*, but not the
         positions those names sit at in their own arrays.
         """
-        # Resolved before the loop so the ordinary, un-normalised layer does
+        # Resolved before the loop so the ordinary, un-normalized layer does
         # not build the `(position, value)` tuples only to discard them.
         scale = barnorm_scale(self._layout.get("barnorm"))
-        normalising = scale is not None and self.type == PlotType.NORMALIZED
+        normalizing = scale is not None and self.type == PlotType.NORMALIZED
 
         data: list[list[dict]] = []
         pairs: list[list[tuple]] = []
@@ -154,7 +168,7 @@ class PlotlyGroupedBarPlot(PlotlyPlot):
                         MaidrKey.Y.value: self._to_native(yv),
                     }
                 )
-                if normalising:
+                if normalizing:
                     # Keyed by the *category* and valued by the magnitude,
                     # which swap with the orientation. Matched by category
                     # rather than by index so a series that skips one
@@ -167,14 +181,15 @@ class PlotlyGroupedBarPlot(PlotlyPlot):
 
             data.append(group)
             pairs.append(group_pairs)
+        self._lengths = [len(group) for group in data]
 
         # Resolved after the loop, one order per trace. Applying it before
-        # the normalising pass below would be the same answer -- `stack_shares`
+        # the normalizing pass below would be the same answer -- `stack_shares`
         # matches by category rather than by index -- but reordering once, at
         # the end, keeps the two changes independent.
         drawn = self._category_orders()
 
-        if not normalising:
+        if not normalizing:
             return self._in_drawn_order(data, drawn)
 
         shares = stack_shares(pairs, self._layout.get("barmode"), scale)
@@ -193,7 +208,7 @@ class PlotlyGroupedBarPlot(PlotlyPlot):
         axis -- which is what makes them one chart -- so they share the drawn
         sequence of category *names*. They do not share the positions those
         names sit at: `px.bar(df, x=..., color=...)` builds one trace per
-        colour from a filtered slice, and unless the frame happens to be
+        color from a filtered slice, and unless the frame happens to be
         sorted the same way in every slice their arrays disagree.
 
         Resolving from one trace and applying its indices positionally to the

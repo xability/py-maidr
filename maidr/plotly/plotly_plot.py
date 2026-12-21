@@ -13,6 +13,7 @@ import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
+from maidr.util.named_pr_curve import named_pr_curve
 
 # This is the import that makes the cycle: `step_shape` reads its trace arrays
 # through `as_list`, defined below, and so imports this module back. It does so
@@ -26,6 +27,52 @@ _logger = logging.getLogger(__name__)
 #: leading whitespace, so the shape is matched loosely here and the parts are
 #: checked separately -- see :meth:`PlotlyPlot._looks_like_date`.
 _ISO_DATE = re.compile(r"^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?(?:[ T].*)?$")
+
+#: A d3-time-format directive, which is what a date axis's ``tickformat`` is
+#: written in: ``%b %d``, ``%Y-%m-%d``, ``%-I:%M %p``. A d3 *number* format
+#: ends in its type, so its ``%`` is never followed by a letter. Plotly adds
+#: ``%{n}f``, the fraction of a second to ``n`` digits: ``%H:%M:%S.%2f``.
+_TIME_DIRECTIVE = re.compile(r"%(?:[-_0^]?[A-Za-z]|\d?f)")
+
+#: The clock time a date-time is spelled with, after its day.
+_CLOCK_TIME = re.compile(
+    r"^\s*\d{4}-\d{1,2}-\d{1,2}[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?"
+)
+
+#: The types :meth:`PlotlyPlot._to_native` hands back unchanged, so a column
+#: holding nothing else needs no call per value.
+_NATIVE_TYPES = frozenset({float, int, str, bool, type(None)})
+
+#: Date units coarsest first, the order :func:`_iso_dates` tries them in.
+#: No hour on its own: ``2024-01-01T12`` is ISO 8601 but reads as nothing to
+#: a listener, where ``2024-01-01T12:00`` is a time.
+_DATE_UNITS = ("D", "m", "s", "ms", "us", "ns")
+
+#: How plotly.js reads the markup in a label (``svg_text_utils`` in the
+#: bundle the installed package ships): a newline is a space, the text splits
+#: around every ``<...>``, and each piece is a tag only when this pattern finds
+#: one in it.
+_NEWLINES = re.compile(r"\r\n?|\n")
+_SPLIT_TAGS = re.compile(r"(<[^<>]*>)")
+_ONE_TAG = re.compile(r"<(/?)([^ >]*)(\s+(.*))?>", re.IGNORECASE)
+
+#: The tags plotly draws as styling rather than as text. ``br`` breaks the
+#: line; any other tag is drawn as it is written.
+_STYLED_TAGS = frozenset({"sup", "sub", "s", "u", "b", "i", "a", "span", "em"})
+
+#: The entities plotly converts: these eight by name, and any number. Any
+#: other name, and ``&#X41;`` with a capital X, are drawn as written.
+_ENTITY = re.compile(r"&(#\d+|#x[\da-fA-F]+|[a-z]+);")
+_ENTITIES = {
+    "mu": "μ",
+    "amp": "&",
+    "lt": "<",
+    "gt": ">",
+    "nbsp": "\xa0",
+    "times": "\xd7",
+    "plusmn": "\xb1",
+    "deg": "\xb0",
+}
 
 
 class PlotlyPlot(ABC):
@@ -68,6 +115,15 @@ class PlotlyPlot(ABC):
     def _to_native(val: Any) -> Any:
         """Convert numpy scalars to native Python types.
 
+        A date is spelled as the ISO string plotly's own ``to_json`` writes
+        for it, rather than unwrapped: ``.item()`` on a ``datetime64`` gives a
+        ``datetime`` at microsecond resolution and an epoch *integer* at
+        nanosecond, and neither is what the schema wants -- the first cannot
+        be serialized at all and the second announces a date as
+        ``1704067200000000000`` (#699). The ``datetime64`` check comes before
+        ``.item()`` for that reason, and ``date`` covers ``datetime`` and
+        ``pandas.Timestamp`` with it.
+
         Parameters
         ----------
         val : Any
@@ -76,12 +132,50 @@ class PlotlyPlot(ABC):
         Returns
         -------
         Any
-            A native Python type if the input was a numpy scalar,
-            otherwise the original value.
+            A native Python type if the input was a numpy scalar, an ISO
+            string if it was a date, otherwise the original value.
         """
+        if isinstance(val, np.datetime64):
+            return str(np.datetime_as_string(val, unit="auto"))
+        if isinstance(val, date):
+            return val.isoformat()
         if hasattr(val, "item"):
             return val.item()
         return val
+
+    def _natives(self, values: list) -> list:
+        """
+        ``[self._to_native(v) for v in values]``, skipped where it changes nothing.
+
+        A decoded column is usually Python floats already -- ``as_list`` hands
+        a typed array back through ``tolist`` -- and :meth:`_to_native`
+        returns a ``float``, ``int``, ``str``, ``bool`` or ``None`` as it is.
+        Calling it once per value was most of a large scatter's extraction,
+        so a column holding only those exact types is returned untouched.
+        Anything else -- a NumPy scalar, a date, a subclass that overrides
+        :meth:`_to_native` -- is converted value by value, as before.
+
+        Parameters
+        ----------
+        values : list
+            One decoded column.
+
+        Returns
+        -------
+        list
+            The column as :meth:`_to_native` would leave it, as a new list.
+        """
+        # Read once, into a list of the caller's own: the type scan and the
+        # conversion both walk the column, an iterator would be empty by the
+        # second, and handing back the decoded column itself would let a
+        # caller that edits its result edit the trace's data.
+        column = list(values)
+        if type(self)._to_native is PlotlyPlot._to_native and (
+            set(map(type, column)) <= _NATIVE_TYPES
+        ):
+            return column
+        to_native = self._to_native
+        return [to_native(v) for v in column]
 
     def render(self) -> dict:
         """Generate the MAIDR schema for this plot layer."""
@@ -96,6 +190,12 @@ class PlotlyPlot(ABC):
         selector = self._get_selector()
         if selector:
             schema[MaidrKey.SELECTOR] = selector
+        # A line titled Recall against Precision is a precision-recall curve
+        # by its own names, as on the matplotlib path; see `named_pr_curve`.
+        # So is a single area, which is how plotly's own documentation draws
+        # one (`px.area(x=recall, y=precision)`): its data is the same shape.
+        if self.type in (PlotType.LINE, PlotType.AREA) and named_pr_curve(schema):
+            schema[MaidrKey.TYPE] = PlotType.PR_CURVE
         return schema
 
     def _subplot_css_prefix(self) -> str:
@@ -215,19 +315,16 @@ class PlotlyPlot(ABC):
         series_list: list[list[dict]] = []
         drawn_positions: list[int] = []
 
+        kx, ky, kz = MaidrKey.X.value, MaidrKey.Y.value, MaidrKey.Z.value
         for trace, position in zip(traces, positions):
             x_values, y_values = paired_axes(trace)
             name = trace.get("name", "")
+            xs, ys = self._natives(x_values), self._natives(y_values)
 
-            series: list[dict] = []
-            for x_value, y_value in zip(x_values, y_values):
-                point: dict = {
-                    MaidrKey.X: self._to_native(x_value),
-                    MaidrKey.Y: self._to_native(y_value),
-                }
-                if name:
-                    point[MaidrKey.Z] = name
-                series.append(point)
+            if name:
+                series = [{kx: xv, ky: yv, kz: name} for xv, yv in zip(xs, ys)]
+            else:
+                series = [{kx: xv, ky: yv} for xv, yv in zip(xs, ys)]
 
             if series:
                 series_list.append(series)
@@ -368,7 +465,7 @@ class PlotlyPlot(ABC):
         ``nan`` and ``inf`` do not, in either spelling. Python parses both,
         where the JavaScript coercion plotly tests with does not -- measured,
         a heatmap over ``['nan', 'inf', 'zeta']`` gets a *category* axis and
-        honours its ``categoryarray``. Reading them as numbers here would
+        honors its ``categoryarray``. Reading them as numbers here would
         decline a sort plotly applies.
 
         Parameters
@@ -459,26 +556,23 @@ class PlotlyPlot(ABC):
         axis_name : str
             The layout key for the axis, e.g. ``"yaxis"`` or ``"xaxis2"``.
 
+        An axis that ``matches`` another is drawn over the range of the whole
+        group, so it runs backwards when any axis of its group is declared
+        reversed. That is how ``px.imshow(..., facet_col=...)`` reverses every
+        facet: it declares ``autorange="reversed"`` on ``yaxis`` alone and
+        ``matches="y"`` on the others. Measured in Chromium on plotly.js, two
+        heatmaps on matched y axes drew their first row on top whether the
+        reversal was declared on the axis matched or on the one matching it.
+
         Returns
         -------
         bool
             True when the axis runs backwards.
         """
-        axis = self._layout.get(axis_name, {})
-        if not isinstance(axis, dict):
-            return False
-
-        if axis.get("autorange") == "reversed":
-            return True
-
-        axis_range = axis.get("range")
-        if isinstance(axis_range, (list, tuple)) and len(axis_range) >= 2:
-            try:
-                return float(axis_range[0]) > float(axis_range[1])
-            except (TypeError, ValueError):
-                return False
-
-        return False
+        return any(
+            _declares_reversed(self._layout.get(name))
+            for name in _matched_group(self._layout, axis_name)
+        )
 
     def _drawn_category_order(self, axis_name: str, labels: list) -> list[int] | None:
         """Where each of an axis's drawn categories sits in the trace's labels.
@@ -524,7 +618,7 @@ class PlotlyPlot(ABC):
         # *date* axis from ISO dates, drawn chronologically. Applying a
         # declared order to either would reorder a chart plotly did not.
         # Declaring ``type: "category"`` is what makes it categorical again,
-        # and then the order is honoured.
+        # and then the order is honored.
         #
         # One such label is enough, rather than all of them: measured, a mixed
         # set like ``[1, 3, 'b']`` still resolves linear. That is the
@@ -559,7 +653,7 @@ class PlotlyPlot(ABC):
             # Through ``_to_native`` because ``labels`` came through it too: it
             # floats an integer, so a categoryarray of ``3`` compared raw would
             # never match a label of ``3.0`` and the sort would be declined
-            # without a word. Both sides normalise the same way or neither can.
+            # without a word. Both sides normalize the same way or neither can.
             drawn = [str(self._to_native(v)) for v in declared]
         elif order in ("category ascending", "category descending"):
             drawn = sorted(str(v) for v in labels)
@@ -613,15 +707,12 @@ class PlotlyPlot(ABC):
         if subplot_title:
             return subplot_title
 
-        title = self._layout.get("title", "")
-        if isinstance(title, dict):
-            return title.get("text", "")
-        return str(title) if title else ""
+        return title_text(self._layout.get("title"))
 
     def _title_anchor(self) -> tuple[float, float]:
         """Return the point on the page a subplot title annotation sits at.
 
-        ``make_subplots`` puts each subplot's title centred over the top of
+        ``make_subplots`` puts each subplot's title centered over the top of
         that subplot, so the pair is the horizontal midpoint and the top edge
         of whatever rectangle the subplot occupies. A cartesian subplot's
         rectangle is the product of its two axis domains, which is what this
@@ -662,7 +753,7 @@ class PlotlyPlot(ABC):
             ann_x = ann.get("x", 0)
             # Subplot title annotations sit just above the y-domain top
             if abs(ann_y - y_top) < 0.05 and abs(ann_x - x_mid) < 0.1:
-                text = ann.get("text", "")
+                text = plain_text(ann.get("text"))
                 if text:
                     return text
         return None
@@ -700,23 +791,18 @@ class PlotlyPlot(ABC):
         xaxis = self._layout.get(self._xaxis_name, {})
         yaxis = self._layout.get(self._yaxis_name, {})
 
-        x_label = xaxis.get("title", "")
-        if isinstance(x_label, dict):
-            x_label = x_label.get("text", "")
-
-        y_label = yaxis.get("title", "")
-        if isinstance(y_label, dict):
-            y_label = y_label.get("text", "")
+        x_label = axis_title(self._layout, self._xaxis_name)
+        y_label = axis_title(self._layout, self._yaxis_name)
 
         format_config = self._extract_format(xaxis, yaxis) or {}
 
         return {
             MaidrKey.X: self._axis_config(
-                label=str(x_label) if x_label else "X",
+                label=x_label or "X",
                 format=format_config.get("x"),
             ),
             MaidrKey.Y: self._axis_config(
-                label=str(y_label) if y_label else "Y",
+                label=y_label or "Y",
                 format=format_config.get("y"),
             ),
         }
@@ -751,10 +837,18 @@ class PlotlyPlot(ABC):
         prefix = axis.get("tickprefix", "")
         suffix = axis.get("ticksuffix", "")
 
-        # Check for date axis type even without tickformat/prefix/suffix
+        # A date axis first. Its ``tickformat`` is a d3 *time* format, whose
+        # directives all start with ``%``: read as a number format, ``%b %d``
+        # was a percentage, and ``%b %e`` or ``$``-prefixed ticks could as
+        # well have been scientific notation or a currency. Plotly applies a
+        # time format to nothing but a date axis, so one names the axis even
+        # where its ``type`` was left for plotly to detect.
+        if axis.get("type") == "date" or (
+            isinstance(tickformat, str) and _TIME_DIRECTIVE.search(tickformat)
+        ):
+            return {"type": "date"}
+
         if not tickformat and not prefix and not suffix:
-            if axis.get("type") == "date":
-                return {"type": "date", "dateFormat": None}
             return None
 
         # Currency via prefix ($, €, £, ¥)
@@ -784,10 +878,6 @@ class PlotlyPlot(ABC):
         if match:
             return {"type": "fixed", "decimals": int(match.group(1))}
 
-        # Date format
-        if axis.get("type") == "date":
-            return {"type": "date", "dateFormat": tickformat or None}
-
         return None
 
     @abstractmethod
@@ -806,8 +896,142 @@ class PlotlyPlot(ABC):
         never appear as siblings of ``x``/``y``/``z``.
         """
         if not self._schema:
-            self._schema = self.render()
+            self._schema = read_times_of_day(self.render())
         return self._schema
+
+
+def read_times_of_day(schema: dict) -> dict:
+    """
+    Name the time of day on a date axis whose values are spelled with one.
+
+    A ``date`` format with no fields writes the day and nothing else, so a
+    line over hourly readings announced every point of a day with the same
+    ``x``. Where any value on the axis has a clock time other than midnight,
+    the format gains the hour and minute, the second where any value has
+    one, and the millisecond where any value has a fraction of a second. A
+    daily axis is left as it is, and so is a format that already names its
+    fields.
+
+    Parameters
+    ----------
+    schema : dict
+        One layer's schema, as its ``render()`` built it.
+
+    Returns
+    -------
+    dict
+        The same schema, its date axes' formats naming the time of day
+        where the values have one.
+    """
+    axes = schema.get(MaidrKey.AXES)
+    if not isinstance(axes, dict):
+        return schema
+    for key in (MaidrKey.X, MaidrKey.Y):
+        axis = axes.get(key)
+        fmt = axis.get(MaidrKey.FORMAT) if isinstance(axis, dict) else None
+        if not isinstance(fmt, dict) or fmt.get("type") != "date":
+            continue
+        if fmt.get("dateOptions"):
+            continue
+        name = _key_of(schema, str(key.value))
+        fields = _clock_fields(_values_under(schema.get(MaidrKey.DATA), name))
+        if fields:
+            fmt["dateOptions"] = fields
+    return schema
+
+
+def _key_of(schema: dict, axis: str) -> str:
+    """
+    The key a layer's data holds one axis's values under.
+
+    Parameters
+    ----------
+    schema : dict
+        One layer's schema.
+    axis : str
+        The axis, ``"x"`` or ``"y"``.
+
+    Returns
+    -------
+    str
+        ``"value"`` for the x axis of a candlestick, whose candles are named
+        by it, and the axis's own name otherwise.
+    """
+    candles = schema.get(MaidrKey.TYPE) == PlotType.CANDLESTICK
+    return "value" if candles and axis == "x" else axis
+
+
+def _values_under(data: Any, key: str) -> list:
+    """
+    Every value a layer's data holds under one key, however nested.
+
+    Parameters
+    ----------
+    data : Any
+        The layer's data, or any part of it.
+    key : str
+        The key, from :func:`_key_of`.
+
+    Returns
+    -------
+    list
+        The values, in the order they are met.
+    """
+    if isinstance(data, list):
+        return [value for item in data for value in _values_under(item, key)]
+    if not isinstance(data, dict):
+        return []
+    found: list = []
+    for name, value in data.items():
+        if name == key:
+            found.extend(value if isinstance(value, list) else [value])
+        else:
+            found.extend(_values_under(value, key))
+    return found
+
+
+def _clock_fields(values: list) -> dict[str, Any] | None:
+    """
+    The ``Intl.DateTimeFormat`` fields that write the values' clock times.
+
+    Parameters
+    ----------
+    values : list
+        One axis's values.
+
+    Returns
+    -------
+    dict[str, Any] | None
+        The fields, or ``None`` when no value has a clock time other than
+        midnight.
+    """
+    timed = False
+    seconds = False
+    fractions = False
+    for value in values:
+        match = _CLOCK_TIME.match(value) if isinstance(value, str) else None
+        if match is None:
+            continue
+        hour, minute, second, fraction = match.groups()
+        fractions = fractions or bool(fraction and int(fraction))
+        # A fraction is written after the second, so it names the second too.
+        seconds = seconds or fractions or bool(second and int(second))
+        # `seconds` is settled first: 00:00:30 is a time of day as well.
+        timed = timed or bool(int(hour) or int(minute) or seconds)
+    if not timed:
+        return None
+    fields: dict[str, Any] = {
+        "year": "numeric",
+        "month": "numeric",
+        "day": "numeric",
+        "hour": "numeric",
+        "minute": "2-digit",
+    }
+    if seconds:
+        fields["second"] = "2-digit"
+    if fractions:
+        fields["fractionalSecondDigits"] = 3
+    return fields
 
 
 def domain_interval(box: Any, key: str) -> tuple[float, float]:
@@ -916,8 +1140,238 @@ def subplot_css_prefix(xaxis_name: str, yaxis_name: str) -> str:
     return f".subplot.{x_ref}{y_ref} "
 
 
+def plain_text(text: Any) -> str:
+    """
+    Return a plotly label as the words plotly draws for it.
+
+    A title, axis title, annotation or tick label may carry a little HTML:
+    ``<br>`` breaks the line, ``<b>``, ``<i>``, ``<em>``, ``<sup>``,
+    ``<sub>``, ``<s>``, ``<u>``, ``<span>`` and ``<a>`` style the words
+    between them, and an entity such as ``&amp;`` stands for a character.
+    Plotly draws the words, not the markup, but the markup was handed to the
+    reader as it was written: a figure titled
+    ``"Hypnogram<br>Sleep stage across one night"`` was announced with the
+    ``<br>`` in it, in the chart's name, its description and its title key.
+
+    The label is read by plotly.js's own rules (``svg_text_utils``), measured
+    in Chromium: a newline is a space; ``<br>``, ``<BR>`` and ``<br />`` end
+    a line, and so become a space here; a styling tag is dropped; any other
+    tag -- ``<br/>`` among them, which plotly does not recognize -- is drawn
+    as written, and so is kept; and the entities plotly converts are
+    converted, while the ones it draws as written are kept. Runs of
+    whitespace are then collapsed, since a listener hears none of them.
+
+    Parameters
+    ----------
+    text : Any
+        The label as the figure holds it.
+
+    Returns
+    -------
+    str
+        The words plotly draws, or an empty string when there are none.
+    """
+    if text is None:
+        return ""
+    drawn = []
+    for part in _SPLIT_TAGS.split(_NEWLINES.sub(" ", str(text))):
+        tag = _ONE_TAG.search(part)
+        name = tag.group(2).lower() if tag else None
+        if name == "br":
+            drawn.append(" ")
+        elif name not in _STYLED_TAGS:
+            drawn.append(_ENTITY.sub(_converted_entity, part))
+    return " ".join("".join(drawn).split())
+
+
+def _converted_entity(match: re.Match) -> str:
+    """
+    One entity as plotly draws it: its character, or as written.
+
+    ``&#0;`` and a surrogate such as ``&#xD800;`` are dropped. Plotly draws
+    them as characters that show nothing (measured in Chromium), so there is
+    nothing to hear; and a lone surrogate cannot be written to a page at all,
+    so keeping it made ``save_html`` raise ``UnicodeEncodeError``.
+    """
+    code = match.group(1)
+    if not code.startswith("#"):
+        return _ENTITIES.get(code, match.group(0))
+    number = int(code[2:], 16) if code[1] == "x" else int(code[1:])
+    if number == 0 or 0xD800 <= number <= 0xDFFF:
+        return ""
+    return chr(number) if number <= 0x10FFFF else match.group(0)
+
+
+def title_text(title: Any) -> str:
+    """
+    Return the words of a plotly ``title``, however it is given.
+
+    Plotly accepts a title as a string or as a ``{"text": ...}`` block, and
+    either may carry the markup :func:`plain_text` removes.
+
+    Parameters
+    ----------
+    title : Any
+        A ``title`` from a layout, an axis, a color bar or a trace.
+
+    Returns
+    -------
+    str
+        The title's words, or an empty string when it has none.
+    """
+    if isinstance(title, dict):
+        title = title.get("text")
+    return plain_text(title) if title else ""
+
+
+#: An axis id as ``matches`` names one: ``x``, ``y2``, ``x10``.
+_AXIS_ID = re.compile(r"^([xy])(\d*)$")
+
+
+def shared_axes(layout: dict, axis_name: str) -> list[dict]:
+    """
+    Return a cartesian axis, then each axis its ``matches`` leads to.
+
+    ``make_subplots(shared_xaxes=True)`` and ``shared_yaxes=True`` share an
+    axis by pointing each panel's own at one other through ``matches``: the
+    panels then draw on the same scale, and plotly hides the tick labels of
+    every axis but the one they match, which is where the author puts the
+    title. A panel's own axis is untitled, so it read as ``X`` or ``Y`` where
+    the reader of the chart takes it from the axis it is drawn against.
+
+    Parameters
+    ----------
+    layout : dict
+        The figure's layout.
+    axis_name : str
+        The layout key of the axis to start from, e.g. ``"xaxis2"``.
+
+    Returns
+    -------
+    list of dict
+        The axis itself, then the axis it matches, and so on, each once.
+        Empty when the layout has no such axis.
+    """
+    chain: list[dict] = []
+    seen: set[str] = set()
+    name: str | None = axis_name
+    while name is not None and name not in seen:
+        seen.add(name)
+        axis = layout.get(name)
+        if not isinstance(axis, dict):
+            break
+        chain.append(axis)
+        name = _axis_key(axis.get("matches"))
+    return chain
+
+
+def _axis_key(axis_id: Any) -> str | None:
+    """The layout key an axis id names, ``"x3"`` -> ``"xaxis3"``, or None."""
+    match = _AXIS_ID.match(axis_id) if isinstance(axis_id, str) else None
+    if match is None:
+        return None
+    letter, number = match.groups()
+    return f"{letter}axis{number}"
+
+
+def axis_title(layout: dict, axis_name: str) -> str:
+    """
+    Return the title a reader should hear for a cartesian axis.
+
+    The axis's own title when it has one, which is the title plotly draws
+    beside it; otherwise the title of the axis it ``matches`` -- see
+    :func:`shared_axes`.
+
+    Parameters
+    ----------
+    layout : dict
+        The figure's layout.
+    axis_name : str
+        The layout key of the axis, e.g. ``"yaxis2"``.
+
+    Returns
+    -------
+    str
+        The title's words, or an empty string when no axis in the chain has
+        one.
+    """
+    for axis in shared_axes(layout, axis_name):
+        text = title_text(axis.get("title"))
+        if text:
+            return text
+    return ""
+
+
+def tick_names(layout: dict, axis_name: str) -> dict[float, str]:
+    """
+    Return the names a cartesian axis draws at its ticks, by position.
+
+    ``tickvals`` with ``ticktext`` is how a plotly figure names the levels a
+    numeric axis encodes: a hypnogram codes its sleep stages ``0`` to ``4``
+    and draws them as ``N3`` to ``Awake``. Plotly draws the names only in
+    tick mode ``"array"``, which is the mode an axis given ``tickvals`` takes
+    unless it asks for another. An axis that names no ticks of its own is
+    read through the one it ``matches`` -- see :func:`shared_axes` -- since
+    plotly hides a shared panel's tick labels in favor of that axis's.
+
+    A text that is a number written out (``"3"``, ``"1,000"``) is left out,
+    as the matplotlib step reader leaves one out: it names no level, and the
+    reader already hears the number. A word that ``float`` would also read,
+    such as ``"NaN"``, is kept. A text with nothing to say is left out too.
+
+    Parameters
+    ----------
+    layout : dict
+        The figure's layout.
+    axis_name : str
+        The layout key of the axis, e.g. ``"yaxis2"``.
+
+    Returns
+    -------
+    dict of float to str
+        ``{tick position: name}``, empty when the axis names no ticks.
+    """
+    for axis in shared_axes(layout, axis_name):
+        names = _named_ticks(axis)
+        if names:
+            return names
+    return {}
+
+
+def _named_ticks(axis: dict) -> dict[float, str]:
+    """One axis's own ``{tick position: name}``; see :func:`tick_names`."""
+    values = as_list(axis.get("tickvals"))
+    if axis.get("tickmode") not in (None, "array") or not values:
+        return {}
+
+    names: dict[float, str] = {}
+    for value, text in zip(values, as_list(axis.get("ticktext"))):
+        name = plain_text(text)
+        if not name or _is_numeral(name):
+            continue
+        try:
+            position = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(position):
+            names[position] = name
+    return names
+
+
+#: A number written out: a sign (``−`` included), digits with or without
+#: thousands separators, a decimal part, an exponent. Not ``float``'s own
+#: rule, which would also take ``"NaN"``, ``"Infinity"`` and ``"1_000"`` --
+#: words a tick may well be named.
+_NUMERAL = re.compile(r"[-+−]?(\d[\d,]*(\.\d*)?|\.\d+)([eE][-+]?\d+)?")
+
+
+def _is_numeral(text: str) -> bool:
+    """Whether a tick text is a number written out, as ``"1,000"`` or ``"−2"``."""
+    return _NUMERAL.fullmatch(text) is not None
+
+
 def colorbar_title(trace: dict) -> str:
-    """The title the author gave the colour bar, or an empty string.
+    """The title the author gave the color bar, or an empty string.
 
     Plotly accepts the title either as a string or as a ``{"text": ...}``
     block, and the trace may carry no ``colorbar`` at all. Read in one place
@@ -928,10 +1382,7 @@ def colorbar_title(trace: dict) -> str:
     colorbar = trace.get("colorbar")
     if not isinstance(colorbar, dict):
         return ""
-    title = colorbar.get("title", "")
-    if isinstance(title, dict):
-        title = title.get("text", "")
-    return str(title) if title else ""
+    return title_text(colorbar.get("title"))
 
 
 def as_list(value: Any) -> list:
@@ -948,6 +1399,12 @@ def as_list(value: Any) -> list:
 
     A multi-dimensional array carries its extents alongside the buffer and is
     restored to nested lists, so a heatmap's ``z`` still arrives as rows.
+
+    A date column is one of the arrays that stays numpy, and it is spelled
+    here as the ISO strings plotly's own ``to_json`` writes, since the
+    ``datetime64`` scalars it would otherwise decompose into serialize as
+    nothing the schema can hold -- see :meth:`PlotlyPlot._to_native` (#699).
+    A list of such scalars is spelled the same way, for the same reason.
 
     A plain list or tuple is handed back as a list, so a hand-built
     ``go.Bar(y=[1, 2, 3])`` travels this path unchanged. An absent array
@@ -976,10 +1433,134 @@ def as_list(value: Any) -> list:
     if isinstance(value, str):
         return []
 
+    if isinstance(value, np.ndarray) and value.dtype.kind == "M":
+        return _iso_dates(value)
+
+    # A list of `datetime64` scalars is the same series spelled by hand, and
+    # takes the same path so it gets one unit throughout: entry by entry
+    # through `_to_native` it would come out as `2024-01-01` beside
+    # `2024-01-01T12:00`. `all` of nothing is True, hence the emptiness check.
+    if (
+        isinstance(value, (list, tuple))
+        and value
+        and all(isinstance(entry, np.datetime64) for entry in value)
+    ):
+        return _iso_dates(np.array(value))
+
     try:
         return list(value)
     except TypeError:
         return []
+
+
+def _declares_reversed(axis: Any) -> bool:
+    """Whether one layout axis declares itself drawn from high to low.
+
+    Parameters
+    ----------
+    axis : Any
+        A layout axis dictionary, e.g. ``layout["yaxis"]``.
+
+    Returns
+    -------
+    bool
+        True for ``autorange="reversed"`` or a ``range`` that falls.
+    """
+    if not isinstance(axis, dict):
+        return False
+
+    if axis.get("autorange") == "reversed":
+        return True
+
+    axis_range = axis.get("range")
+    if isinstance(axis_range, (list, tuple)) and len(axis_range) >= 2:
+        try:
+            return float(axis_range[0]) > float(axis_range[1])
+        except (TypeError, ValueError):
+            return False
+
+    return False
+
+
+def _axis_key(axis_id: Any) -> str | None:
+    """The layout key an axis id names: ``"y2"`` is ``"yaxis2"``."""
+    if not isinstance(axis_id, str) or axis_id[:1] not in ("x", "y"):
+        return None
+    return f"{axis_id[0]}axis{axis_id[1:]}"
+
+
+def _match_root(layout: dict, axis_name: str) -> str:
+    """The axis a chain of ``matches`` from ``axis_name`` ends at."""
+    seen = {axis_name}
+    name = axis_name
+    while True:
+        axis = layout.get(name)
+        target = _axis_key(axis.get("matches")) if isinstance(axis, dict) else None
+        if target is None or target in seen:
+            return name
+        seen.add(target)
+        name = target
+
+
+def _matched_group(layout: dict, axis_name: str) -> list[str]:
+    """``axis_name`` and every layout axis ``matches`` ties it to.
+
+    Parameters
+    ----------
+    layout : dict
+        The figure's layout dictionary.
+    axis_name : str
+        The layout key for the axis, e.g. ``"yaxis2"``.
+
+    Returns
+    -------
+    list of str
+        The layout keys of the axes drawn over one range with it, itself
+        first.
+    """
+    root = _match_root(layout, axis_name)
+    letter = axis_name[:1]
+    group = [axis_name]
+    for name in layout:
+        if (
+            isinstance(name, str)
+            and name != axis_name
+            and name.startswith(f"{letter}axis")
+            and _match_root(layout, name) == root
+        ):
+            group.append(name)
+    return group
+
+
+def _iso_dates(values: np.ndarray) -> list[str]:
+    """
+    Spell a ``datetime64`` array as ISO strings.
+
+    One unit for the whole array, the coarsest that loses nothing of any
+    entry: a daily series reads ``2024-01-01`` rather than the
+    ``2024-01-01T00:00:00.000000`` plotly's verbatim rule writes, and an
+    hourly one ``2024-01-01T12:00`` throughout. Numpy's ``unit="auto"``
+    chooses per entry, which would spell the midnight and the noon of one
+    series differently.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        An array of ``datetime64`` values, at any resolution.
+
+    Returns
+    -------
+    list[str]
+        One ISO string per entry; ``NaT`` stays ``"NaT"``.
+    """
+    # NaT is unequal to everything including itself, so it is excused from
+    # the comparison rather than forcing the finest unit on every real entry.
+    real = ~np.isnat(values)
+    for unit in _DATE_UNITS:
+        coarse = values.astype(f"datetime64[{unit}]")
+        if np.array_equal(coarse[real], values[real]):
+            return np.datetime_as_string(coarse).tolist()
+    return np.datetime_as_string(values).tolist()
 
 
 def _decode_typed_array(spec: dict) -> list:
@@ -1084,7 +1665,7 @@ def paired_axes(trace: dict) -> tuple:
 
     Generated only when an array is missing entirely. A short one is left
     short, because plotly pairs the two positionally and draws only as far
-    as the shorter reaches -- truncating is its behaviour, not an error to
+    as the shorter reaches -- truncating is its behavior, not an error to
     repair here.
 
     Parameters

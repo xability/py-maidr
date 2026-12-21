@@ -94,7 +94,9 @@ def test_extracts_the_grid_in_its_original_shape(draw):
 
     points = _sole_plot(fig)._extract_plot_data()["points"]
 
-    assert points == VALUES.tolist()
+    # Row 0 is drawn at the bottom of the upright y axis, and rows are
+    # emitted top first as drawn (#985).
+    assert points == VALUES[::-1].tolist()
 
 
 def test_pcolormesh_supports_highlighting():
@@ -189,13 +191,15 @@ def test_fmt_is_read_but_not_forwarded_to_matplotlib(draw):
     # The draw survived, and the format reached the extraction rather than
     # being dropped along with the kwarg.
     points = _sole_plot(fig)._extract_plot_data()["points"]
-    assert points == VALUES.tolist()
+    # Top row first as drawn (#985): `imshow` draws row 0 at the top of its
+    # inverted axis, the meshes at the bottom of an upright one.
+    assert points == (VALUES if draw == "imshow" else VALUES[::-1]).tolist()
 
 
 @pytest.mark.parametrize("draw", ["pcolormesh", "pcolor", "imshow"])
 def test_z_label_reaches_the_schema_and_not_matplotlib(draw):
     """
-    ``z_label`` names the colour dimension and is MAIDR's own — matplotlib has
+    ``z_label`` names the color dimension and is MAIDR's own — matplotlib has
     never heard of it, so it must be lifted out of ``kwargs`` before the draw
     and still reach the emitted axes.
 
@@ -215,7 +219,7 @@ def test_z_label_reaches_the_schema_and_not_matplotlib(draw):
 
 
 def test_z_label_defaults_when_the_caller_omits_it():
-    """A heatmap drawn without a ``z_label`` still names its colour axis."""
+    """A heatmap drawn without a ``z_label`` still names its color axis."""
     fig, ax = plt.subplots()
     ax.pcolormesh(X_EDGES, Y_EDGES, VALUES)
 

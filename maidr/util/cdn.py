@@ -27,7 +27,6 @@ import math
 import os
 import threading
 import time
-import warnings
 from typing import NamedTuple
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -36,17 +35,16 @@ from maidr.util import dependencies as _deps
 from maidr.util.dependencies import (
     MAIDR_CSS_FILENAME,
     MAIDR_JS_FILENAME,
-    # Unused here, re-exported so `maidr_css_cdn_url`'s deprecation can tell
-    # people to call `cdn_url(MAIDR_MATH_CSS_FILENAME)` *from this module*
-    # and have both names resolve from it. `test_deprecation_names_only_
-    # importable_symbols` fails if advice names a symbol the reader cannot
-    # import where they were sent.
+    # Unused here, re-exported so ``cdn_url(MAIDR_MATH_CSS_FILENAME)`` -- the
+    # URL of the one stylesheet with rules in it, and what callers of the
+    # removed ``maidr_css_cdn_url`` were told to use instead (#333) -- has
+    # both names resolve from this module.
     MAIDR_MATH_CSS_FILENAME,  # noqa: F401
     _UNKNOWN_VERSION,
     _is_valid_version,
-    _warn_placeholder_css,
     _version_key,
 )
+from maidr.util.environment import Environment
 from maidr.util.warn import _MAX_WARNED_KEY_LEN, warn_once
 
 _logger = logging.getLogger(__name__)
@@ -67,7 +65,7 @@ _CDN_URL_TEMPLATE = "https://cdn.jsdelivr.net/npm/maidr@{version}/dist/{filename
 
 
 #: Version specifier meaning "emit the mutable ``@latest`` dist-tag and do
-#: not contact the network".  This is the pre-resolution behaviour.
+#: not contact the network".  This is the pre-resolution behavior.
 LATEST_TAG = "latest"
 
 
@@ -204,7 +202,7 @@ _resolution_generation: int = 0
 _resolution_lock = threading.Lock()
 
 
-# Serialises the lookup itself, so concurrent first renders still make one
+# Serializes the lookup itself, so concurrent first renders still make one
 # request between them.  Fetchers take this *then* ``_resolution_lock`` to
 # publish; readers never take it, so they cannot be blocked by a fetch.
 _fetch_lock = threading.Lock()
@@ -225,8 +223,8 @@ _resolver_outcome: ResolverOutcome | None = None
 # DO NOT reference these from a render path.  ``@latest`` is the mutable
 # dist-tag whose seven-day cache lifetime is the bug this module exists to
 # fix, so emitting one into HTML silently reintroduces it.  Call
-# :func:`maidr_js_cdn_url` / :func:`maidr_css_cdn_url` / :func:`cdn_url`
-# instead — ``tests/core/test_cdn_version.py`` enforces this.
+# :func:`maidr_js_cdn_url` / :func:`cdn_url` instead —
+# ``tests/core/test_cdn_version.py`` enforces this.
 #
 # Derived from :func:`unresolved_cdn_url` rather than formatting the
 # template again, so "the unresolved URL" is spelled out in exactly one
@@ -254,15 +252,30 @@ def set_cdn_version(version: str | None) -> None:
         :data:`LATEST_TAG` rather than reaching for the network, since
         asking for the installed copy implies staying local.
 
+    Raises
+    ------
+    ValueError
+        When ``version`` is neither a semver nor one of the two tags --
+        ``"3.74"``, missing its patch number, is the usual case.  The
+        previous pin, if any, is left as it was.
+
     Notes
     -----
-    A malformed concrete version is logged and then *ignored*, which
-    means the next URL resolves normally — one bounded lookup, exactly as
-    if no pin had been set.  That is deliberate: mistyping ``3.74.0`` as
-    ``3.74`` says "I wanted a particular version", not "I want to stay
-    off the network", so recovering to the current published version is
-    the closest thing to what was asked.  Contrast :data:`BUNDLED_TAG`,
-    which *does* imply staying local and therefore degrades to
+    Strict here, lenient for ``MAIDR_CDN_VERSION``, and the asymmetry is
+    deliberate (#294).  This is an explicit call with a bad argument, the
+    textbook case for :class:`ValueError`: ignoring it would leave the
+    caller with no return value, no exception, and a *log* line they may
+    never see, so a typo would quietly do nothing.  An environment
+    variable is ambient configuration that a CI image or a container base
+    may have set without the caller, and crashing on it would be hostile,
+    so a malformed ``MAIDR_CDN_VERSION`` is logged once and ignored.
+
+    Ignored means the next URL resolves normally -- one bounded lookup,
+    exactly as if no pin had been set.  Mistyping ``3.74.0`` as ``3.74``
+    says "I wanted a particular version", not "I want to stay off the
+    network", so recovering to the current published version is the
+    closest thing to what was asked.  Contrast :data:`BUNDLED_TAG`, which
+    *does* imply staying local and therefore degrades to
     :data:`LATEST_TAG` rather than resolving.  The supported ways to
     forbid the lookup outright are ``MAIDR_CDN_VERSION=latest`` and
     ``use_cdn=False``.
@@ -274,34 +287,10 @@ def set_cdn_version(version: str | None) -> None:
     startup, or an explicit ``use_cdn=`` per call.
 
     Takes precedence over the ``MAIDR_CDN_VERSION`` environment variable.
-    A value that is neither a recognised tag nor a valid semver is
-    ignored (with a warning) in favour of the normal resolution path.
-
-    Warns
-    -----
-    FutureWarning
-        When ``version`` is unusable.  Today the pin is ignored and the
-        next URL resolves normally; a future major release will raise
-        :class:`ValueError` instead.
-
-        The leniency is right for ``MAIDR_CDN_VERSION`` -- ambient
-        configuration may be set by something outside the caller's
-        control, and crashing on it would be hostile.  It is wrong here:
-        this is an explicit call with a bad argument, which is the
-        textbook case for ``ValueError``, and the caller currently gets no
-        return value, no exception, and a *log* line they may never see.
-        So a typo does nothing, visibly (#294).
-
-        Raising outright would break a script that has been quietly
-        mistyping its pin and rendering fine, so it goes through a
-        deprecation the way :func:`bundled_css_path` did.  The warning is
-        the behaviour change; the raise is the next major's.
     """
     global _cdn_version_override
     # A blank string is treated as ``None`` rather than as a malformed
-    # pin.  Otherwise it stores an empty override that later reads as
-    # "no pin" and falls through silently, while every *other* unusable
-    # value warns — an asymmetry with no reason behind it.
+    # pin, so ``""`` clears the pin as it always has rather than raising.
     if version is None or not str(version).strip():
         _cdn_version_override = None
         reset_cdn_version_cache()
@@ -309,19 +298,18 @@ def set_cdn_version(version: str | None) -> None:
 
     candidate = str(version).strip()
     # Checked here as well as on every URL build, because the two
-    # answer different questions. `_normalise_version_pin` asks "can I
+    # answer different questions. `_normalize_version_pin` asks "can I
     # use this?" every time it needs a URL, and logs. This asks "did the
     # caller just make a mistake?", once, at the point they made it --
     # which is the only moment a stack trace points anywhere useful.
-    if _normalise_version_pin(candidate) is None:
-        warnings.warn(
-            f"maidr.set_cdn_version({version!r}) was given something that is "
-            f"neither a semver such as '3.74.0' nor {BUNDLED_TAG!r} or "
-            f"{LATEST_TAG!r}. The pin is ignored and URLs resolve as if it "
-            "had not been set. A future major release will raise ValueError "
-            "here instead.",
-            FutureWarning,
-            stacklevel=2,
+    # Checked before the assignment, so a rejected value leaves the
+    # previous pin in place.
+    if not _is_usable_pin(candidate):
+        raise ValueError(
+            f"maidr.set_cdn_version({version!r}): expected a semver such as "
+            f"'3.74.0' (a leading 'v' is allowed), {BUNDLED_TAG!r}, "
+            f"{LATEST_TAG!r}, or None to clear the pin. The previous pin is "
+            "unchanged."
         )
 
     _cdn_version_override = candidate
@@ -339,7 +327,7 @@ def get_cdn_version() -> str:
     4. The ``latest`` dist-tag resolved over the network (once per
        process, then cached).
     5. The literal string ``"latest"`` when the lookup fails, which
-       reproduces the library's historical behaviour.
+       reproduces the library's historical behavior.
 
     Returns
     -------
@@ -351,7 +339,7 @@ def get_cdn_version() -> str:
     Step 5 is what makes this safe to call from a render path: an
     unreachable, blocked, or malformed resolver degrades to ``"latest"``
     rather than raising.  That guarantee rests on
-    :func:`_fetch_latest_version` honouring its own "never raises"
+    :func:`_fetch_latest_version` honoring its own "never raises"
     contract — it catches ``Exception`` around every fallible step for
     exactly this reason.  Should something slip past it anyway, the
     handler in :func:`_resolve_latest_version` caches the attempt (so the
@@ -384,6 +372,18 @@ def get_cdn_version() -> str:
       answer, after which every async render uses the resolved version --
       which is how an app that wants the newer release gets it without
       any render paying for the request.
+
+    The same applies to every Jupyter/IPython kernel, where each cell
+    executes on the kernel's event loop: a notebook on the default setting
+    serves the bundled version for the life of the kernel and never arms
+    :func:`warn_if_bundle_is_stale`.  There is no synchronous start-up
+    code in a notebook, so the way to move off the bundled version there
+    is ``MAIDR_CDN_VERSION``, :func:`set_cdn_version`, or one explicit
+    :func:`maidr.bundle_status` call, which resolves regardless of the
+    loop and caches the answer.
+
+    A Quarto render runs its cells in a kernel as well, but nobody waits
+    on that loop, so it resolves as a script does (#888).
 
     Synchronous callers are unaffected, including threads: they still
     resolve once per process and queue on ``_fetch_lock`` while the first
@@ -419,13 +419,13 @@ def get_cdn_version() -> str:
 
 
 def _version_pin() -> str | None:
-    """Return the normalised explicit pin, or ``None`` if there is none."""
+    """Return the normalized explicit pin, or ``None`` if there is none."""
     pin = _cdn_version_override
     if pin is None:
         pin = os.environ.get(CDN_VERSION_ENV_VAR)
     if pin is None:
         return None
-    return _normalise_version_pin(pin)
+    return _normalize_version_pin(pin)
 
 
 def _published_version(*, resolve: bool) -> str | None:
@@ -540,7 +540,7 @@ def _bundled_version() -> str:
     if bundled == _UNKNOWN_VERSION:
         detail = "cannot be read (the VERSION file is missing or empty)"
     else:
-        # Truncated for the same reason `_normalise_version_pin` truncates
+        # Truncated for the same reason `_normalize_version_pin` truncates
         # its pin: nothing bounds the length of a garbled file, and a log
         # line is not where a megabyte belongs.
         detail = f"is not a version ({bundled[:_MAX_WARNED_KEY_LEN]!r})"
@@ -642,14 +642,31 @@ def _resolution_would_block() -> bool:
     the process.  Resolving once from synchronous code at start-up is
     therefore the way to have an async app serve the resolved version.
 
+    The same applies to every Jupyter/IPython kernel, where each cell
+    executes on the kernel's event loop: a notebook on the default setting
+    serves the bundled version for the life of the kernel and never arms
+    :func:`warn_if_bundle_is_stale`.  A notebook has no synchronous
+    start-up code, so the way off the bundled version there is
+    ``MAIDR_CDN_VERSION``, :func:`set_cdn_version`, or one explicit
+    :func:`maidr.bundle_status` call, which resolves regardless of the
+    loop and caches the answer.
+
+    A Quarto render is the exception. It runs the cells in a kernel too,
+    but it is a batch run, like a script: no reader and no other session
+    waits on that loop, so the lookup costs only the render's own time,
+    and the document gets the published release a script would (#888).
+
     Returns
     -------
     bool
         ``True`` only when a lookup would have to be performed *and* this
-        thread is running an event loop.
+        thread is running an event loop that something else is waiting on.
     """
     attempted, _ = _resolution_state()
     if attempted:
+        return False
+
+    if Environment.is_quarto():
         return False
 
     try:
@@ -707,7 +724,9 @@ def reset_cdn_version_cache() -> None:
     version afterwards still queues on ``_fetch_lock`` behind the
     abandoned request, and only then makes its own.  What the generation
     counter guarantees is that the abandoned answer is discarded rather
-    than published over the reset.
+    than published over the reset -- its :func:`resolver_outcome` with
+    it, which is never written at all rather than written and cleared, so
+    no reader catches the abandoned verdict in between.
     """
     global _resolved_cdn_version, _resolution_attempted, _resolution_generation
     global _resolver_outcome
@@ -749,7 +768,7 @@ def bundled_cdn_url(filename: str) -> str:
     immutable, and therefore free of the seven-day cache lifetime that
     ``@latest`` carries.
 
-    Honours an explicit pin first, then a version an already-completed
+    Honors an explicit pin first, then a version an already-completed
     lookup established, so these tags stay on the same version anything
     else in the page loads.  Falls back to :data:`LATEST_TAG` only when
     none of those is usable, where there is no better answer available
@@ -789,46 +808,41 @@ def maidr_js_cdn_url() -> str:
     return cdn_url(MAIDR_JS_FILENAME)
 
 
+def _strip_v_prefix(candidate: str) -> str:
+    """Drop one leading ``v``, as in ``v3.74.0``.
+
+    Accepted since that is how the version is written in git tags and
+    release notes.
+    """
+    return candidate[1:] if candidate.startswith(("v", "V")) else candidate
 
 
-def maidr_css_cdn_url() -> str:
-    """Return the CDN URL for ``maidr.css`` at the resolved version.
+def _is_usable_pin(pin: str) -> bool:
+    """Say whether :func:`_normalize_version_pin` would accept ``pin``.
 
-    .. deprecated::
-        Linking this buys nothing and will be removed, along with
-        ``maidr.css`` itself, in the next major release.  If what you
-        wanted was the stylesheet that carries rules, and you want it from
-        the CDN as this function returns it, call
-        ``cdn_url(MAIDR_MATH_CSS_FILENAME)`` -- both from this module, which
-        is also the only place this function itself is importable from.
-        :func:`bundled_math_css_path` is the local-file counterpart, and is
-        re-exported as ``maidr.bundled_math_css_path``.  Or link nothing at
-        all -- MAIDR styles its interface at runtime.
+    The same test without its side effects: no log line, and no read of
+    the bundled ``VERSION`` for :data:`BUNDLED_TAG`, which always yields a
+    URL however broken the bundle is.  :func:`set_cdn_version` raises on a
+    ``False`` here, so it must not first log that the pin is "ignored".
 
-    Nothing in ``maidr/`` emits this any more.  From maidr 3.75.1 the file
-    it points at is a placeholder with no rules in it, published only so
-    that ``<link>`` tags written before the split keep resolving; linking
-    it costs a request and buys nothing.  Kept for callers outside this
-    package that already build their own HTML around it.
+    Parameters
+    ----------
+    pin : str
+        Raw specifier, as :func:`set_cdn_version` was given it.
 
     Returns
     -------
-    str
-        A fully qualified jsDelivr URL.
-
-    Warns
-    -----
-    FutureWarning
-        Always.  See :func:`_warn_placeholder_css` for why this category.
+    bool
+        ``True`` for a recognized tag or a valid (optionally
+        ``v``-prefixed) semver.
     """
-    _warn_placeholder_css(
-        "maidr.util.cdn.maidr_css_cdn_url",
-        "cdn_url(MAIDR_MATH_CSS_FILENAME) from maidr.util.cdn",
-    )
-    return cdn_url(MAIDR_CSS_FILENAME)
+    candidate = pin.strip()
+    if candidate.lower() in (LATEST_TAG, BUNDLED_TAG):
+        return True
+    return _is_valid_version(_strip_v_prefix(candidate))
 
 
-def _normalise_version_pin(pin: str) -> str | None:
+def _normalize_version_pin(pin: str) -> str | None:
     """Turn a user-supplied version specifier into a URL-safe string.
 
     Parameters
@@ -867,9 +881,7 @@ def _normalise_version_pin(pin: str) -> str | None:
             LATEST_TAG,
         )
         return LATEST_TAG
-    # Accept a leading ``v`` (``v3.74.0``) since that is how the version
-    # is written in git tags and release notes.
-    candidate = candidate[1:] if candidate.startswith(("v", "V")) else candidate
+    candidate = _strip_v_prefix(candidate)
     if _is_valid_version(candidate):
         _warn_if_pin_predates_stylesheet_split(candidate)
         return candidate
@@ -932,7 +944,7 @@ def _cdn_timeout() -> float:
     to opt out of resolving entirely.
 
     Values above :data:`_MAX_CDN_TIMEOUT` are clamped, with a warning so
-    the clamp is visible rather than silent.  Honouring an arbitrarily
+    the clamp is visible rather than silent.  Honoring an arbitrarily
     large value would respect the letter of the configuration at the cost
     of a render that appears to hang: ``MAIDR_CDN_TIMEOUT=3000`` meant as
     milliseconds would block for fifty minutes.  Nothing legitimate needs
@@ -1034,7 +1046,11 @@ def _resolve_latest_version() -> str | None:
     A :func:`reset_cdn_version_cache` call that lands while this lookup is
     in flight wins: the result is returned to *this* caller but not
     cached, so the next render re-resolves rather than seeing the answer
-    the reset asked to discard.
+    the reset asked to discard.  Its verdict goes the same way: the fetch
+    is handed the generation this lookup started under and publishes to
+    :func:`resolver_outcome` under the same lock as the check, so the
+    abandoned verdict is never written at all -- not written and then
+    cleared, which would still let a reader see it in between.
     """
     global _resolved_cdn_version, _resolution_attempted
     attempted, value = _resolution_state()
@@ -1054,7 +1070,7 @@ def _resolve_latest_version() -> str | None:
         # read that lock, so holding it here would make a stalled lookup
         # block a render that promised to make no request at all.
         try:
-            result = _fetch_latest_version(_cdn_timeout())
+            result = _fetch_latest_version(_cdn_timeout(), generation=generation)
         except Exception:
             # ``_fetch_latest_version`` is written not to raise, but if it
             # ever does, record the attempt so the failure is cached
@@ -1083,7 +1099,9 @@ def _resolve_latest_version() -> str | None:
         return result
 
 
-def _fetch_latest_version(budget: float) -> str | None:
+def _fetch_latest_version(
+    budget: float, generation: int | None = None
+) -> str | None:
     """Query the resolver endpoints for the concrete ``latest`` version.
 
     Parameters
@@ -1092,6 +1110,15 @@ def _fetch_latest_version(budget: float) -> str | None:
         Total seconds allowed for the whole lookup.  Each attempt gets
         whatever is left, so trying a second endpoint cannot double how
         long the caller blocks.
+    generation : int or None, optional
+        The :data:`_resolution_generation` the caller read before starting.
+        The verdict is published to :data:`_resolver_outcome` only if that
+        is still current when the lookup ends, and the check and the write
+        share one critical section -- so a :func:`reset_cdn_version_cache`
+        that lands mid-lookup never lets a reader see the abandoned
+        lookup's verdict, not even for the instant before the caller could
+        have cleared it.  ``None`` publishes unconditionally, for a direct
+        caller that is not racing a reset.
 
     Returns
     -------
@@ -1175,7 +1202,7 @@ def _fetch_latest_version(budget: float) -> str | None:
             # propagate out of render().
             #
             # Counted as unreachable rather than as a bad answer, because
-            # that is the safe direction: an unrecognised failure calling
+            # that is the safe direction: an unrecognized failure calling
             # itself "this code is wrong" would redden a scheduled check
             # for a network condition nobody can fix.
             _logger.debug("maidr: CDN version lookup failed at %s", url, exc_info=True)
@@ -1192,9 +1219,15 @@ def _fetch_latest_version(budget: float) -> str | None:
         _logger.debug("maidr: unusable CDN version %r from %s", candidate, url)
         answered_badly.append(url)
 
-    _resolver_outcome = ResolverOutcome(
+    outcome = ResolverOutcome(
         resolved=resolved,
         unreachable=tuple(unreachable),
         answered_badly=tuple(answered_badly),
     )
+    with _resolution_lock:
+        # A reset that landed mid-lookup cleared the verdict this one
+        # would replace; publishing anyway would hand a reader the
+        # abandoned lookup's verdict as the current one.
+        if generation is None or generation == _resolution_generation:
+            _resolver_outcome = outcome
     return resolved

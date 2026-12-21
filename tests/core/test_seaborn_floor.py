@@ -25,6 +25,9 @@ not only the one that caused #441:
   `_DistributionPlotter.plot_univariate_histogram` and
   `plot_univariate_density`, so that `sns.displot` reads as the distribution
   it draws (#446);
+* `kdeplot.py` also reaches `plot_bivariate_density`, so that a filled
+  bivariate `sns.displot(kind="kde")` reads as the unfilled one does and
+  both name the levels of a `hue`;
 * `violinplot.py`, `boxenplot.py`, `pointplot.py` and `barplot.py` reach
   `_CategoricalPlotter.plot_violins`, `plot_boxens`, `plot_points` and
   `plot_bars`, so that `sns.catplot` reads the chart it drew rather than the
@@ -95,10 +98,34 @@ PATCHED_INTERNALS = [
         "plot_univariate_histogram",
         Version("0.11"),
     ),
+    # `histplot`/`displot` with `kde=True` over an unfilled outline: where
+    # seaborn evaluated each density is what tells it from the outline.
+    (
+        "seaborn.distributions",
+        "_DistributionPlotter",
+        "_compute_univariate_density",
+        Version("0.11"),
+    ),
+    # `sns.displot(x=, y=)`: one heat layer per mesh, named per `hue` level.
+    # The version is from reading the published wheels, not from running
+    # them: the method is defined in 0.11.0, 0.12.2 and 0.13.0, and the
+    # 0.10.1 wheel has no `_DistributionPlotter`. Only 0.13.2 was run.
+    (
+        "seaborn.distributions",
+        "_DistributionPlotter",
+        "plot_bivariate_histogram",
+        Version("0.11"),
+    ),
     (
         "seaborn.distributions",
         "_DistributionPlotter",
         "plot_univariate_density",
+        Version("0.11"),
+    ),
+    (
+        "seaborn.distributions",
+        "_DistributionPlotter",
+        "plot_bivariate_density",
         Version("0.11"),
     ),
 ]
@@ -119,10 +146,15 @@ RUNTIME_INTERNALS = [
     ("seaborn.categorical", "_CategoricalPlotter", "iter_data"),
     ("seaborn.categorical", "_CategoricalPlotter", "_get_axes"),
     ("seaborn.categorical", "_CategoricalPlotter", "plot_data"),
-    # `maidr/patch/violinplot.py::_panel_groups`.
+    # `maidr/patch/violinplot.py::_panel_groups` and
+    # `maidr/patch/violin_observations.py::_violins`.
     ("seaborn.categorical", "_CategoricalPlotter", "orient"),
     ("seaborn.categorical", "_CategoricalPlotter", "var_levels"),
     ("seaborn.categorical", "_CategoricalPlotter", "variables"),
+    # `maidr/util/mesh_names.py::_seaborn_ramp`. Without it nothing raises:
+    # the meshes of a bivariate `histplot(hue=...)` go unnamed. Defined in
+    # the 0.11.0, 0.12.2 and 0.13.0 wheels (read, not run); run on 0.13.2.
+    ("seaborn.distributions", "_DistributionPlotter", "_cmap_from_color"),
     # `_DistributionPlotter` reaches the same `ax`/`facets` pair through
     # `plotter_axes`; both are `VectorPlotter`/`FacetGrid` conventions.
     ("seaborn.distributions", "_DistributionPlotter", "iter_data"),

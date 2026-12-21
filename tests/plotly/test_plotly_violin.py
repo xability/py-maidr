@@ -10,7 +10,7 @@ Nothing errored. The HTML rendered and MAIDR loaded; what arrived was an empty
 shell with nothing to navigate and no error saying why (#343).
 
 A violin is announced as two layers, matching the matplotlib path and the
-browser-side plotly adapter: `violin_box` summarises the distribution and
+browser-side plotly adapter: `violin_box` summarizes the distribution and
 `violin_kde` is the shape the chart actually draws. Both are built from one
 list of violins, so row *i* of the box and curve *i* of the KDE cannot come to
 mean different violins.
@@ -18,7 +18,7 @@ mean different violins.
 The density is recomputed here because plotly runs the KDE in the browser --
 `maidr/plotly/violin_stats.py` ports plotly's own rules for that, and
 `test_plotly_violin_stats.py` pins the port against real plotly output. This
-file covers what the *layers* do with it: grouping, labelling, ordering and
+file covers what the *layers* do with it: grouping, labeling, ordering and
 selectors.
 
 Every selector below was checked in Chromium against real plotly output and
@@ -31,7 +31,7 @@ import pytest
 
 # `plotly` is an optional extra; guard it the way the rest of this directory
 # does, so a minimal install skips rather than failing at collection.
-plotly = pytest.importorskip("plotly")
+pytest.importorskip("plotly")
 
 import numpy as np  # noqa: E402
 import plotly.graph_objects as go  # noqa: E402
@@ -39,7 +39,7 @@ import plotly.graph_objects as go  # noqa: E402
 from maidr.core.enum.plot_type import PlotType  # noqa: E402
 from maidr.plotly.plotly_maidr import PlotlyMaidr  # noqa: E402
 
-#: Two samples with visibly different centres, so a curve paired with the
+#: Two samples with visibly different centers, so a curve paired with the
 #: wrong label fails rather than passing on numbers that look plausible.
 LOWER = list(np.round(np.random.default_rng(5).normal(10, 2, 30), 6))
 UPPER = list(np.round(np.random.default_rng(6).normal(30, 3, 30), 6))
@@ -70,7 +70,7 @@ def test_a_violin_is_read_at_all() -> None:
     ]
 
 
-def test_the_box_summarises_the_sample() -> None:
+def test_the_box_summarizes_the_sample() -> None:
     """The quartiles and extremes a reader is told, from the sample itself."""
     sample = np.array(LOWER)
     (row,) = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_BOX)[
@@ -99,18 +99,25 @@ def test_the_box_draws_to_the_data_rather_than_a_fence() -> None:
     assert row["upperOutliers"] == []
 
 
-def test_the_curve_is_one_side_of_the_outline() -> None:
-    """One point per position plotly evaluated, not a there-and-back walk.
+def test_the_curve_holds_each_position_once_per_edge_drawn() -> None:
+    """Two points per position on a two-sided violin, one on a half violin.
 
-    The density *is* the half-width, so the mirror image carries no further
-    information; walking it would announce every value twice. This is the
-    shape the browser-side plotly adapter emits.
+    The page marks each point on the edge it stands for, so a violin drawn
+    on both sides is marked on both. The two points of a position carry the
+    same value and density, which maidr.js reads as one level: the reader
+    still hears each value once, as
+    ``tests/browser/test_plotly_violin_outline.py`` walks it.
     """
-    layer = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_KDE)
-    (curve,) = layer["data"]
+    both = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_KDE)
+    half = _of_type(
+        go.Figure([go.Violin(y=LOWER, name="A", side="positive")]),
+        PlotType.VIOLIN_KDE,
+    )
+    (curve,) = both["data"]
+    (one_side,) = half["data"]
 
-    positions = [point["y"] for point in curve]
-
+    assert curve[0::2] == curve[1::2] == one_side
+    positions = [point["y"] for point in one_side]
     assert positions == sorted(positions), "a single ascending sweep"
     assert len(set(positions)) == len(positions), "no position visited twice"
     assert all(point["density"] >= 0 for point in curve)
@@ -121,9 +128,10 @@ def test_the_curve_carries_no_pixel_coordinates() -> None:
     """`svg_x`/`svg_y` are optional, and Python has no honest value for them.
 
     Plotly lays the chart out in the browser, so a coordinate emitted here
-    would be a guess at where the point ended up. Their absence costs the
-    highlight's positioning, not the reading -- and a wrong one would move the
-    highlight somewhere the value is not.
+    would be a guess at where the point ended up, and a wrong one would move
+    the highlight somewhere the value is not. The init script writes them in
+    the page, from the drawn chart; see
+    ``test_the_page_places_the_curve_before_attaching_it``.
     """
     layer = _of_type(go.Figure([go.Violin(y=LOWER, name="A")]), PlotType.VIOLIN_KDE)
 
@@ -138,7 +146,7 @@ def test_one_trace_per_category_becomes_one_violin_each() -> None:
     Plotly draws one per unique category, in the order they first appear --
     its default `categoryorder` is `trace`, not sorted -- so grouping any
     other way would pair a violin's numbers with a neighbour's name. `UPPER`
-    is centred twenty units above `LOWER`, so a swap is visible in the medians
+    is centered twenty units above `LOWER`, so a swap is visible in the medians
     rather than only in the labels.
     """
     figure = go.Figure(
@@ -168,7 +176,7 @@ def test_categories_keep_the_order_they_appear_in() -> None:
 
 
 def test_a_trace_without_categories_is_named_after_itself() -> None:
-    """One violin for the trace, labelled the way plotly labels the axis."""
+    """One violin for the trace, labeled the way plotly labels the axis."""
     figure = go.Figure([go.Violin(y=LOWER, name="measurements")])
 
     (row,) = _of_type(figure, PlotType.VIOLIN_BOX)["data"]
@@ -442,7 +450,7 @@ def test_a_category_whose_values_are_all_equal_is_still_announced() -> None:
     box = _of_type(figure, PlotType.VIOLIN_BOX)
 
     assert [curve[0]["x"] for curve in kde["data"]] == ["p", "q"]
-    assert kde["data"][0] == [{"x": "p", "y": 7.0, "density": 1.0}]
+    assert kde["data"][0] == [{"x": "p", "y": 7.0, "density": 1.0}] * 2
     assert kde["selectors"] == [
         ".subplot.xy .violinlayer > g:nth-child(1) > :nth-child(1 of path.violin)",
         ".subplot.xy .violinlayer > g:nth-child(1) > :nth-child(2 of path.violin)",
@@ -654,3 +662,39 @@ def test_a_violin_beside_other_traces_is_unaffected() -> None:
         PlotType.BAR,
         PlotType.SCATTER,
     ]
+
+
+def _init_script(figure: go.Figure) -> str:
+    """The init script of a figure's page, from the payload to its end."""
+    html = str(
+        PlotlyMaidr(figure)
+        ._create_html_tag(use_iframe=False, use_cdn=False)
+        .get_html_string()
+    )
+    start = html.index("var maidrSchema = ")
+    return html[start : html.index("})();", start)]
+
+
+def test_the_page_places_the_curve_before_attaching_it(monkeypatch) -> None:
+    """maidr.js marks a curve's point only at its `svg_x`/`svg_y`.
+
+    Without them every point was read and none outlined, and maidr.js warned
+    that the layer's selectors resolved to nothing it could highlight. The
+    init script writes them from the drawn chart, so it has to do so before
+    the payload is attached. Where each point lands is measured in
+    ``tests/browser/test_plotly_violin_outline.py``.
+    """
+    monkeypatch.setenv("MAIDR_CDN_VERSION", "latest")
+    script = _init_script(go.Figure(go.Violin(y=LOWER, name="A")))
+
+    assert "function maidrPlaceViolins(svg, schema, gd)" in script
+    assert script.index("maidrPlaceViolins(svg, maidrSchema, gd);") < script.index(
+        "svg.setAttribute('maidr'"
+    )
+
+
+def test_a_page_without_violins_places_none(monkeypatch) -> None:
+    monkeypatch.setenv("MAIDR_CDN_VERSION", "latest")
+    script = _init_script(go.Figure(go.Box(y=LOWER, name="A")))
+
+    assert "maidrPlaceViolins" not in script

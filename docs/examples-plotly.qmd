@@ -1,6 +1,6 @@
 ---
 title: "Plotly Accessible Plot Examples"
-description: "Code examples showing how to make Plotly bar charts, histograms, line charts, box plots, heatmaps, and scatter plots accessible with py-maidr."
+description: "Code examples showing how to make Plotly bar charts, histograms, line charts, box plots, heatmaps, scatter plots, precision-recall curves and percentile bands accessible with py-maidr."
 jupyter: python3
 html-table-processing: none
 filters:
@@ -12,6 +12,8 @@ filters:
 **maidr** also supports **Plotly** figures. If you already have data visualization code using `plotly.graph_objects`, you can make your plots accessible with **maidr** in just a few lines of code. For **matplotlib** and **seaborn** examples, see the [Matplotlib / Seaborn Examples](examples.qmd) page.
 
 Simply import the `maidr` package and pass your Plotly `Figure` to `maidr.show()`. **maidr** will automatically generate an accessible HTML version with sonification, braille, and keyboard navigation support.
+
+The examples load their data with seaborn's `load_dataset()` and build some of it with pandas, and `pip install maidr` installs neither. Install them with Plotly support: `pip install -U "maidr[plotly,seaborn]"` (seaborn brings pandas).
 
 ### Bar Plot
 
@@ -152,6 +154,18 @@ order of the `values` array is not the order of the slices. maidr reproduces
 that ordering, because the slice a user hears has to be the slice that
 highlights. Pass `sort=False` to keep the authored order in both.
 
+Plotly also lays the wedges out *counterclockwise* unless `direction` says
+otherwise, while maidr walks a pie clockwise: Right steps to the next slice
+the way a clock hand goes, the audio pans each slice to where it sits, and
+`p` names its clock position. The layer therefore declares the drawn
+direction, and the renderer walks the slices in reverse so that Right still
+moves clockwise with the highlight on the slice being read. It also says
+where the ring begins, which for a counterclockwise pie is not `rotation`
+alone: plotly ends the first wedge at `rotation` and draws it clockwise of
+there, so a default pie's largest slice sits to the right of 12 o'clock and
+the ring starts where that slice ends. A renderer older than the one that
+reads these values ignores them and walks the slices as drawn.
+
 ```{python}
 #| warning: false
 #| fig-alt: Pie chart showing the share of tips recorded on each day of the week
@@ -236,7 +250,7 @@ fig = go.Figure(
     ],
     layout=go.Layout(
         title="Histogram of Petal Lengths in Iris Dataset",
-        xaxis=dict(title="Petal Length (cm)", tickformat=".1f"),
+        xaxis=dict(title="Petal Length (cm)", tickformat=".2f"),
         yaxis=dict(title="Frequency", tickformat=".0f"),
     ),
 )
@@ -477,7 +491,10 @@ as *piecewise constant*. maidr reads it and exports a step layer.
 
 A **hypnogram** is the canonical case: the sleep stage is held for a stretch of
 the night and then jumps. Drawn as a line it would claim the sleeper glided
-through every intermediate stage.
+through every intermediate stage. Plot the stages as numeric codes, so they keep
+driving sonification, braille and the min/max bounds, then name the codes with
+the y axis's `tickvals` and `ticktext`. maidr attaches the names to each point
+and announces "REM" instead of "3".
 
 ```{python}
 #| warning: false
@@ -763,6 +780,11 @@ maidr.show(fig)  #<<
 
 ### Facet Bar Plot (2x2 Grid)
 
+`shared_xaxes` and `shared_yaxes` put the panels on one scale, and plotly draws
+the tick labels, and here the titles, only on the outer axes. A panel whose own
+axis is untitled is read with the title of the axis it shares (its `matches`),
+so every panel below reads "Categories" and "Values".
+
 ```{python}
 #| warning: false
 #| fig-alt: Facet plot with four bar chart panels arranged in a 2x2 grid
@@ -926,21 +948,174 @@ fig.update_layout(
 maidr.show(fig)  #<<
 ```
 
-## Experimental Plot Types
+### Precision-Recall Curve [experimental] {#pr-curve}
 
-The charts below are read through maidr's **experimental** trace types.
+A precision-recall curve is drawn as an ordinary line, so a trace says it is
+one in its `meta`, the slot plotly keeps for your own metadata:
+`meta={"maidr": {"type": "pr_curve"}}`. This is the declaration maidr.js reads
+on a plotly chart in the browser too. Every other line on the subplot joins the
+chart as a further curve, unless the block says `"merge": False`. The block can
+name the `customdata` key holding each point's decision `threshold`, and give
+the share of positives (`prevalence`) and the average precision (`ap`), both as
+fractions of one. Each point is then announced with its threshold and how far
+its precision sits above the share of positives; see the
+[precision-recall page](examples/pr-curve.qmd) for the reading.
+`PR_CURVE` is **experimental**: see [Plot Type Stability](stability.qmd).
 
-::: {.callout-warning title="Prototypes"}
-None of these has been through a user study, and each may change without a
-deprecation period. See [Plot type stability](stability.qmd).
-:::
+```{python}
+#| warning: false
+#| fig-alt: Precision-recall curves of two classifiers, declared in the trace meta
 
-Several of them are not x-against-y charts at all — a gauge is one number
-against a range, a sankey is a set of flows, a treemap is a hierarchy — so
-each section says what a reader actually walks rather than assuming the
-usual left/right over a series.
+import plotly.graph_objects as go
 
-### Waterfall Chart
+import maidr  #<<
+
+recall = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+thresholds = [0.95, 0.8, 0.6, 0.45, 0.3, 0.1]
+
+fig = go.Figure(
+    [
+        go.Scatter(
+            x=recall,
+            y=[1.0, 0.94, 0.88, 0.79, 0.66, 0.42],
+            name="Gradient boosting",
+            mode="lines",
+            customdata=[{"threshold": t} for t in thresholds],
+            meta={  #<<
+                "maidr": {"type": "pr_curve", "prevalence": 0.3, "ap": 0.81}  #<<
+            },  #<<
+        ),
+        go.Scatter(
+            x=recall,
+            y=[1.0, 0.85, 0.74, 0.63, 0.52, 0.38],
+            name="Logistic regression",
+            mode="lines",
+        ),
+    ],
+    layout=go.Layout(
+        title="Precision-recall curves",
+        xaxis=dict(title="Recall"),
+        yaxis=dict(title="Precision"),
+    ),
+)
+
+maidr.show(fig)  #<<
+```
+
+### Percentile Band [experimental] {#percentile-band}
+
+plotly has no fan chart of its own: a band is a trace filled `"tonexty"` to
+the trace before it, and nothing says which quantiles its edges are. The median
+says so in its `meta`, naming each band's filled trace by its `name` or `uid`
+and the two levels its edges are. The traces become one percentile band: Left
+and Right move along x, each x is entered on the median, and Up and Down move
+out to each band's bounds, announced with the share of the distribution they
+hold ("Middle 90% is ..."). The bands must nest, each inside the next wider
+one. `PERCENTILE_BAND` is **experimental**: see
+[Plot Type Stability](stability.qmd).
+
+```{python}
+#| warning: false
+#| fig-alt: A demand forecast with its median and its 50% and 90% bands
+
+import plotly.graph_objects as go
+
+import maidr  #<<
+
+weeks = list(range(1, 9))
+median = [120, 126, 131, 135, 142, 147, 150, 156]
+
+
+def edge(spread, name, fill=None):
+    return go.Scatter(
+        x=weeks,
+        y=[m + spread * week for m, week in zip(median, weeks)],
+        name=name,
+        mode="lines",
+        line_width=0,
+        fill=fill,
+        fillcolor="rgba(31, 119, 180, 0.2)",
+        showlegend=fill is not None,
+    )
+
+
+fig = go.Figure(
+    [
+        edge(-3.3, "5th percentile"),
+        edge(3.3, "90% band", fill="tonexty"),
+        edge(-1.4, "25th percentile"),
+        edge(1.4, "50% band", fill="tonexty"),
+        go.Scatter(
+            x=weeks,
+            y=median,
+            name="Median",
+            mode="lines",
+            meta={  #<<
+                "maidr": {  #<<
+                    "type": "percentile_band",  #<<
+                    "bands": [  #<<
+                        {"series": "90% band", "lower": 0.05, "upper": 0.95},  #<<
+                        {"series": "50% band", "lower": 0.25, "upper": 0.75},  #<<
+                    ],  #<<
+                }  #<<
+            },  #<<
+        ),
+    ],
+    layout=go.Layout(
+        title="Weekly demand forecast",
+        xaxis=dict(title="Week"),
+        yaxis=dict(title="Units"),
+    ),
+)
+
+maidr.show(fig)  #<<
+```
+
+### Gantt Chart [experimental]
+
+`px.timeline` draws each task as a horizontal bar on a date axis, from its
+start for as long as it lasts. It is read as a Gantt chart: each category of
+the y axis is a lane, Left and Right move along a lane in the order its tasks
+start, Up and Down move between lanes as they are drawn, and every task is
+announced with its start, its end and its length. The length is in days when
+every task starts and ends on a whole day, and in hours otherwise. With
+`color=`, each task is also named by its trace. Plotly draws a start that
+names a time zone (`2024-01-02T09:00:00+02:00`, or a `datetime` that carries
+one) at the time written in it and ignores the zone, so that time is the one
+announced. `GANTT` is **experimental**:
+see [Plot Type Stability](stability.qmd).
+
+```{python}
+#| warning: false
+#| fig-alt: Gantt chart of a four-task project plan across January 2024
+
+import pandas as pd
+import plotly.express as px
+
+import maidr  #<<
+
+plan = pd.DataFrame(
+    {
+        "Task": ["Research", "Design", "Build", "Test"],
+        "Start": pd.to_datetime(
+            ["2024-01-01", "2024-01-08", "2024-01-15", "2024-01-25"]
+        ),
+        "Finish": pd.to_datetime(
+            ["2024-01-08", "2024-01-15", "2024-01-27", "2024-01-31"]
+        ),
+    }
+)
+
+fig = px.timeline(
+    plan, x_start="Start", x_end="Finish", y="Task", title="Project plan"
+)
+# The first task at the top, as a schedule is usually read.
+fig.update_yaxes(autorange="reversed")
+
+maidr.show(fig)  #<<
+```
+
+### Waterfall Chart [experimental] {#waterfall}
 
 A waterfall shows how a starting figure becomes an ending one, one movement
 at a time. maidr reads each bar as a **span with a direction**: every point
@@ -950,6 +1125,8 @@ that moved it, and whether it is a running total or a step.
 That is more than a bar's height. On this chart the height of "Churn" is 60,
 but the useful facts are that it is *negative* and that it leaves the balance
 at 495 — both of which are in the reading.
+
+`WATERFALL` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -992,7 +1169,7 @@ A `relative` bar is not announced as "relative" — it is announced as an
 increase or a decrease, resolved from the sign, which is the fact a reader
 needs. A `total` bar restates the running figure from zero.
 
-### Funnel Chart
+### Funnel Chart [experimental] {#funnel}
 
 A funnel is a sequence of stages that only ever narrows. maidr reads one
 point per stage, carrying the count that reached it.
@@ -1000,6 +1177,8 @@ point per stage, carrying the count that reached it.
 A funnel is drawn **horizontally** by default — the stage is the category on
 `y` and the count is the magnitude on `x` — so that is how it is read.
 Writing `y=stages, x=counts`, as below, matches what plotly draws.
+
+`FUNNEL` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1026,7 +1205,7 @@ fig = go.Figure(
 maidr.show(fig)  #<<
 ```
 
-### Gauge
+### Gauge [experimental] {#gauge}
 
 A gauge is a single number shown against the range it could have taken, so
 there is no series to walk. maidr reads it as exactly that: one value, the
@@ -1035,6 +1214,8 @@ target if the chart sets one.
 
 The range is the point. "87.4" on its own says nothing; "87.4 out of 100,
 against a target of 99.9" is the reading.
+
+`GAUGE` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1065,12 +1246,14 @@ maidr.show(fig)  #<<
 target. Without a range there is nothing to read the value against, so it is
 worth setting even when the default happens to look right.
 
-### Sankey Diagram
+### Sankey Diagram [experimental] {#sankey}
 
 A sankey draws quantities flowing between nodes, with width as volume. maidr
 reads the **flows** rather than the nodes: each point is a source, a target
 and the value moving between them, so a reader hears "Organic to Trial, 600"
 instead of being left to trace a ribbon by eye.
+
+`SANKEY` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1101,7 +1284,7 @@ maidr.show(fig)  #<<
 indices into that list, and the reading resolves them to names — without
 labels a flow can only be announced by its index.
 
-### Hierarchy Charts: Treemap, Sunburst and Icicle
+### Hierarchy Charts: Treemap, Sunburst and Icicle [experimental] {#hierarchy}
 
 These three draw the same thing three ways: a tree, sized by value. maidr
 gives all three the **same reading** — one point per node, carrying its value
@@ -1109,6 +1292,9 @@ and its `path`, the chain of ancestors above it.
 
 The path is what makes the chart navigable rather than a flat list. "US, 240"
 is ambiguous across a large tree; "US, 240, under Total then AMER" places it.
+
+`TREEMAP`, `SUNBURST` and `ICICLE` are **experimental**: see
+[Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1169,12 +1355,14 @@ maidr.show(fig)  #<<
 The three readings are identical, which is the intended result: the choice
 between them is a visual one, and it should not change what a reader is told.
 
-### Parallel Coordinates
+### Parallel Coordinates [experimental] {#parallel-coordinates}
 
 A parallel coordinates plot gives each variable its own vertical axis and
 draws one line per observation across them. maidr reads **one series per
 observation**, and each point on it names the axis it sits on, so a reader
 walks a single row across the variables rather than reading down a column.
+
+`PARALLEL` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1204,7 +1392,7 @@ Each axis keeps its own scale, which is what lets variables in different units
 share a chart. Give every dimension a `label` — it is the only thing naming
 the axis a value belongs to.
 
-### Alluvial Diagram
+### Alluvial Diagram [experimental] {#alluvial}
 
 `go.Parcats` draws categorical records as ribbons flowing between dimensions.
 maidr reads it as an **alluvial**: one flow per combination, carrying how many
@@ -1213,6 +1401,8 @@ records took it.
 The reading names both ends with their dimension, so a flow is announced as
 `Class: First` to `Survived: Yes` rather than as a bare `First` to `Yes` that
 could belong to any pair of columns.
+
+`ALLUVIAL` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1247,11 +1437,13 @@ Records are counted rather than listed, so the five rows above become three
 flows: `Class: First → Survived: Yes` carries 2, `Class: Third → Survived: No`
 carries 2, and `Class: Second → Survived: Yes` carries 1.
 
-### Choropleth Map
+### Choropleth Map [experimental] {#choropleth}
 
 A choropleth colours regions by a value. maidr reads it as one point per
 region: the region's name and the number behind its colour, which is the
 thing the colour was standing in for.
+
+`CHOROPLETH` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1266,7 +1458,7 @@ fig = go.Figure(
         go.Choropleth(
             locations=["USA", "CAN", "MEX", "BRA"],
             z=[331, 38, 128, 214],
-            locationmode="country names",
+            locationmode="ISO-3",
             colorbar={"title": "Population (m)"},  #<<
         )
     ],
@@ -1276,14 +1468,17 @@ fig = go.Figure(
 maidr.show(fig)  #<<
 ```
 
-The colourbar's title is what names the measured quantity in the reading, so
-setting it is what turns "USA, 331" into "USA, 331 million people".
+The colourbar's title is what names the measured quantity in the reading: it
+becomes the label of the value, so "USA, 331" is announced as 331 of
+"Population (m)" rather than as a bare number.
 
-### Polar Area Chart
+### Polar Area Chart [experimental] {#polar-area}
 
 `go.Barpolar` draws a bar per sector around a circle — the usual shape for
 something measured by direction. maidr reads one series of sectors, each
 carrying its angle and its radius.
+
+`POLAR_AREA` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1301,11 +1496,14 @@ fig = go.Figure(
 maidr.show(fig)  #<<
 ```
 
-### Radar Chart
+### Radar Chart [experimental] {#radar}
 
 A radar draws one closed shape per subject across a set of spokes, which is
 how several subjects get compared on the same measures at once. maidr reads
-one series per shape, each point naming its spoke.
+each `go.Scatterpolar` trace as a layer of its own, each point naming its
+spoke.
+
+`RADAR` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1328,14 +1526,16 @@ fig = go.Figure(
 maidr.show(fig)  #<<
 ```
 
-Each trace is its own series, so up and down move between the models while
-left and right walk the spokes.
+Each trace is its own layer, so Page Up and Page Down move between the
+models while Left and Right walk the spokes.
 
-### 100% Stacked Bar Chart
+### 100% Stacked Bar Chart [experimental] {#normalized-bar}
 
 Setting `barnorm` rescales every column to the same height, so a segment's
 size is its **share** of that column rather than its raw count. maidr reads
 the shares, which is what the chart is showing.
+
+`NORMALIZED` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false
@@ -1359,11 +1559,13 @@ maidr.show(fig)  #<<
 The raw numbers above are 30 against 10 in Q1, and the reading announces 75%
 and 25% — the percentages plotly drew, not the inputs.
 
-### Contour Plot
+### Contour Plot [experimental] {#contour}
 
 A contour draws a surface as level curves, each joining the points at one
 height. maidr reads the curves: navigation walks one level at a time, and
 every point carries the level it belongs to.
+
+`CONTOUR` is **experimental**: see [Plot Type Stability](stability.qmd).
 
 ```{python}
 #| warning: false

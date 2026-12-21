@@ -31,22 +31,6 @@ from maidr.util import dependencies
 from maidr.util import warn as warn_module
 
 
-# `maidr_css_cdn_url` is deprecated (#333) and warns on every call. These tests
-# call it incidentally -- as a second helper sharing the version-resolution
-# cache with `maidr_js_cdn_url`, which is the property under test -- so the
-# warning is noise here rather than the subject. Matched by message, so any
-# other FutureWarning still surfaces.
-# The message field is matched with ``re.match``, so it is anchored at the
-# start.  The leading ``.*`` skips whatever module path the warning happens to
-# spell the function with -- that path has changed once already, which silently
-# killed this filter -- while the rest stays specific enough to mute only this
-# deprecation.  ``test_the_cdn_version_suite_really_silences_the_deprecation``
-# in ``test_offline_bundle.py`` fails if it ever stops matching again.
-pytestmark = pytest.mark.filterwarnings(
-    r"ignore:.*maidr_css_cdn_url\(\) is deprecated:FutureWarning"
-)
-
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -107,10 +91,6 @@ def test_set_cdn_version_pins_concrete_version():
         cdn.maidr_js_cdn_url()
         == "https://cdn.jsdelivr.net/npm/maidr@3.74.0/dist/maidr.js"
     )
-    assert (
-        cdn.maidr_css_cdn_url()
-        == "https://cdn.jsdelivr.net/npm/maidr@3.74.0/dist/maidr.css"
-    )
     # No render path emits this one -- maidr.js resolves the maths
     # stylesheet against its own URL -- but a page that inlines the bundle
     # has to name it for `window.maidrMathStylesheetUrl`, and it resolves
@@ -148,7 +128,7 @@ def test_bundled_tag_uses_shipped_version(forbid_network):
 def test_bundled_version_file_is_read_once(monkeypatch):
     """Pinning to ``bundled`` must not re-read VERSION per URL build.
 
-    ``_normalise_version_pin`` runs on every URL build — twice per figure
+    ``_normalize_version_pin`` runs on every URL build — twice per figure
     — so without the cache this would be a package-resource read per
     call for anyone pinning ``bundled`` (e.g. air-gapped CI).
     """
@@ -165,7 +145,7 @@ def test_bundled_version_file_is_read_once(monkeypatch):
         maidr.set_cdn_version("bundled")
         for _ in range(10):
             cdn.maidr_js_cdn_url()
-            cdn.maidr_css_cdn_url()
+            cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
         assert reads["n"] == 1, f"read VERSION {reads['n']} times, expected 1"
     finally:
         # Drop the value cached through the counting stub.
@@ -344,74 +324,88 @@ def test_validator_and_comparator_share_one_grammar():
         )
 
 
-@pytest.mark.filterwarnings("ignore:maidr.set_cdn_version:FutureWarning")
-def test_invalid_pin_logs_once_not_once_per_render(resolvable, caplog):
+def test_invalid_pin_logs_once_not_once_per_render(resolvable, monkeypatch, caplog):
     """A typo'd pin must not log two lines for every figure rendered.
 
-    About the per-render log, not about the one-off deprecation the call
-    itself now raises -- `test_invalid_pin_never_reaches_the_url` covers
-    that, and asserting both here would confuse which is being counted.
+    Set through ``MAIDR_CDN_VERSION``, the one way left to hold an invalid
+    pin: `set_cdn_version` refuses one outright, which
+    `test_invalid_pin_is_refused_before_it_reaches_the_url` covers.
     """
-    maidr.set_cdn_version("3.74")  # missing patch component
+    monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, "3.74")  # missing patch component
 
     with caplog.at_level(logging.WARNING, logger=warn_module.__name__):
         for _ in range(5):
             cdn.maidr_js_cdn_url()
-            cdn.maidr_css_cdn_url()
+            cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
 
     complaints = [r for r in caplog.records if "invalid CDN version pin" in r.message]
     assert len(complaints) == 1, f"logged {len(complaints)} times, expected 1"
 
 
-@pytest.mark.filterwarnings("ignore:maidr.set_cdn_version:FutureWarning")
-def test_a_second_bad_pin_still_warns(resolvable, caplog):
+def test_a_second_bad_pin_still_warns(resolvable, monkeypatch, caplog):
     """Deduplication is per value, so a new mistake stays audible."""
 
     with caplog.at_level(logging.WARNING, logger=warn_module.__name__):
-        maidr.set_cdn_version("3.74")
+        monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, "3.74")
         cdn.maidr_js_cdn_url()
-        maidr.set_cdn_version("nonsense")
+        monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, "nonsense")
         cdn.maidr_js_cdn_url()
 
     complaints = [r for r in caplog.records if "invalid CDN version pin" in r.message]
     assert len(complaints) == 2
 
 
-@pytest.mark.filterwarnings("ignore:maidr.set_cdn_version:FutureWarning")
-def test_warned_keys_stays_bounded(resolvable):
+def test_warned_keys_stays_bounded(resolvable, monkeypatch):
     """Many distinct bad pins must not grow the dedup set without bound.
 
-    The deprecation from `set_cdn_version` is filtered rather than
-    asserted: the subject here is the *log* dedup set, and every one of
-    these several hundred calls raises the same deprecation.
+    Set through ``MAIDR_CDN_VERSION``, since `set_cdn_version` raises on
+    each of them before anything is logged; the subject here is the *log*
+    dedup set, which only the lenient environment path still feeds.
     """
     for i in range(warn_module._MAX_WARNED_KEYS * 3):
-        maidr.set_cdn_version(f"bad-{i}")
+        monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, f"bad-{i}")
         cdn.maidr_js_cdn_url()
 
     assert len(warn_module._warned_keys) <= warn_module._MAX_WARNED_KEYS
 
 
-@pytest.mark.parametrize(
-    "hostile",
-    [
-        "../../../evil",
-        "3.74.0/../../other",
-        "latest?cb=1",
-        "3.74.0 && rm -rf /",
-        "https://evil.example.com/x.js",
-        "not-a-version",
-    ],
-)
-def test_invalid_pin_never_reaches_the_url(hostile, resolvable):
-    """A bad pin is ignored rather than spliced into the CDN URL.
+#: Values that must never be spliced into a CDN URL, however they arrive.
+HOSTILE_PINS = [
+    "../../../evil",
+    "3.74.0/../../other",
+    "latest?cb=1",
+    "3.74.0 && rm -rf /",
+    "https://evil.example.com/x.js",
+    "not-a-version",
+]
 
-    And it says so at the call, which is what #294 asked for: these are
-    the values a caller most needs telling about, and the log line they
-    used to get is invisible unless logging is configured.
+
+@pytest.mark.parametrize("hostile", HOSTILE_PINS)
+def test_invalid_pin_is_refused_before_it_reaches_the_url(hostile, resolvable):
+    """An explicit bad pin raises, and so never reaches the CDN URL.
+
+    It says so at the call, which is what #294 asked for: these are the
+    values a caller most needs telling about, and the log line they used
+    to get is invisible unless logging is configured.  The URL is checked
+    as well, so a raise that still stored the value would fail here.
     """
-    with pytest.warns(FutureWarning, match="set_cdn_version"):
+    with pytest.raises(ValueError, match="set_cdn_version"):
         maidr.set_cdn_version(hostile)
+    url = cdn.maidr_js_cdn_url()
+
+    assert hostile not in url
+    # Nothing was pinned, so normal resolution runs, which the fixture stubs.
+    assert url == "https://cdn.jsdelivr.net/npm/maidr@9.9.9/dist/maidr.js"
+
+
+@pytest.mark.parametrize("hostile", HOSTILE_PINS)
+def test_invalid_env_pin_never_reaches_the_url(hostile, resolvable, monkeypatch):
+    """A bad ``MAIDR_CDN_VERSION`` is ignored rather than spliced into the URL.
+
+    The lenient half of the asymmetry: ambient configuration is logged and
+    ignored, never raised on, and still never trusted as a path segment.
+    """
+    monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, hostile)
     url = cdn.maidr_js_cdn_url()
 
     assert hostile not in url
@@ -452,7 +446,7 @@ def test_no_render_path_references_the_unresolved_constants():
     ]
     assert not offenders, (
         f"{offenders} name the unresolved @latest CDN constants; "
-        "call maidr_js_cdn_url()/maidr_css_cdn_url()/cdn_url() instead. "
+        "call maidr_js_cdn_url()/cdn_url() instead. "
         "This scan matches raw text, so if the hit is only a docstring or "
         "comment mention, reword it rather than loosening the check"
     )
@@ -475,7 +469,7 @@ def test_latest_is_resolved_to_a_concrete_version(resolvable):
 def test_resolution_is_cached_for_the_process(resolvable):
     for _ in range(5):
         cdn.maidr_js_cdn_url()
-        cdn.maidr_css_cdn_url()
+        cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
 
     assert len(resolvable) == 1, "version lookup must not repeat per render"
 
@@ -536,7 +530,7 @@ def test_offline_falls_back_to_the_bundled_version(monkeypatch):
     # Failure is cached too, so an offline session does not stall on a
     # doomed request for every figure it renders.
     cdn.maidr_js_cdn_url()
-    cdn.maidr_css_cdn_url()
+    cdn.cdn_url(dependencies.MAIDR_MATH_CSS_FILENAME)
     assert len(calls) == len(cdn._RESOLVER_ENDPOINTS)
 
 
@@ -584,7 +578,7 @@ def test_hostile_resolver_version_is_rejected(monkeypatch):
     assert "evil" not in cdn.maidr_js_cdn_url()
 
 
-def test_timeout_env_var_is_honoured(monkeypatch):
+def test_timeout_env_var_is_honored(monkeypatch):
     monkeypatch.delenv(cdn.CDN_VERSION_ENV_VAR, raising=False)
     monkeypatch.setenv(cdn.CDN_TIMEOUT_ENV_VAR, "0.25")
     cdn.set_cdn_version(None)
@@ -666,7 +660,7 @@ def test_oversized_timeout_is_clamped(monkeypatch, caplog):
     )
 
 
-def test_timeout_just_under_the_cap_is_honoured(monkeypatch):
+def test_timeout_just_under_the_cap_is_honored(monkeypatch):
     monkeypatch.setenv(cdn.CDN_TIMEOUT_ENV_VAR, "29")
     assert cdn._cdn_timeout() == 29.0
 
@@ -731,7 +725,7 @@ def test_dedup_selector_matches_the_emitted_script_src(bar_plot, tmp_path):
 # ---------------------------------------------------------------------------
 #
 # The module carries three locks and docstrings that reason explicitly
-# about GIL versus free-threaded (PEP 703) behaviour, but single-threaded
+# about GIL versus free-threaded (PEP 703) behavior, but single-threaded
 # tests cannot exercise any of it.  These drive real contention with a
 # barrier so every thread arrives together, and assert on counts rather
 # than timing, so they are deterministic rather than flaky.
@@ -911,7 +905,7 @@ def test_bundle_status_resolves_even_when_pinned_to_latest(monkeypatch):
 
     ``MAIDR_CDN_VERSION=latest`` stops URL building from resolving, but
     ``bundle_status()`` ignores pins by design — asking what is published
-    has no answer otherwise. Pin the behaviour so the docs and the code
+    has no answer otherwise. Pin the behavior so the docs and the code
     cannot drift apart.
     """
     monkeypatch.setenv(cdn.CDN_VERSION_ENV_VAR, cdn.LATEST_TAG)
@@ -1057,7 +1051,7 @@ def test_bundled_cdn_url_needs_no_lookup(monkeypatch, forbid_network):
     assert "maidr@latest" not in url
 
 
-def test_bundled_cdn_url_honours_an_explicit_pin(monkeypatch, forbid_network):
+def test_bundled_cdn_url_honors_an_explicit_pin(monkeypatch, forbid_network):
     """A pin governs these tags too, or one page loads two maidr.js builds.
 
     ``init_notebook`` emits its tag through :func:`bundled_cdn_url` while
@@ -1168,7 +1162,7 @@ def test_a_real_failure_is_still_cached(monkeypatch):
 
     calls: list[int] = []
 
-    def boom(request, timeout=None):
+    def boom(budget, generation=None):
         calls.append(1)
         raise RuntimeError("resolver is broken in an unexpected way")
 
@@ -1311,7 +1305,7 @@ def test_an_unreadable_bundled_version_leaves_the_answer_alone(monkeypatch):
     assert cdn.get_cdn_version() == "1.0.0"
 
 
-def test_an_explicit_pin_below_the_bundle_is_honoured(monkeypatch):
+def test_an_explicit_pin_below_the_bundle_is_honored(monkeypatch):
     """A pin is the caller's own decision about their own process.
 
     `set_cdn_version` and `MAIDR_CDN_VERSION` name a version by hand, so a

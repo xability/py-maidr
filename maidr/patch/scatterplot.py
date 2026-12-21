@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-import matplotlib.pyplot as plt
+from typing import Any
+
 import wrapt
 from matplotlib.axes import Axes
 from matplotlib.collections import PathCollection
@@ -9,7 +10,8 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.scatterplot import DRAWN_POINTS, HUE_GROUP, hue_groups
-from maidr.patch.common import drew_nothing
+from maidr.patch._seaborn_version import when_seaborn_imported
+from maidr.patch.common import drew_nothing, prospective_axes
 from maidr.patch.common import _draw_quietly, wrap_seaborn
 
 
@@ -50,7 +52,7 @@ def scatter(wrapped, instance, args, kwargs) -> Axes | PathCollection:
 
     The split has to happen here rather than inside the layer because a layer
     *is* one entry in the schema: seaborn draws every hue group as a single
-    ``PathCollection`` with a colour per point, so one call produces one
+    ``PathCollection`` with a color per point, so one call produces one
     artist and has to produce several layers from it. That is the shape the
     plotly binding already has -- there each group arrives as its own trace --
     and the shape ``jointplot(hue=)``'s own marginals already emit, one
@@ -73,10 +75,16 @@ def scatter(wrapped, instance, args, kwargs) -> Axes | PathCollection:
     # Guessed axes are not trusted: the count is used only when the axes
     # counted is the one the call came back with, which is exact. Anything
     # else declines to decide and registers as before.
-    counted = kwargs.get("ax")
-    if counted is None and plt.get_fignums():
-        counted = plt.gca()
-    before = len(counted.collections) if isinstance(counted, Axes) else None
+    #
+    # Which means it is only ever read for the seaborn binding, whose return
+    # value is the axes. `Axes.scatter` hands its collection back and its
+    # `instance` is the axes, so a count taken there could never be used --
+    # and asking pyplot for a current axes to take it had one effect only:
+    # `plt.gca()` on a pyplot figure with no axes creates one, so an
+    # object-oriented `ax.scatter()` put an empty panel on whatever unrelated
+    # pyplot figure happened to be current (#755).
+    counted = None if isinstance(instance, Axes) else prospective_axes(kwargs)
+    before = len(counted.collections) if counted is not None else None
 
     # Hand the layer the collection this call drew. `ScatterPlot` otherwise
     # takes the *first* `PathCollection` on the axes, which is right only
@@ -133,5 +141,9 @@ def scatter(wrapped, instance, args, kwargs) -> Axes | PathCollection:
 # Patch matplotlib function.
 wrapt.wrap_function_wrapper(Axes, "scatter", scatter)
 
-# Patch seaborn function.
-wrap_seaborn("scatterplot", scatter)
+
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    # Patch seaborn function.
+    wrap_seaborn("scatterplot", scatter)

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import uuid
+from functools import partial
+from typing import Any, Callable
 
 import numpy as np
 import wrapt
@@ -12,11 +14,13 @@ from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.contour import tag
 from maidr.core.plot.maidr_plot import GROUP_NAME
+from maidr.core.plot.regplot import DRAWN_BANDS
 
-# `_handle_colour` and `legend_of` are re-exported rather than used here:
-# both moved out when the colour matching became shared, and both are
+# `_handle_color` and `legend_of` are re-exported rather than used here:
+# both moved out when the color matching became shared, and both are
 # imported from this module by name elsewhere.
-from maidr.core.plot.scatterplot import _handle_colour, _rgba  # noqa: F401
+from maidr.core.plot.scatterplot import _handle_color, _rgba  # noqa: F401
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _draw_quietly,
     common,
@@ -25,17 +29,20 @@ from maidr.patch.common import (
     wrap_seaborn,
 )
 from maidr.core.context_manager import ContextManager
+from maidr.patch.filled_density import recording, register_filled
 
 # `legend_of` and `_names_for` are re-exported rather than used here:
 # `tests/core/plot/test_hue_kde_naming.py` and
-# `tests/core/plot/test_pairplot_group_names.py` reach the colour match
+# `tests/core/plot/test_pairplot_group_names.py` reach the color match
 # through this module, which is where it lived before it moved to
 # `maidr/util/legend_names.py`. The blanket noqa is what lets them.
 from maidr.util.legend_names import (  # noqa: F401
     legend_of,
     names_for as _names_for,
     names_for_panel as _names_for_panel,
+    own_label,
 )
+from maidr.util.mesh_names import contour_set_names
 from maidr.util.svg_utils import unique_lines_by_xy
 
 
@@ -65,7 +72,7 @@ def _contour_sets_of(ax: Axes | None) -> list:
     ]
 
 
-def _register_field(ax: Axes | None, before: list) -> None:
+def _register_field(ax: Axes | None, before: list, faceted: bool = False) -> None:
     """
     Register a field this call drew as a CONTOUR layer.
 
@@ -82,10 +89,15 @@ def _register_field(ax: Axes | None, before: list) -> None:
     its own, and claiming it again would put the same field in the schema
     twice.
 
-    A **filled** density is declined, for the reason ``maidr/patch/contour.py``
-    gives for ``contourf``: its outlines run along two different level curves
-    stitched together, so announcing one as a level's curve would be right for
-    half of its points.
+    A **filled** density is not registered here, for the reason
+    ``maidr/patch/contour.py`` gives for ``contourf``: its outlines run along
+    two different level curves stitched together, so announcing one as a
+    level's curve would be right for half of its points. Its level curves are
+    read from the grid seaborn drew it from instead, by
+    :func:`maidr.patch.filled_density.register_filled`.
+
+    With ``hue=`` the call draws one set per level, and each layer carries
+    its level's name where the legend gives one; see :func:`_set_names`.
 
     Parameters
     ----------
@@ -93,28 +105,80 @@ def _register_field(ax: Axes | None, before: list) -> None:
         The axes the call drew on.
     before : list
         The contour sets that were on it beforehand.
+    faceted : bool
+        Whether this panel is one of several; see
+        :func:`~maidr.util.legend_names.names_for_panel`.
     """
     if ax is None:
         return
 
     seen = {id(drawn) for drawn in before}
-    for drawn in _contour_sets_of(ax):
-        if id(drawn) in seen or drawn.filled:
-            continue
-        if not any(len(path.vertices) for path in drawn.get_paths()):
-            continue
+    # A set that reaches none of its levels draws nothing and is no layer, so
+    # it is not one of the sets a name tells apart either.
+    drew = [
+        drawn
+        for drawn in _contour_sets_of(ax)
+        if id(drawn) not in seen
+        and not drawn.filled
+        and any(len(path.vertices) for path in drawn.get_paths())
+    ]
+    for drawn, name in zip(drew, _set_names(faceted)(ax, drew)):
         tag(drawn)
-        FigureManager.create_maidr(ax, PlotType.CONTOUR, contour_set=drawn)
+        FigureManager.create_maidr(
+            ax, PlotType.CONTOUR, contour_set=drawn, **{GROUP_NAME: name}
+        )
+
+
+def _set_names(faceted: bool = False) -> Callable[[Axes, list], list]:
+    """
+    The naming of the contour sets one bivariate density drew on one axes.
+
+    A bivariate ``kdeplot(hue=...)`` draws one contour set per level and
+    registered one ``contour`` layer per set with nothing to tell them
+    apart. Measured on seaborn 0.13.2, filled and unfilled alike::
+
+        kdeplot(x=, y=, hue="h")   contour, contour   neither named
+
+    Each is now named from the legend swatch drawn in its color
+    (:func:`~maidr.util.mesh_names.contour_set_names`), as the univariate
+    curves are by :func:`_curve_names` and a bivariate histogram's meshes by
+    :func:`~maidr.util.mesh_names.mesh_names`.
+
+    Resolved at render (:func:`deferred_names`): a ``pairplot`` builds its
+    legend after every panel is drawn.
+
+    Handed to :func:`maidr.patch.filled_density.register_filled` and used by
+    :func:`_register_field`, so that the filled and the unfilled sets of the
+    same data are named by the same rule. A plain ``ax.contour`` is not
+    named: its patch asks for no name.
+
+    Parameters
+    ----------
+    faceted : bool
+        Whether the panel is one of several, which lets a panel holding one
+        set still be named (#608).
+
+    Returns
+    -------
+    callable
+        Takes the axes and the sets a call drew on it, in draw order, and
+        returns one zero-argument callable per set, naming it or ``None``.
+    """
+
+    def names(ax: Axes, sets: list) -> list:
+        return deferred_names(lambda: contour_set_names(ax, sets, faceted), len(sets))
+
+    return names
 
 
 def _curve_names(ax: Axes, curves: list, faceted: bool = False) -> list:
     """
-    Name each KDE curve from the legend swatch drawn in its colour.
+    Name each KDE curve from the legend swatch drawn in its color.
 
     A ``kdeplot(hue=...)`` draws one curve per group and both distributions
     are announced -- but with nothing to tell them apart, so a reader hears
-    the identical announcement twice (#558). The colours are what separate
-    them on screen and the legend is what names those colours, which is the
+    the identical announcement twice (#558). The colors are what separate
+    them on screen and the legend is what names those colors, which is the
     match ``scatterplot.hue_groups`` already makes point by point and
     ``patch/histogram`` container by container.
 
@@ -149,12 +213,12 @@ def _curve_names(ax: Axes, curves: list, faceted: bool = False) -> list:
 
 def _fill_names(ax: Axes, fills: list, faceted: bool = False) -> list:
     """
-    Name each filled KDE band from the legend swatch drawn in its colour.
+    Name each filled KDE band from the legend swatch drawn in its color.
 
     ``kdeplot(hue=..., fill=True)`` draws no lines at all -- measured, two
     groups give two ``PolyCollection`` bands and no ``Line2D`` at all -- so the
     curve match above never sees them. A band's ``get_facecolor`` carries the
-    same translucent colour its swatch does, which is the whole difference.
+    same translucent color its swatch does, which is the whole difference.
 
     Parameters
     ----------
@@ -170,12 +234,12 @@ def _fill_names(ax: Axes, fills: list, faceted: bool = False) -> list:
     list
         One entry per band, naming it or ``None``.
     """
-    return _names_for_panel(ax, [_collection_colour(fill) for fill in fills], faceted)
+    return _names_for_panel(ax, [_collection_color(fill) for fill in fills], faceted)
 
 
-def _collection_colour(collection) -> tuple | None:
+def _collection_color(collection) -> tuple | None:
     """
-    The one colour a collection is filled with, if it has one.
+    The one color a collection is filled with, if it has one.
 
     Parameters
     ----------
@@ -185,13 +249,13 @@ def _collection_colour(collection) -> tuple | None:
     Returns
     -------
     tuple or None
-        The rounded RGBA, or ``None`` when it is filled with several colours
+        The rounded RGBA, or ``None`` when it is filled with several colors
         or none.
     """
-    colours = {_rgba(row) for row in collection.get_facecolor()}
-    if len(colours) != 1:
+    colors = {_rgba(row) for row in collection.get_facecolor()}
+    if len(colors) != 1:
         return None
-    return colours.pop()
+    return colors.pop()
 
 
 def deferred_names(resolve, count: int) -> list:
@@ -236,11 +300,45 @@ def deferred_names(resolve, count: int) -> list:
     return [at(index) for index in range(count)]
 
 
+def _name_or_own_label(name, ax: Axes, artist):
+    """
+    A curve's legend name, or its own label when the legend shows it.
+
+    The name the colour match gives the curves of one call wins. It gives
+    none to a call that drew one curve, which is how a chart of several
+    ``kdeplot(data, label=...)`` calls is drawn: the label each was given
+    names it then (:func:`~maidr.util.legend_names.own_label`). Handed to the
+    layer through ``functools.partial``, so it is resolved at render, as
+    ``name`` is.
+
+    Parameters
+    ----------
+    name : callable
+        The deferred colour-match name, from :func:`deferred_names`.
+    ax : Axes
+        The axes drawn on, for its legend.
+    artist : Artist
+        The curve or band, whose label is read.
+
+    Returns
+    -------
+    str or None
+        The name, or ``None``.
+    """
+    return name() or own_label(ax, artist)
+
+
 def _register_smooth(
-    ax: Axes | None, instance, args, kwargs, faceted: bool = False
+    ax: Axes | None,
+    instance,
+    args,
+    kwargs,
+    faceted: bool = False,
+    before_lines: set | frozenset = frozenset(),
+    before_fills: set | frozenset = frozenset(),
 ) -> None:
     """
-    Register every KDE curve on one axes as a SMOOTH layer.
+    Register the KDE curves this call drew on one axes as SMOOTH layers.
 
     Split out of :func:`kde` so ``seaborn.displot(kind="kde")`` can reuse it.
     ``displot`` does not import ``kdeplot`` -- it drives
@@ -249,6 +347,16 @@ def _register_smooth(
     ``line`` where the axes-level function gives ``smooth`` (#446). A fitted
     curve is not a series of observations, and `smooth` is the type that says
     so.
+
+    Only what *this call* drew, not everything on the axes. The sweep used to
+    take every line and every band it found, so a second ``kdeplot`` on the
+    same axes registered the first call's curve again -- and for a filled
+    one moved the band's gid onto the new layer, leaving the first layer
+    selecting a group no artist carried -- while a caller's own ``ax.plot``
+    was re-announced as a fitted curve and a ``fill_between`` as the smooth
+    of its outline (#711). The before/after snapshot is the answer
+    ``maidr/patch/regplot.py`` gave the same problem (#451): whatever was
+    on the axes beforehand already belongs to whichever call drew it.
 
     Parameters
     ----------
@@ -260,10 +368,18 @@ def _register_smooth(
     faceted : bool
         Whether this panel is one of several, which is what lets a panel
         holding a single curve still be named (#608).
+    before_lines, before_fills : set or frozenset
+        The lines and collections already on the axes before the call drew,
+        which are skipped. Empty by default, which is right for ``displot``:
+        its panels are fresh, so everything on them is its own.
     """
     if ax is not None:
-        # Register all unique Line2D objects
-        lines = [line for line in ax.get_lines() if isinstance(line, Line2D)]
+        # The Line2D curves this call drew, deduplicated by their data
+        lines = [
+            line
+            for line in ax.get_lines()
+            if isinstance(line, Line2D) and line not in before_lines
+        ]
         curves = list(unique_lines_by_xy(lines))
         for kde_line, name in zip(
             curves,
@@ -277,10 +393,22 @@ def _register_smooth(
                 lambda *a, **k: ax,
                 instance,
                 args,
-                dict(kwargs, regression_line=kde_line, **{GROUP_NAME: name}),
+                dict(
+                    kwargs,
+                    regression_line=kde_line,
+                    # A density shades no interval around its curve.
+                    **{
+                        GROUP_NAME: partial(_name_or_own_label, name, ax, kde_line),
+                        DRAWN_BANDS: (),
+                    },
+                ),
             )
-        # Register all PolyCollection boundaries as SMOOTH
-        fills = [c for c in ax.collections if isinstance(c, PolyCollection)]
+        # The PolyCollection bands this call drew, each read as its boundary
+        fills = [
+            c
+            for c in ax.collections
+            if isinstance(c, PolyCollection) and c not in before_fills
+        ]
         for poly, fill_name in zip(
             fills, deferred_names(lambda: _fill_names(ax, fills, faceted), len(fills))
         ):
@@ -303,7 +431,12 @@ def _register_smooth(
                         regression_line=kde_line,
                         poly_gid=gid,
                         is_polycollection=True,
-                        **{GROUP_NAME: fill_name},
+                        **{
+                            GROUP_NAME: partial(
+                                _name_or_own_label, fill_name, ax, poly
+                            ),
+                            DRAWN_BANDS: (),
+                        },
                     ),
                 )
 
@@ -315,14 +448,31 @@ def kde(wrapped, instance, args, kwargs) -> Axes | Line2D | PolyCollection:
     A univariate density is one or more curves and registers as ``smooth``. A
     bivariate one is a scalar field drawn as iso-value curves and registers as
     ``contour``; see :func:`_register_field` for why that has to happen here.
+    A filled bivariate one draws bands, and registers as the ``contour`` of
+    the same grid's level curves; see ``maidr/patch/filled_density.py``.
     """
-    before = _contour_sets_of(prospective_axes(kwargs))
+    target = prospective_axes(kwargs)
+    before = _contour_sets_of(target)
+    # The artists themselves rather than their ids, for the reason
+    # `maidr/patch/regplot.py` gives: an id is only unique while its object
+    # is, and holding the artist keeps it so. Sets, because membership is
+    # asked once per artist drawn.
+    before_lines = set(target.lines) if target is not None else set()
+    before_fills = set(target.collections) if target is not None else set()
 
-    with ContextManager.set_internal_context():
+    with ContextManager.set_internal_context(), recording() as filled:
         plot = _draw_quietly(wrapped, args, kwargs)
     ax = plot if isinstance(plot, Axes) else getattr(plot, "axes", None)
     _register_field(ax, before)
-    _register_smooth(ax, instance, args, kwargs)
+    register_filled(filled, _set_names())
+    _register_smooth(
+        ax,
+        instance,
+        args,
+        kwargs,
+        before_lines=before_lines,
+        before_fills=before_fills,
+    )
     return plot
 
 
@@ -361,13 +511,72 @@ def sns_distribution_density(wrapped, instance, args, kwargs):
     return drawn
 
 
-# Patch seaborn kdeplot
-wrap_seaborn("kdeplot", kde)
+def sns_bivariate_density(wrapped, instance, args, kwargs) -> Any:
+    """
+    Register the bivariate panels ``seaborn.displot(kind="kde")`` draws.
 
-# And the plotter method beneath it, which is the only thing `displot`
-# drives; see `sns_distribution_density`.
-wrapt.wrap_function_wrapper(
-    "seaborn.distributions",
-    "_DistributionPlotter.plot_univariate_density",
-    sns_distribution_density,
-)
+    ``displot`` does not call ``kdeplot``; it drives
+    ``_DistributionPlotter.plot_bivariate_density`` itself. Its unfilled
+    sets were registered by the ``Axes.contour`` patch alone and its filled
+    ones from here, a ``contour`` layer per set. Both read the right curves;
+    what neither could know is that the sets of one panel are the levels of
+    a ``hue``. Measured on seaborn 0.13.2, with ``fill=True`` and without::
+
+        displot(x=, y=, hue="h", kind="kde")   contour, contour   neither named
+
+    Registered from here instead, as :func:`sns_distribution_density`
+    registers the univariate panels, each set is named from the legend the
+    way ``kdeplot``'s are; see :func:`_set_names`. The internal context kept
+    around the draw is what stops the ``Axes.contour`` patch from
+    registering the unfilled sets a second time. A ``displot`` without
+    ``hue`` reads as it did.
+
+    ``kdeplot`` drives the same method. Its own patch runs first and sets
+    the internal context, so this one declines and no set registers twice.
+    """
+    if ContextManager.is_internal_context():
+        return wrapped(*args, **kwargs)
+
+    # Snapshot per axes before the call, as `maidr/patch/histogram.py` does
+    # for a bivariate histogram: a set already on a panel is not this call's.
+    panels = plotter_axes(instance)
+    faceted = len(panels) > 1
+    before = {id(ax): _contour_sets_of(ax) for ax in panels}
+
+    with ContextManager.set_internal_context(), recording() as filled:
+        drawn = wrapped(*args, **kwargs)
+
+    # Panel by panel in grid order, and set by set in draw order within one.
+    # One call draws either lines or bands, so only one of the two finds
+    # anything.
+    for ax in plotter_axes(instance):
+        _register_field(ax, before.get(id(ax), []), faceted)
+        register_filled(
+            [call for call in filled if getattr(call[0], "axes", None) is ax],
+            _set_names(faceted),
+        )
+
+    return drawn
+
+
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    # Patch seaborn kdeplot
+    wrap_seaborn("kdeplot", kde)
+
+    # And the bivariate plotter method, which `displot` drives without
+    # `kdeplot`; see `sns_bivariate_density`.
+    wrapt.wrap_function_wrapper(
+        "seaborn.distributions",
+        "_DistributionPlotter.plot_bivariate_density",
+        sns_bivariate_density,
+    )
+
+    # And the plotter method beneath it, which is the only thing `displot`
+    # drives; see `sns_distribution_density`.
+    wrapt.wrap_function_wrapper(
+        "seaborn.distributions",
+        "_DistributionPlotter.plot_univariate_density",
+        sns_distribution_density,
+    )

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import contextvars
+import functools
+from typing import Any, Callable
 
 import numpy as np
 import wrapt
@@ -15,12 +17,19 @@ from maidr.core.plot.rugplot import (
     RUG_AXIS_LABEL,
     RUG_GROUP,
     RUG_LABEL,
+    RUG_READ,
     read_rug,
 )
-from maidr.core.plot.scatterplot import _rgba
-from maidr.patch.common import _draw_quietly, prospective_axes, wrap_seaborn
+from maidr.core.plot.scatterplot import rgba_rows
+from maidr.patch._seaborn_version import when_seaborn_imported
+from maidr.patch.common import (
+    _draw_quietly,
+    plotter_axes,
+    prospective_axes,
+    wrap_seaborn,
+)
 from maidr.util.hue_groups import grouped_by_name
-from maidr.util.legend_names import legend_of, names_for
+from maidr.util.legend_names import legend_of, names_for, names_for_panel
 
 
 #: What kind of hue mapping the rug being drawn was given, recorded by
@@ -40,8 +49,8 @@ def _note_hue_map(wrapped, instance, args, kwargs):
     Record what kind of hue the rug about to be drawn was given.
 
     ``seaborn.rugplot`` does not pass its hue mapping to anything the
-    function-level patch can see, and the drawn colours cannot answer on
-    their own: a **numeric** hue is a colour *scale*, and on a small frame
+    function-level patch can see, and the drawn colors cannot answer on
+    their own: a **numeric** hue is a color *scale*, and on a small frame
     seaborn's legend samples every value, so every tick matches a swatch and
     the rug would split into one layer per observation -- which is not a
     reading of a scale. Measured on four observations with ``hue=`` a numeric
@@ -77,26 +86,26 @@ def _hue_groups(ax: Axes, collection: LineCollection, ticks: int) -> list | None
     The hue groups a rug was drawn with, or ``None`` when it has none.
 
     ``seaborn`` draws a hue-grouped rug as **one** ``LineCollection`` carrying
-    a colour per tick, not one collection per group, so the grouping survives
-    only in those colours and in the legend that names them -- the shape
+    a color per tick, not one collection per group, so the grouping survives
+    only in those colors and in the legend that names them -- the shape
     ``scatterplot.hue_groups`` reads point by point, one artist type over.
     Measured on twelve observations over two levels::
 
-        rugplot(x="v")            colour rows=1,  unique=1, legend None
-        rugplot(x="v", hue="g")   colour rows=12, unique=2, legend ['p', 'q']
+        rugplot(x="v")            color rows=1,  unique=1, legend None
+        rugplot(x="v", hue="g")   color rows=12, unique=2, legend ['p', 'q']
 
     Every reason to decline has a chart behind it:
 
-    - **One colour for the whole rug.** ``get_colors()`` returns a single row
-      when every tick shares a colour, which is what an ungrouped rug gives.
+    - **One color for the whole rug.** ``get_colors()`` returns a single row
+      when every tick shares a color, which is what an ungrouped rug gives.
       A count that does not match the ticks is the same answer: nothing here
-      can say which tick wore which colour.
+      can say which tick wore which color.
     - **A tick no swatch names.** ``legend=False`` suppresses the legend, and
-      the colours alone name nothing -- groups called "1" and "2" are not an
+      the colors alone name nothing -- groups called "1" and "2" are not an
       improvement on one strip.
     - **Fewer than two groups.** Nothing to tell apart.
-    - **A hue that is not a grouping.** A numeric ``hue=`` is a colour
-      *scale*; see :func:`_note_hue_map` for why the colours cannot say so
+    - **A hue that is not a grouping.** A numeric ``hue=`` is a color
+      *scale*; see :func:`_note_hue_map` for why the colors cannot say so
       themselves and the plotter is asked instead.
 
     Parameters
@@ -106,7 +115,7 @@ def _hue_groups(ax: Axes, collection: LineCollection, ticks: int) -> list | None
     collection : LineCollection
         The ticks.
     ticks : int
-        How many ticks ``read_rug`` found, so the colours can be checked
+        How many ticks ``read_rug`` found, so the colors can be checked
         against them rather than assumed to correspond.
 
     Returns
@@ -119,8 +128,8 @@ def _hue_groups(ax: Axes, collection: LineCollection, ticks: int) -> list | None
     if _HUE_MAP_TYPE.get() != "categorical":
         return None
 
-    colours = [_rgba(row) for row in np.asarray(collection.get_colors())]
-    if len(colours) != ticks or ticks < 2:
+    colors = rgba_rows(np.asarray(collection.get_colors()))
+    if len(colors) != ticks or ticks < 2:
         return None
 
     # Legend order, which is the order #502 settled a grouped layer's layers
@@ -128,7 +137,84 @@ def _hue_groups(ax: Axes, collection: LineCollection, ticks: int) -> list | None
     # that go with it are `grouped_by_name`'s, shared with the scatter split.
     legend = legend_of(ax)
     order = [text.get_text() for text in legend.get_texts()] if legend else []
-    return grouped_by_name(names_for(ax, colours), order)
+    return grouped_by_name(names_for(ax, colors), order)
+
+
+def _panel_hue_groups(
+    ax: Axes, collection: LineCollection, ticks: int, faceted: bool = False
+) -> list | None:
+    """
+    The hue groups of a rug ``displot`` drew on one panel, or ``None``.
+
+    :func:`_hue_groups` for the legend a ``displot`` carries, which differs
+    from ``rugplot``'s in two measured ways.
+
+    **The swatches are the distribution's, not the rug's.** ``displot`` has
+    its histogram, curve or step build the one figure legend and passes
+    ``legend=False`` to ``plot_rug``. A histogram's swatch carries the bars'
+    opacity and a tick is opaque::
+
+        displot(df, x="x", hue="g", rug=True)
+          swatch (0.122, 0.467, 0.706, 0.5)   tick (0.122, 0.467, 0.706, 1.0)
+
+    so an RGBA comparison names nothing (0.75 for ``multiple="stack"``, 0.25
+    for ``element="step"`` and a filled ``kind="kde"``). ``names_for`` has a
+    second pass over the three color channels for exactly this, guarded on
+    the drawn colors being distinct without their alpha. Handed one color per
+    tick, as :func:`_hue_groups` hands it, that guard never holds, since every
+    level repeats. Here it is handed each *distinct* tick color once, so the
+    guard asks what it was written to ask. The exact pass answers the same
+    either way, so wherever ``rugplot`` splits, this does.
+
+    **A panel can hold one level of several.** ``displot(hue="g", col="g")``
+    draws one level per panel under one legend, and the histogram or curve
+    beside the rug is named for it there (``names_for_panel``, #608). The rug
+    is named the same way, so the two layers of a panel agree. On a single
+    panel a lone level stays one unsplit rug named for its axis, as
+    ``rugplot`` leaves it.
+
+    Declined, leaving one rug named for its axis: a hue that is not
+    categorical, colors that do not line up with the ticks, and a tick color
+    no swatch names. The last covers ``legend=False`` and an unfilled
+    histogram, whose swatches have a transparent face (measured
+    ``(0, 0, 0, 0)``) and leave its bars unnamed as well.
+
+    Parameters
+    ----------
+    ax : Axes
+        The panel drawn on, for the legend that names its colors.
+    collection : LineCollection
+        The ticks.
+    ticks : int
+        How many ticks ``read_rug`` found.
+    faceted : bool, default False
+        Whether the panel is one of several drawn by the same call.
+
+    Returns
+    -------
+    list of (str, list of int) or None
+        One entry per group in legend order, naming it and listing the
+        segments that belong to it, or ``None`` for a rug that is not
+        grouped.
+    """
+    if _HUE_MAP_TYPE.get() != "categorical":
+        return None
+
+    colors = rgba_rows(np.asarray(collection.get_colors()))
+    if len(colors) != ticks:
+        return None
+
+    distinct = list(dict.fromkeys(colors))
+    named = dict(zip(distinct, names_for_panel(ax, distinct, faceted)))
+    names = [named[color] for color in colors]
+    if any(name is None for name in names):
+        return None
+    if faceted and len(distinct) == 1:
+        return [(names[0], list(range(ticks)))]
+
+    legend = legend_of(ax)
+    order = [text.get_text() for text in legend.get_texts()] if legend else []
+    return grouped_by_name(names, order)
 
 
 def _collections_of(ax: Axes | None) -> list:
@@ -190,7 +276,7 @@ def _name_for(ax: Axes, along_x: bool) -> str:
     from bare arrays, where the chart never learned a name.
 
     That holds when the rug's own call set the label, which is the ordinary
-    case. It does not when something *else* labelled the axis first and the
+    case. It does not when something *else* labeled the axis first and the
     rug marks values of its own: measured, a `scatterplot(x="value")`
     followed by `rugplot(x=[7.0, 8.0])` names the rug "value", after the
     column the scatter drew rather than anything the rug marks. Accepted
@@ -266,7 +352,12 @@ def rug(wrapped, instance, args, kwargs) -> Axes:
         _HUE_MAP_TYPE.reset(token)
 
 
-def _register(ax: Axes | None, drawn, before: list):
+def _register(
+    ax: Axes | None,
+    drawn,
+    before: list,
+    groups_of: Callable[[Axes, LineCollection, int], list | None] = _hue_groups,
+):
     """
     Register a layer for each rug the call drew, split by hue where it has one.
 
@@ -281,6 +372,10 @@ def _register(ax: Axes | None, drawn, before: list):
         Whatever ``seaborn.rugplot`` returned.
     before : list
         The collections the axes held beforehand.
+    groups_of : callable, default :func:`_hue_groups`
+        What splits a rug by hue, called as ``groups_of(ax, collection,
+        ticks)``. ``rugplot`` is read by the default;
+        :func:`sns_distribution_rug` passes :func:`_panel_hue_groups`.
 
     Returns
     -------
@@ -304,10 +399,15 @@ def _register(ax: Axes | None, drawn, before: list):
             # refuses while the schema is built takes the whole figure with
             # it, which is the defect #564 was about.
             continue
-        shared = {DRAWN_RUG: collection, RUG_LABEL: _name_for(ax, read[1])}
-        groups = _hue_groups(ax, collection, len(read[0]))
+        shared = {
+            DRAWN_RUG: collection,
+            RUG_LABEL: _name_for(ax, read[1]),
+            # Read once, here; every layer below would otherwise read it again.
+            RUG_READ: read,
+        }
+        groups = groups_of(ax, collection, len(read[0]))
         if groups is None:
-            FigureManager.create_maidr(ax, PlotType.SCATTER, **shared)
+            FigureManager.create_maidr(ax, PlotType.RUG, **shared)
             continue
 
         # One layer per level, each reading its own ticks. Split here rather
@@ -316,20 +416,145 @@ def _register(ax: Axes | None, drawn, before: list):
         # a hue-grouped scatter in its patch (#544, #597).
         for group in groups:
             FigureManager.create_maidr(
-                ax, PlotType.SCATTER, **dict(shared, **{RUG_GROUP: group})
+                ax, PlotType.RUG, **dict(shared, **{RUG_GROUP: group})
             )
 
     return drawn
 
 
-wrap_seaborn("rugplot", rug)
+def _a_reader_is_waiting() -> bool:
+    """
+    Whether a reader has cleared the hue record and not yet put it back.
 
-# And the plotter method beneath it, read for the one thing the drawn
-# colours cannot say; see `_note_hue_map`. Wrapped by module path rather than
-# by importing the private class, matching how `maidr/patch/boxplot.py`
-# reaches `_CategoricalPlotter`.
-wrapt.wrap_function_wrapper(
-    "seaborn.distributions",
-    "_DistributionPlotter.plot_rug",
-    _note_hue_map,
-)
+    :func:`rug` and :func:`sns_distribution_rug` both ``set`` the record to
+    ``None`` before their draw and ``reset`` it after. Between the two the
+    variable is present in the current context; outside them it is absent,
+    because ``reset`` on a variable that was unset removes it again
+    (measured: ``var in copy_context()`` is False, True after ``set(None)``,
+    False after the ``reset``). The value cannot tell the two apart, since
+    the cleared record and the default are both ``None``.
+
+    Asked by the plotter-level wrapper when another patch is driving. A
+    record made with no reader waiting would stay set after the call: measured
+    before this check, ``displot(hue=..., rug=True)`` inside an internal
+    context left ``'categorical'`` behind.
+
+    Returns
+    -------
+    bool
+        True between a reader's ``set`` and its ``reset``.
+    """
+    return _HUE_MAP_TYPE in contextvars.copy_context()
+
+
+def sns_distribution_rug(wrapped, instance, args, kwargs) -> Any:
+    """
+    Register the rugs ``seaborn.displot(rug=True)`` draws.
+
+    ``displot`` does not call ``rugplot``. It calls
+    ``_DistributionPlotter.plot_rug`` on its own plotter, so :func:`rug`
+    never ran and the ticks were drawn and left unread. Measured on seaborn
+    0.13.2, with the rug's ``LineCollection`` on every panel each time::
+
+        sns.kdeplot(df, x="x"); sns.rugplot(df, x="x")   smooth, rug
+        sns.displot(df, x="x", rug=True)                  hist
+        sns.displot(df, x="x", kind="kde", rug=True)      smooth
+        sns.displot(df, x="x", kind="ecdf", rug=True)     step
+        sns.displot(df, x="x", y="y", rug=True)           heat
+
+    The same gap ``sns_distribution_hist`` and ``sns_distribution_density``
+    close for the distribution itself, one method along, and closed the same
+    way: this wraps the plotter method both spellings reach.
+
+    ``rugplot`` sets the internal context around its own call, so this
+    declines when ``rugplot`` is the one driving and only records the hue
+    mapping for it, which is all the wrapper here did before. Under an
+    internal context with no reader waiting (:func:`_a_reader_is_waiting`)
+    it records nothing, so nothing is left set. That keeps
+    ``rugplot``, ``JointGrid.plot_marginals(sns.rugplot)`` and
+    ``FacetGrid.map(sns.rugplot, ...)`` at one layer per rug.
+
+    One call covers the whole grid (:func:`maidr.patch.common.plotter_axes`),
+    so every panel is snapshotted before the draw and read after it, and a
+    panel is handed only the collections this call added to it. The layers
+    are the ones :func:`_register` makes for ``rugplot``: one per margin, so
+    a bivariate ``displot`` gives one along x and one along y; named for the
+    axis label ``plot_rug`` has set by the time it returns; split by a
+    categorical hue against the legend. That legend is the one the
+    distribution's own plotter method built on the figure before ``plot_rug``
+    ran, which is why the split is :func:`_panel_hue_groups`' rather than
+    :func:`_hue_groups`'. A ``displot(hue=..., legend=False)`` has no legend
+    anywhere and its rug is one layer, as ``rugplot(hue=..., legend=False)``
+    is.
+
+    Registered while the loop runs rather than through a resolver that runs
+    at render, so no name here closes over the loop's ``ax`` -- the hazard
+    the comment in ``sns_distribution_hist`` describes for
+    ``deferred_names``.
+
+    The rug registers after the distribution because ``displot`` draws it
+    after, so it follows the histogram, curve, step or mesh in the panel's
+    layers.
+
+    Parameters
+    ----------
+    wrapped : Callable
+        ``_DistributionPlotter.plot_rug``.
+    instance : Any
+        The plotter, for its panels and its hue mapping.
+    args : tuple
+        Positional arguments seaborn passed.
+    kwargs : dict
+        Keyword arguments seaborn passed.
+
+    Returns
+    -------
+    Any
+        Whatever the wrapped method returned.
+    """
+    if ContextManager.is_internal_context():
+        # Another patch is driving and owns the registration. When that is
+        # `rug`, it reads the mapping recorded here once its call returns,
+        # and resets it. Under any other internal context nothing will read
+        # the record or reset it, so none is made.
+        if not _a_reader_is_waiting():
+            return wrapped(*args, **kwargs)
+        return _note_hue_map(wrapped, instance, args, kwargs)
+
+    panels = plotter_axes(instance)
+    # A lone hue level on a panel is one of several in the chart only when
+    # there are several panels; see `_panel_hue_groups`.
+    groups_of = functools.partial(_panel_hue_groups, faceted=len(panels) > 1)
+    before = [(ax, _collections_of(ax)) for ax in panels]
+
+    # Cleared before the draw and restored after it, as `rug` does, so this
+    # rug is read against its own plotter's mapping and the next draw does
+    # not inherit it.
+    token = _HUE_MAP_TYPE.set(None)
+    try:
+        with ContextManager.set_internal_context():
+            # `_note_hue_map` records the mapping, then draws.
+            noted = (wrapped, instance, args, kwargs)
+            drawn = _draw_quietly(_note_hue_map, noted, {})
+        for ax, seen in before:
+            _register(ax, None, seen, groups_of)
+        return drawn
+    finally:
+        _HUE_MAP_TYPE.reset(token)
+
+
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    wrap_seaborn("rugplot", rug)
+
+    # And the plotter method beneath it: read for the one thing the drawn
+    # colors cannot say (see `_note_hue_map`), and the only thing `displot`
+    # drives (see `sns_distribution_rug`). Wrapped by module path rather
+    # than by importing the private class, matching how
+    # `maidr/patch/boxplot.py` reaches `_CategoricalPlotter`.
+    wrapt.wrap_function_wrapper(
+        "seaborn.distributions",
+        "_DistributionPlotter.plot_rug",
+        sns_distribution_rug,
+    )

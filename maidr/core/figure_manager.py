@@ -11,7 +11,7 @@ from matplotlib.figure import Figure
 
 from maidr.core import Maidr
 from maidr.core.enum import PlotType
-from maidr.core.plot import MaidrPlotFactory
+from maidr.core.plot import MaidrPlot, MaidrPlotFactory
 from maidr.exception.unsupported_plot_error import UnsupportedPlotError
 
 
@@ -60,7 +60,7 @@ class _FigureRecords:
     Neither is a contract matplotlib publishes. If either changes the
     failure is quiet -- the attribute is simply absent and a figure reads as
     unregistered -- so ``tests/core/test_figure_manager.py`` pins all three
-    behaviours rather than leaving them to be assumed.
+    behaviors rather than leaving them to be assumed.
     """
 
     #: Attribute the record is stored under on the figure.
@@ -272,7 +272,79 @@ class FigureManager:
         # Extraction stays *outside* the lock: it is the expensive part and
         # touches only the artists it was handed.
         plot = MaidrPlotFactory.create(axes, plot_type, **kwargs)
+        cls._append(maidr, plot)
+        return maidr
 
+    @classmethod
+    def add_plot(cls, plot: MaidrPlot) -> Maidr:
+        """
+        Add a layer built outside the factory to its figure's Maidr.
+
+        For a reader that knows its chart's data before matplotlib draws it,
+        such as the Excel reader, and so builds the layer itself rather than
+        reading one off the artists.
+
+        Parameters
+        ----------
+        plot : MaidrPlot
+            The layer, on the axes it describes.
+
+        Returns
+        -------
+        Maidr
+            The figure's Maidr, which now holds the layer.
+        """
+        figure = plot.ax.get_figure()
+        if figure is None:
+            raise ValueError(f"No figure found for axis: {plot.ax}.")
+        maidr = cls._get_maidr(figure, plot.type)
+        cls._append(maidr, plot)
+        return maidr
+
+    @classmethod
+    def replace_plots(cls, maidr: Maidr, old: list[MaidrPlot], new: MaidrPlot) -> None:
+        """
+        Put one layer where several registered ones were.
+
+        For a declaration that reads a chart its patches already registered
+        as something else -- :func:`maidr.volcano` turning the scatter layers
+        of a set of points into one volcano layer. The new layer takes the
+        place, and the selector id, of the first old one, so it keeps that
+        layer's position among the figure's layers; the rest are dropped with
+        their ids, keeping ``plots`` and ``selector_ids`` index-aligned (see
+        :meth:`_append` for what misaligning them costs). With nothing to
+        replace, the layer is appended.
+
+        Parameters
+        ----------
+        maidr : Maidr
+            The figure's Maidr, which holds every layer in ``old``.
+        old : list of MaidrPlot
+            The layers ``new`` replaces.
+        new : MaidrPlot
+            The layer that replaces them.
+        """
+        with cls._lock:
+            doomed = {id(plot) for plot in old}
+            kept_plots: list[MaidrPlot] = []
+            kept_ids: list[str] = []
+            placed = False
+            for plot, selector_id in zip(maidr.plots, maidr.selector_ids):
+                if id(plot) not in doomed:
+                    kept_plots.append(plot)
+                    kept_ids.append(selector_id)
+                elif not placed:
+                    kept_plots.append(new)
+                    kept_ids.append(selector_id)
+                    placed = True
+            if not placed:
+                kept_plots.append(new)
+                kept_ids.append(Maidr._unique_id())
+            maidr.plots[:] = kept_plots
+            maidr.selector_ids[:] = kept_ids
+
+    @classmethod
+    def _append(cls, maidr: Maidr, plot: MaidrPlot) -> None:
         # The two appends do not. `plots` and `selector_ids` are separate
         # lists held index-aligned -- `Maidr._flatten_maidr` and
         # `_create_html_tag` both zip them, and `_drop_superseded_layers`
@@ -289,7 +361,6 @@ class FigureManager:
         with cls._lock:
             maidr.plots.append(plot)
             maidr.selector_ids.append(Maidr._unique_id())
-        return maidr
 
     @classmethod
     def _get_maidr(cls, fig: Figure, plot_type: PlotType) -> Maidr:
@@ -381,7 +452,7 @@ class FigureManager:
 
     @staticmethod
     def get_axes(
-        artist: Artist | Axes | BarContainer | dict | list | None,
+        artist: Artist | Axes | BarContainer | dict | list | tuple | None,
     ) -> Any:
         """
         Recursively extract Axes objects from the input artist or container.
@@ -390,7 +461,7 @@ class FigureManager:
         element, because a list does not promise to hold artists.
         ``Axes.hist`` returns one for every multi-dataset call and fills it
         with whatever the ``histtype`` drew -- a ``BarContainer`` per dataset
-        for ``bar`` and ``barstacked``, a list of ``Polygon``\ s for ``step``
+        for ``bar`` and ``barstacked``, a list of ``Polygon``\\ s for ``step``
         and ``stepfilled``. Neither has ``.axes``, so all four raised from the
         caller's own ``ax.hist(...)`` line, naming matplotlib rather than the
         accessibility layer that actually failed (#553)::
@@ -402,6 +473,29 @@ class FigureManager:
         is the answer every caller here is written for and the shape of
         failure #388, #520 and #529 removed from the extractors for the same
         reason.
+
+        A plain ``tuple`` is walked the same way, because ``Axes.hist``
+        returns one, ``(n, bins, patches)``, and ``maidr.show(ax.hist(x))``
+        has to resolve. The patch used to return the bars alone, which
+        resolved through the ``BarContainer`` branch, until it was made to
+        return what matplotlib returns. The counts and the edges are arrays
+        and resolve to nothing, so the bars still answer. Only an exact
+        ``tuple``: ``ErrorbarContainer`` and ``StemContainer`` are tuples too,
+        and resolve as they did.
+
+        Unlike a list, a tuple passes over an element it cannot read rather
+        than raising on it. A plain tuple used to reach none of these
+        branches and resolve to ``None``, so none ever raised here --
+        ``plt.subplot_mosaic()``'s ``(fig, axd)`` among them, whose dict of
+        axes the dict branch cannot read -- and ``maidr.close()`` is not to
+        raise about what it was handed.
+
+        Accepted inputs, and what each resolves to: an ``Axes`` (itself); a
+        ``BarContainer`` (the axes of its first child); any other ``Artist``
+        (its ``.axes`` -- for a ``Figure`` that is the list of its axes); a
+        dict of artist lists, a list, and a plain tuple (the first ``Axes``
+        found); and a seaborn ``FacetGrid``, ``JointGrid`` or ``PairGrid``
+        (every axes of its figure, as a list). ``None`` resolves to ``None``.
         """
         if artist is None:
             return None
@@ -440,3 +534,25 @@ class FigureManager:
                 ),
                 None,
             )
+        elif type(artist) is tuple:
+            # Walked like a list, but an element that cannot be read is passed
+            # over rather than raised on; see the docstring.
+            for entry in artist:
+                try:
+                    resolved = FigureManager.get_axes(entry)
+                except Exception:
+                    continue
+                if isinstance(resolved, Axes):
+                    return resolved
+            return None
+        elif isinstance(getattr(artist, "figure", None), Figure):
+            # seaborn's figure-level functions -- lmplot, catplot, displot,
+            # jointplot, pairplot -- return a FacetGrid, JointGrid or
+            # PairGrid. A Grid is not an Artist, so the branches above fell
+            # through and this returned None, and every entry point raised on
+            # the value the user was handed -- even though each layer was
+            # registered on the grid's figure and its axes carry them
+            # (#694). Duck-typed on `.figure`
+            # so this module does not import seaborn; on the >=0.13 floor
+            # every Grid exposes it (`.fig` is the deprecated spelling).
+            return artist.figure.axes

@@ -2,19 +2,60 @@ from __future__ import annotations
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
-from maidr.plotly.plotly_plot import PlotlyPlot, paired_axes
+from maidr.plotly.plotly_plot import PlotlyPlot, as_list, axis_title, paired_axes
 from maidr.plotly.step_shape import renders_through_webgl
 
 
 class PlotlyScatterPlot(PlotlyPlot):
     """Extract data from a Plotly scatter trace with mode='markers'."""
 
-    def __init__(self, trace: dict, layout: dict, **kwargs: str) -> None:
+    def __init__(
+        self,
+        trace: dict,
+        layout: dict,
+        *,
+        scatter_position: int | None = None,
+        **kwargs: str,
+    ) -> None:
+        """
+        Parameters
+        ----------
+        trace : dict
+            A plotly ``scatter`` or ``scattergl`` trace drawing markers only.
+        layout : dict
+            The figure's layout dictionary.
+        scatter_position : int, optional
+            The trace's zero-based position among the scatter-family traces
+            plotly draws into the subplot's ``scatterlayer``, as
+            ``PlotlyMaidr._extract_plots`` numbers them for lines. None when
+            the caller cannot know it -- ``PlotlyPlotFactory`` sees one
+            trace -- and the selector then names every marker on the
+            subplot, which is this trace's only when it is the only one.
+        **kwargs : str
+            The subplot's axis names.
+        """
+        if scatter_position is not None:
+            PlotlyPlot._validate_scatter_positions([scatter_position], 1)
+        self._scatter_position = scatter_position
         super().__init__(trace, layout, PlotType.SCATTER, **kwargs)
 
     def _get_selector(self) -> str:
         """
         Return the selector matching this trace's rendered marker elements.
+
+        Plotly draws each scatter-family trace of a subplot as one
+        ``g.trace.scatter`` child of its ``scatterlayer``, its markers as
+        ``path.point`` inside it, so ``:nth-child`` of the trace's group
+        names this trace's markers alone. Measured in Chromium on
+        ``px.scatter(frame, x, y, color=...)`` with three colours:
+        ``.trace.scatter .point`` matched all 7 markers for every layer,
+        while ``.scatterlayer > .trace.scatter:nth-child(k) .point`` matched
+        2, 3 and 2 -- each layer's own. A lines-only trace takes a group too
+        (holding no ``.point``), and so does a lines-and-markers one, so the
+        position counts every scatter-family trace plotly draws, as a line's
+        does. The outline copies maidr.js makes are appended to the
+        ``scatterlayer`` itself, after every trace group and outside them,
+        so they neither move the count nor match.
 
         A ``scattergl`` trace gets none. Its markers are painted into the
         subplot's shared ``<canvas>``, so there is no ``.point`` element to
@@ -28,7 +69,12 @@ class PlotlyScatterPlot(PlotlyPlot):
         """
         if renders_through_webgl(self._trace):
             return ""
-        return f"{self._subplot_css_prefix()}.trace.scatter .point"
+        if self._scatter_position is None:
+            return f"{self._subplot_css_prefix()}.trace.scatter .point"
+        return (
+            f"{self._subplot_css_prefix()}.scatterlayer > "
+            f".trace.scatter:nth-child({self._scatter_position + 1}) .point"
+        )
 
     def _extract_axes_data(self) -> dict:
         """Extract axes data as canonical per-axis ``AxisConfig`` objects.
@@ -45,8 +91,8 @@ class PlotlyScatterPlot(PlotlyPlot):
         yaxis = self._layout.get(self._yaxis_name, {})
 
         # Get labels
-        x_label = self._get_axis_label(xaxis, "X")
-        y_label = self._get_axis_label(yaxis, "Y")
+        x_label = axis_title(self._layout, self._xaxis_name) or "X"
+        y_label = axis_title(self._layout, self._yaxis_name) or "Y"
 
         # Per-axis format (nested into each AxisConfig).
         format_config = self._extract_format(xaxis, yaxis) or {}
@@ -94,14 +140,6 @@ class PlotlyScatterPlot(PlotlyPlot):
                 format=y_fmt,
             ),
         }
-
-    @staticmethod
-    def _get_axis_label(axis: dict, default: str) -> str:
-        """Extract axis label from Plotly axis config."""
-        title = axis.get("title", "")
-        if isinstance(title, dict):
-            title = title.get("text", "")
-        return str(title) if title else default
 
     @staticmethod
     def _get_axis_range(axis: dict, data: list) -> tuple[float | None, float | None]:
@@ -160,9 +198,12 @@ class PlotlyScatterPlot(PlotlyPlot):
             except (TypeError, ValueError):
                 pass
 
-        # Method 2: Compute from tickvals (if tickmode is 'array')
-        tickvals = axis.get("tickvals")
-        if tickvals and len(tickvals) >= 2:
+        # Method 2: Compute from tickvals (if tickmode is 'array'). Through
+        # `as_list`, because a numpy `tickvals` is exported as a typed-array
+        # spec whose two keys pass the length test and then fail `float`,
+        # which silently dropped the grid from both axes.
+        tickvals = as_list(axis.get("tickvals"))
+        if len(tickvals) >= 2:
             try:
                 vals = [float(v) for v in tickvals]
                 diffs = [vals[i + 1] - vals[i] for i in range(len(vals) - 1)]
@@ -220,8 +261,7 @@ class PlotlyScatterPlot(PlotlyPlot):
 
     def _extract_plot_data(self) -> list[dict]:
         x, y = paired_axes(self._trace)
-
+        kx, ky = MaidrKey.X.value, MaidrKey.Y.value
         return [
-            {MaidrKey.X: self._to_native(xv), MaidrKey.Y: self._to_native(yv)}
-            for xv, yv in zip(x, y)
+            {kx: xv, ky: yv} for xv, yv in zip(self._natives(x), self._natives(y))
         ]

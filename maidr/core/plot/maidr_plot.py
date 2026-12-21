@@ -1,16 +1,57 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any
 
 from matplotlib.axes import Axes
 
 from maidr.core.enum import MaidrKey, PlotType
+from maidr.util.drawn_text import drawn_text
 from maidr.util.grid_position import topmost_subplotspec
 from maidr.util.panel_title import panel_title
 from maidr.util.mixin import FormatExtractorMixin
 
 # uuid is used to generate unique identifiers for each plot layer in the MAIDR schema.
 import uuid
+
+
+def _twin_title(ax: Axes) -> str:
+    """
+    The title another axes twinned with ``ax`` carries, or the empty string.
+
+    ``ax.twinx()`` and ``ax.twiny()`` draw a second axes over the first, and
+    the two read as one chart with one title: the layers of both land in one
+    subplot. A title set on either is drawn over both, so a layer on the
+    untitled one took no title, and the chart was named "Chart with 2
+    layers" while it shows "Multilayer Plot Example": ``plt.title()`` after
+    ``twinx()`` titles the twin, and the bars drawn before it sat on the
+    untitled axes.
+
+    Twins are read from ``Axes._twinned_axes``, matplotlib's own record of
+    them, rather than from shared axes: ``sharex=True`` subplots share an
+    axis too and are separate charts with titles of their own. A title
+    hidden with ``set_visible(False)`` is not drawn, so it names nothing.
+
+    Parameters
+    ----------
+    ax : Axes
+        The axes a layer was drawn on.
+
+    Returns
+    -------
+    str
+        The first title drawn on an axes twinned with ``ax``, in the
+        figure's order of axes, or ``""``.
+    """
+    twins = getattr(type(ax), "_twinned_axes", None)
+    figure = ax.get_figure()
+    if twins is None or figure is None:
+        return ""
+    siblings = set(twins.get_siblings(ax))
+    for other in figure.axes:
+        if other is not ax and other in siblings and drawn_text(other.title):
+            return drawn_text(other.title)
+    return ""
 
 
 #: Key a patch passes a layer's group name under.
@@ -21,13 +62,14 @@ import uuid
 #: ``MaidrLayer.name`` was added for (xability/maidr#828).
 #:
 #: Defined here because more than one layer type answers to it, and
-#: **honoured per class** rather than read by this base: most subclasses call
+#: **honored per class** rather than read by this base: most subclasses call
 #: ``super().__init__(ax, PlotType.X)`` without forwarding their keyword
 #: arguments, so a key read here would arrive for some layer types and be
 #: swallowed by the rest -- a promise kept by accident of how each
-#: constructor happens to be written. ``HistPlot``, ``SmoothPlot``,
-#: ``BoxPlot``, ``ScatterPlot`` and ``ErrorBarPlot`` opt in today, each in one
-#: visible line -- :func:`group_name_of`.
+#: constructor happens to be written. A class opts in with one visible line
+#: that calls :func:`group_name_of`, and its subclasses inherit it; the
+#: callers of that function are the list of classes that honor this key, so
+#: the list is not repeated here.
 #:
 #: ``ScatterPlot`` reads it **second**, after its own ``HUE_GROUP``: that key
 #: carries which *points* belong to the group, because the scatter patch
@@ -45,7 +87,7 @@ import uuid
 #: ``pairplot(hue=...)`` is that chart: ``PairGrid.add_legend()`` runs after
 #: every panel is drawn, so at registration there is no legend anywhere and
 #: every diagonal came out anonymous while the scatters beside it were named
-#: (#561). Each class that honours this key resolves the callable itself.
+#: (#561). Each class that honors this key resolves the callable itself.
 GROUP_NAME = "_maidr_group_name"
 
 
@@ -54,7 +96,7 @@ def group_name_of(kwargs: dict):
     Read :data:`GROUP_NAME` out of a layer's keyword arguments.
 
     One line in each opting-in constructor, and the same line. Three copies
-    of it drifted apart is a layer honouring the key in a way the others do
+    of it drifted apart is a layer honoring the key in a way the others do
     not, which is the failure this whole mechanism exists to prevent -- and
     they had already begun to: ``SmoothPlot`` read the key with ``get`` where
     the others used ``pop``. Harmless there, since nothing reads it again and
@@ -160,9 +202,12 @@ class MaidrPlot(ABC, FormatExtractorMixin):
         maidr_schema = {
             MaidrKey.ID: str(uuid.uuid4()),
             MaidrKey.TYPE: self.type,
-            # The caller's own title wins; the generated one names a panel
-            # of a seaborn grid, which seaborn leaves untitled (#660).
-            MaidrKey.TITLE: self.ax.get_title() or panel_title(self.ax),
+            # The caller's own title wins, if it is drawn; then a twin's, as
+            # the two draw one chart; the generated one names a panel of a
+            # seaborn grid, which seaborn leaves untitled (#660).
+            MaidrKey.TITLE: drawn_text(self.ax.title)
+            or _twin_title(self.ax)
+            or panel_title(self.ax),
             MaidrKey.AXES: axes_data,
             MaidrKey.DATA: self._extract_plot_data(),
         }
@@ -446,6 +491,8 @@ class MaidrPlot(ABC, FormatExtractorMixin):
         fields. ``format``/``min``/``max``/``tickStep``/``fill``/``level``
         never appear as siblings of ``x``/``y``/``z``.
         """
+        # This caches the first render; later axis changes (for example,
+        # invert_yaxis() after a public export) do not invalidate the schema.
         if not self._schema:
             self._schema = self.render()
         return self._schema
@@ -455,6 +502,43 @@ class MaidrPlot(ABC, FormatExtractorMixin):
         if not self._schema:
             self._schema = self.render()
         return self._elements
+
+    def finish_svg(self, tree: Any) -> None:
+        """
+        Change what matplotlib wrote for this layer, before the page gets it.
+
+        For what matplotlib has no way to write. Nothing, for every layer
+        but one: :class:`~maidr.core.plot.wordcloudplot.WordCloudPlot` has
+        to draw elements the page shows only when maidr.js highlights them.
+
+        Parameters
+        ----------
+        tree : lxml.etree._Element
+            The rendered SVG, modified in place.
+        """
+
+    @property
+    def orders_svg_by_elements(self) -> bool:
+        """
+        Whether the rendered SVG must list this layer's tagged elements in
+        the order of :attr:`elements` rather than in the order matplotlib
+        drew them.
+
+        The frontend pairs data index k with the k-th element a positional
+        selector resolves to, and a selector resolves in document order —
+        which is draw order. For every layer the two orders agree, so the
+        SVG is left as drawn: moving elements about would change which of
+        two overlapping artists paints on top. A layer that walks its
+        artists in a different order from the one they were drawn in says so
+        here, and :meth:`maidr.core.maidr.Maidr._get_svg` puts its tagged
+        groups in walking order.
+
+        Returns
+        -------
+        bool
+            False unless a subclass overrides it.
+        """
+        return False
 
     def set_id(self, maidr_id: str) -> None:
         """Set the unique identifier for the plot within the MAIDR schema."""

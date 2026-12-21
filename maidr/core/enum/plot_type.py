@@ -13,12 +13,20 @@ class PlotType(str, Enum):
     #: whole point of the chart.
     BOXEN = "boxen"
     #: A scalar field drawn as curves of constant value. The level is a
-    #: number here rather than a colour -- `QuadContourSet.levels` is the
+    #: number here rather than a color -- `QuadContourSet.levels` is the
     #: data, and `get_paths()` gives one path per level -- which is what
     #: separates `Axes.contour` from the same chart in a renderer that keeps
     #: its magnitude only in a fill.
     CONTOUR = "contour"
     COUNT = "count"
+    #: Nodes joined by directed edges, each node naming the nodes that feed
+    #: it, and grouped in scopes -- a neural network's layers, say, with the
+    #: blocks they belong to. Stated as a node list rather than as positions,
+    #: because where a box is drawn is layout, not data: the core walks a
+    #: scope in topological order and follows edges between nodes.
+    #: Registered by the readers that draw one, such as
+    #: `maidr.keras.plot_model`. See `docs/stability.qmd` -- experimental.
+    DIRECTED_GRAPH = "directed_graph"
     DODGED = "dodged_bar"
     ERRORBAR = "error_bar"
     #: A schedule of intervals in lanes. `Axes.broken_barh` is matplotlib's
@@ -30,7 +38,7 @@ class PlotType(str, Enum):
     #: A hexagonal bin lattice: the standard answer to an overplotted scatter.
     #: Read as a grid of cells each carrying a count, which is a heatmap --
     #: except that alternate rows are offset by half a cell, so a bin's column
-    #: index is not its position and the trace announces centres instead.
+    #: index is not its position and the trace announces centers instead.
     HEXBIN = "hexbin"
     HIST = "hist"
     LINE = "line"
@@ -56,6 +64,58 @@ class PlotType(str, Enum):
     #: rather than of the chart.
     NORMALIZED_AREA = "stacked_normalized_area"
     PIE = "pie"
+    #: A distribution at each position drawn as nested bands around its
+    #: median -- TensorBoard's distributions, a fan chart. Stated as the
+    #: quantiles at each position rather than as one line per quantile,
+    #: because the bands pair them from the outside in: read as lines, a
+    #: reader heard nine series and was told nothing of the spread between
+    #: them. Registered by the readers that draw one, such as
+    #: `maidr.read_tensorboard_distributions`. See `docs/stability.qmd` --
+    #: experimental.
+    PERCENTILE_BAND = "percentile_band"
+    #: A classifier's precision against its recall, one point per decision
+    #: threshold, one curve per classifier or run. A distinct type from
+    #: :attr:`ROC` because it is read against a different baseline: a
+    #: classifier that guesses keeps the share of positives at every recall,
+    #: a level line whose height depends on the data. Read as a line, that
+    #: baseline and the average precision were only in the series name.
+    #: Registered by the readers that draw one, such as
+    #: `maidr.read_tensorboard_pr_curves`. See `docs/stability.qmd` --
+    #: experimental.
+    PR_CURVE = "pr_curve"
+    #: A classifier's true positive rate against its false positive rate, one
+    #: point per decision threshold, one curve per classifier. Drawn by
+    #: `ax.plot` inside `RocCurveDisplay.plot`, and read as a line it answers
+    #: the wrong questions: the min and max are 0 and 1 on every one, each
+    #: curve's pitch is scaled to its own range so two classifiers sound
+    #: alike, and the area the chart is quoted by is in the legend text and
+    #: nowhere a reader is told. See `docs/stability.qmd` -- experimental.
+    ROC = "roc"
+    #: One distribution per group along a shared value axis, each drawn as a
+    #: curve offset down the page so their shapes can be compared -- a
+    #: ridgeline. The offset is presentation, so a layer carries each group's
+    #: curve on its own terms, and the core pitches every group against the
+    #: whole chart rather than its own peak. Registered by the readers that
+    #: draw one, such as the TensorBoard histograms reader. See
+    #: `docs/stability.qmd` -- experimental.
+    RIDGELINE = "ridgeline"
+    #: One tick per observation along one axis: where the raw data fell.
+    #: Emitted as a scatter until maidr.js gained a trace of its own for it
+    #: (xability/maidr#1264), and a distinct type for the reason
+    #: xability/maidr#1132 measured -- read as a scatter the pitch axis is the
+    #: constant one, so every tick played the same note and the clustering the
+    #: chart is drawn to show reached the audio not at all. See
+    #: `docs/stability.qmd` -- experimental.
+    RUG = "rug"
+    #: A Kaplan-Meier curve: the share still free of the event at each time,
+    #: dropping in steps as events occur. A distinct type from :attr:`STEP`
+    #: for the two facts the figure is read for: which times are censored --
+    #: a subject who left without the event, where the curve does not step --
+    #: and the median survival, which maidr.js states. Registered by
+    #: `maidr.plot_survival` and by lifelines'
+    #: `KaplanMeierFitter.plot_survival_function`. See `docs/stability.qmd` --
+    #: experimental.
+    SURVIVAL = "survival"
     SCATTER = "point"
     STACKED = "stacked_bar"
     NORMALIZED = "stacked_normalized_bar"
@@ -93,6 +153,11 @@ class PlotType(str, Enum):
     TREEMAP = "treemap"
     SUNBURST = "sunburst"
     ICICLE = "icicle"
+    #: The same hierarchy again, drawn as nodes joined by links rather than as
+    #: areas -- the reading maidr.js gives a dendrogram, whose clusters nest
+    #: and whose leaves have no size. Emitted for the row and column trees of
+    #: `seaborn.clustermap`. See `docs/stability.qmd` -- experimental.
+    TREE = "tree"
     #: One measure against a dial, with the range it sits in and -- when the
     #: chart draws one -- the target it is measured against. The one type
     #: here whose payload is a single point rather than a list of them.
@@ -121,11 +186,20 @@ class PlotType(str, Enum):
     #: and written down nowhere, so a term and its number is the whole of what
     #: it encodes. See `docs/stability.qmd` -- experimental.
     WORD_CLOUD = "word_cloud"
+    #: A scatter read through a declared significance threshold: effect size
+    #: against significance for a volcano, genomic position against it for a
+    #: Manhattan. Each point carries the name of what it is -- a gene, a SNP
+    #: -- and, on a Manhattan, the chromosome it sits on, which is what these
+    #: charts are read for. Never inferred from a drawing: a scatter is
+    #: declared one with `maidr.volcano` or `maidr.manhattan`, which take the
+    #: threshold explicitly. See `docs/stability.qmd` -- experimental.
+    VOLCANO = "volcano"
+    MANHATTAN = "manhattan"
 
     @property
     def display_name(self) -> str:
         """
-        Name for this plot type as a *user* would recognise it.
+        Name for this plot type as a *user* would recognize it.
 
         A member's value is the MAIDR wire identifier, which does not always
         match what the user called: someone who ran ``ax.scatter`` should be
@@ -146,6 +220,7 @@ class PlotType(str, Enum):
 #: Both violin layers display as "violin" because they are two layers of one
 #: plot, and callers de-duplicate.
 _DISPLAY_NAMES = {
+    PlotType.DIRECTED_GRAPH: "directed graph",
     PlotType.DODGED: "dodged bar",
     PlotType.ERRORBAR: "error bar",
     PlotType.HEAT: "heatmap",
@@ -156,7 +231,11 @@ _DISPLAY_NAMES = {
     PlotType.STACKED_AREA: "stacked area",
     PlotType.NORMALIZED_AREA: "100% stacked area",
     PlotType.PARALLEL: "parallel coordinates",
+    PlotType.PERCENTILE_BAND: "percentile band",
     PlotType.POLAR_AREA: "polar area",
+    PlotType.PR_CURVE: "PR curve",
+    PlotType.ROC: "ROC curve",
+    PlotType.SURVIVAL: "survival curve",
     PlotType.VIOLIN_BOX: "violin",
     PlotType.VIOLIN_KDE: "violin",
     PlotType.WORD_CLOUD: "word cloud",

@@ -27,8 +27,18 @@ RUG_LABEL = "_maidr_rug_label"
 #: The split is made in the patch rather than here for the reason
 #: :func:`maidr.patch.scatterplot.scatter` gives: a layer *is* one entry in
 #: the schema, and seaborn draws a hue-grouped rug as one ``LineCollection``
-#: carrying a colour per tick, so one artist has to become several layers.
+#: carrying a color per tick, so one artist has to become several layers.
 RUG_GROUP = "_maidr_rug_group"
+
+#: Key the patch hands over what :func:`read_rug` made of :data:`DRAWN_RUG`,
+#: having read it to decide whether to register the layer at all. Reading
+#: segments is the slow half of drawing a large rug, and a hue split built a
+#: layer per level that read the same collection again each time.
+RUG_READ = "_maidr_rug_read"
+
+#: A tick matplotlib drew, as opposed to the copy maidr.js adds beside it to
+#: outline it; see :meth:`RugPlot._get_selector`.
+DRAWN_TICK = "path:not([data-maidr-owned])"
 
 #: What the layer's constant axis is called when the chart does not say.
 #: A rug's ticks sit in a strip against the frame rather than at a measured
@@ -69,15 +79,17 @@ def read_rug(collection) -> tuple[list, bool] | None:
     if not segments:
         return None
 
-    ends = []
-    for segment in segments:
-        pair = np.asarray(segment, dtype=float)
-        if pair.shape != (2, 2) or not np.all(np.isfinite(pair)):
-            return None
-        ends.append(pair)
+    # Every segment a finite pair of ends, or the whole rug is declined.
+    # Checked for shape first and then stacked, so the comparisons below run
+    # over arrays rather than tick by tick.
+    if any(np.shape(segment) != (2, 2) for segment in segments):
+        return None
+    ends = np.asarray(segments, dtype=float)
+    if not np.all(np.isfinite(ends)):
+        return None
 
-    level_x = all(pair[0][0] == pair[1][0] for pair in ends)
-    level_y = all(pair[0][1] == pair[1][1] for pair in ends)
+    level_x = bool(np.all(ends[:, 0, 0] == ends[:, 1, 0]))
+    level_y = bool(np.all(ends[:, 0, 1] == ends[:, 1, 1]))
 
     # Exactly one, not "x first": a tick of zero height is constant on both
     # and marks nothing, and a sloped segment is constant on neither.
@@ -96,7 +108,7 @@ def read_rug(collection) -> tuple[list, bool] | None:
         return None
 
     axis = 0 if level_x else 1
-    return [float(pair[0][axis]) for pair in ends], level_x
+    return ends[:, 0, axis].tolist(), level_x
 
 
 class RugPlot(MaidrPlot):
@@ -104,11 +116,18 @@ class RugPlot(MaidrPlot):
     A seaborn rug plot, read as the observations it marks.
 
     A rug draws one short tick per observation against the frame, showing
-    where the raw data actually fell. Read as a **scatter**, for the reason
+    where the raw data actually fell. Every tick is the same length --
+    ``height`` is one number for the whole call -- so the height is decoration
+    and only the position is data, the reason
     :class:`~maidr.core.plot.eventplot.EventPlot` gives about an event plot's
-    ticks: every tick is the same length -- ``height`` is one number for the
-    whole call -- so the height is decoration and only the position is data.
-    What the reader navigates is a series of positions, which is a scatter.
+    ticks.
+
+    Emitted as ``rug`` rather than as a scatter. Both readings carry the same
+    points, ``{x, 0}`` for a rug along x; what differs is what the frontend
+    maps pitch to. A scatter pitches ``y``, which across a rug's ticks is the
+    constant, so every tick played the bottom note (xability/maidr#1132). The
+    rug trace pitches the position on the marked axis, pans with it, and
+    renders the observation count per bin as braille.
 
     Where it differs from an event plot is the coordinate across the tick.
     An event plot's rows sit at ``lineoffsets``, which is a real place on a
@@ -130,7 +149,7 @@ class RugPlot(MaidrPlot):
     """
 
     def __init__(self, ax: Axes, **kwargs) -> None:
-        super().__init__(ax, PlotType.SCATTER)
+        super().__init__(ax, PlotType.RUG)
 
         collection = kwargs.get(DRAWN_RUG, None)
         self._collection = (
@@ -151,11 +170,15 @@ class RugPlot(MaidrPlot):
         # `_extract_plot_data` is still the default when
         # `_extract_axes_data` reads it -- measured, a `rugplot(y=...)` then
         # named the y axis "Rug" and left the observations it carries
-        # labelled "X". The second is that `render()` can run more than once
+        # labeled "X". The second is that `render()` can run more than once
         # for a layer, and the collection cannot change underneath it, so
         # revalidating every segment each time buys nothing.
-        read = read_rug(self._collection)
-        self._positions, self._along_x = read if read is not None else ([], True)
+        read = kwargs.get(RUG_READ, None)
+        if read is None:
+            read = read_rug(self._collection)
+        self._positions, self._along_x = (
+            (list(read[0]), read[1]) if read is not None else ([], True)
+        )
 
         # Kept to the group's own ticks, and their places among the drawn
         # ones kept with them: the selector numbers by segment, so a layer
@@ -178,13 +201,17 @@ class RugPlot(MaidrPlot):
 
     def render(self) -> dict:
         """
-        The base schema, plus the name the rug is announced under.
+        The base schema, plus its orientation and the name it is announced under.
 
         ``MaidrLayer.name`` is what xability/maidr#828 added so two layers of
         a kind can be told apart, which is exactly where a reader stands with
         a rug drawn beside a scatter of the same variable.
         """
         schema = super().render()
+        # Which axis the observations lie along: the frontend reads a vertical
+        # rug's positions off `x` and a horizontal one's off `y`, and ignores
+        # the other field.
+        schema[MaidrKey.ORIENTATION] = "vert" if self._along_x else "horz"
         name = self._group_name or self._label
         if name:
             schema[MaidrKey.NAME] = name
@@ -214,7 +241,7 @@ class RugPlot(MaidrPlot):
         Name the axes, calling the strip the ticks sit in what it is.
 
         The axis carrying the observations keeps the chart's own label. The
-        one across the ticks is renamed even when the caller labelled it,
+        one across the ticks is renamed even when the caller labeled it,
         unlike ``EventPlot``'s "Row" which only fills a blank: a rug over a
         ``kdeplot`` has a real "Density" label on that axis, and every point
         this layer emits sits at 0 rather than at any density.
@@ -222,20 +249,18 @@ class RugPlot(MaidrPlot):
         axes_data = super()._extract_axes_data()
         along = MaidrKey.X if self._along_x else MaidrKey.Y
         across = MaidrKey.Y if self._along_x else MaidrKey.X
-        # Bounds on both axes, which is what makes the layer reachable in
-        # grid mode -- and grid mode is the only mode where a point layer
-        # renders braille at all. Measured against maidr's `ScatterTrace`:
-        # with the labels alone the braille state comes back `empty`, and a
-        # rug is then the one chart with no braille surface available by any
-        # keystroke. With them, four observations at 1, 2, 3 and 9 over a 0-10
-        # axis give `values [[2, 1, 0, 1]]` -- the observation count per cell,
-        # which is the clustering a rug is drawn to show and the one thing its
-        # audio cannot carry, since every tick sits at the same place on the
-        # axis pitch is mapped from (xability/maidr#1132).
+        # Bounds on the marked axis are what the frontend's rug trace reads
+        # its pitch range and its braille bins off: `min`/`max` scale the
+        # pitch when they cover the data, and `tickStep` sets the bin width,
+        # so the braille strip -- the observation count per bin, four
+        # observations at 1, 2, 3 and 9 over a 0-10 axis giving `2 1 0 1` --
+        # lines up with the ticks the chart draws. Without them the trace
+        # falls back to the data's span and `ceil(sqrt(n))` equal bins
+        # (xability/maidr#1132, #1264).
         #
-        # Additive only: grid mode is entered deliberately, and walking the
-        # ticks with and without these gives byte-identical audio, panning and
-        # text at every step.
+        # The strip across the ticks keeps its one-row bounds from when the
+        # layer was read as a scatter's grid. The rug trace does not read
+        # that axis, so they change nothing it announces.
         bounds = bounds_along(self.ax, self._along_x)
         if bounds is not None:
             low, high, step = bounds
@@ -307,6 +332,21 @@ class RugPlot(MaidrPlot):
         # collection holds every group's ticks, so it would light the whole
         # rug up for a layer announcing half of it. Numbered by segment,
         # which is what the `<path>` children are written in.
+        #
+        # Counted among the paths matplotlib drew, not among every `<path>`.
+        # maidr.js outlines a tick with a copy of its `<path>` marked
+        # `data-maidr-owned`, placed straight after it in the same `<g>`,
+        # and makes those copies layer by layer. A later group's
+        # `path:nth-of-type(n)` was then resolved in a `<g>` that already
+        # held the earlier group's copies. Measured in Chromium on six ticks
+        # over two groups, `rugplot(hue=)` and `displot(hue=, rug=True)`
+        # alike: the second group announced 1.2, 8.1 and 9 and outlined the
+        # ticks at 2.2, 9 and 3. The first group was right, which is all
+        # `tests/browser/test_rug_highlight.py` walked.
+        #
+        # In the exported SVG, which holds no copy, the two forms name the
+        # same element.
         return [
-            f"g[id='{gid}'] > path:nth-of-type({index + 1})" for index in self._drawn
+            f"g[id='{gid}'] > :nth-child({index + 1} of {DRAWN_TICK})"
+            for index in self._drawn
         ]

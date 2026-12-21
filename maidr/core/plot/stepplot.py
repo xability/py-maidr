@@ -72,7 +72,9 @@ class StepPlot(MultiLinePlot):
         # axes in between reached the sweep -- a box plot added after the step
         # line was enough to make the drawstyles "disagree" and drop the field.
         direction = resolve_step_direction(self._series())
-        if direction is not None:
+        # A step titled as a precision-recall curve was emitted as one, and
+        # the PR trace reads its points as they are.
+        if direction is not None and schema[MaidrKey.TYPE] != PlotType.PR_CURVE:
             schema[MaidrKey.STEP_DIRECTION] = direction
 
         self._attach_level_labels(schema.get(MaidrKey.DATA))
@@ -97,6 +99,10 @@ class StepPlot(MultiLinePlot):
         if not levels or not data:
             return
 
+        # The plain string rather than the member, for the reason
+        # `lineplot._X` gives: an enum key would make every labeled point a
+        # dict the garbage collector has to walk.
+        label = MaidrKey.LABEL.value
         for series in data:
             for point in series:
                 y = point.get(MaidrKey.Y)
@@ -105,7 +111,7 @@ class StepPlot(MultiLinePlot):
                 except (TypeError, ValueError):
                     continue
                 if name:
-                    point[MaidrKey.LABEL] = name
+                    point[label] = name
 
     def _resolve_y_levels(self) -> Dict[float, str]:
         """
@@ -218,8 +224,8 @@ class StepPlot(MultiLinePlot):
         -----
         A numeral is rejected whatever its value, not only when it matches its
         own tick position: an offset or scaled axis renders y = 1000000 as
-        ``"0.0"``, and labelling that point ``"0.0"`` is worse than leaving it
-        unlabelled. The cost is that an axis deliberately relabelled with
+        ``"0.0"``, and labeling that point ``"0.0"`` is worse than leaving it
+        unlabeled. The cost is that an axis deliberately relabeled with
         numerals (``set_yticks([0, 1], labels=["1", "2"])``) yields no level
         names; those points still sonify and braille from their numeric ``y``.
         """

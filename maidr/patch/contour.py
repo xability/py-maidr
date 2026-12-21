@@ -17,7 +17,7 @@ def contour(wrapped, instance, args, kwargs) -> ContourSet:
     Draw a patched contour call and register the field it produced.
 
     A contour is the one chart of its family whose value is a number rather
-    than a colour: ``ContourSet.levels`` is the data, and ``get_paths()``
+    than a color: ``ContourSet.levels`` is the data, and ``get_paths()``
     gives one path per level. Nothing is inverted from a fill.
 
     Shared by ``Axes.contour`` and ``Axes.tricontour`` rather than copied,
@@ -27,11 +27,13 @@ def contour(wrapped, instance, args, kwargs) -> ContourSet:
     a ``ContourSet`` subclass, unfilled, one path per level, which the reader
     already read unchanged before this patched anything (#546).
 
-    ``ax.contourf`` and ``ax.tricontourf`` are different calls and are
-    deliberately not patched. They draw the bands *between* levels, so an
+    ``ax.contourf`` and ``ax.tricontourf`` are different calls and
+    deliberately register nothing. They draw the bands *between* levels, so an
     outline of one runs along two different level curves and there is one
     fewer of them than there are levels; announcing one as a level's curve
-    would be right for half of its points.
+    would be right for half of its points. (``maidr/patch/filled_density.py``
+    wraps ``contourf`` to record what seaborn hands it for a filled density,
+    and for nothing else.)
 
     Parameters
     ----------

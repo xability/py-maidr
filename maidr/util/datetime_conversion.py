@@ -1,7 +1,11 @@
-import pandas as pd
+from __future__ import annotations
+
 import numpy as np
-from typing import Optional, Dict, Any, List, Tuple
+from typing import TYPE_CHECKING, Optional, Dict, Any, List, Tuple
 from datetime import datetime
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 class DatetimeConverter:
@@ -17,14 +21,20 @@ class DatetimeConverter:
     data : pd.DataFrame
         DataFrame with DatetimeIndex containing financial data.
     datetime_format : str, optional
-        Custom datetime format string. If None, automatic format detection is used.
+        ``strftime`` format the dates are labeled in: the chart's own
+        ``datetime_format``. If None, each date is labeled as an ISO date
+        (``YYYY-MM-DD``) when the index has no time of day, and as
+        ``str(date)`` otherwise.
 
     Attributes
     ----------
     data : pd.DataFrame
         The input DataFrame with DatetimeIndex.
     datetime_format : str or None
-        Custom datetime format string if provided.
+        The ``strftime`` format dates are labeled in, if one was given.
+    dates_only : bool
+        Whether every stamp of the index falls at midnight, so the index
+        records dates and no times of day.
     date_mapping : Dict[int, datetime]
         Mapping from integer index to datetime objects.
     time_period : str
@@ -49,7 +59,7 @@ class DatetimeConverter:
     >>>
     >>> # Get formatted datetime
     >>> formatted = converter.get_formatted_datetime(0)
-    >>> print(formatted)  # Output: "2024-01-15 00:00:00"
+    >>> print(formatted)  # Output: "2024-01-15"
     >>>
     >>> # For time-based data
     >>> hourly_dates = pd.date_range('2024-01-15 09:00:00', periods=3, freq='H')
@@ -70,7 +80,8 @@ class DatetimeConverter:
         data : pd.DataFrame
             DataFrame with DatetimeIndex containing financial data.
         datetime_format : str, optional
-            Custom datetime format string. If None, automatic format detection is used.
+            ``strftime`` format the dates are labeled in. If None, see
+            `format_datetime`.
 
         Raises
         ------
@@ -82,6 +93,10 @@ class DatetimeConverter:
         The converter automatically detects the time period of the data based on
         average time differences between consecutive data points.
         """
+        # Imported here rather than at module level, so that `import maidr`
+        # does not load pandas; mplfinance has loaded it by now anyway.
+        import pandas as pd
+
         self.data = data
         self.datetime_format = datetime_format
 
@@ -90,6 +105,7 @@ class DatetimeConverter:
 
         self.date_mapping = self._create_date_mapping()
         self.time_period = self._detect_time_period()
+        self.dates_only = self._has_no_time_of_day()
 
     def _create_date_mapping(self) -> Dict[int, datetime]:
         """
@@ -102,6 +118,35 @@ class DatetimeConverter:
             from the DataFrame index.
         """
         return {i: date for i, date in enumerate(self.data.index)}
+
+    def _has_no_time_of_day(self) -> bool:
+        """
+        Whether every stamp of the index falls at midnight.
+
+        Returns
+        -------
+        bool
+            True when each stamp that is not ``NaT`` is at midnight in the
+            index's own zone -- daily, weekly or monthly bars, which record a
+            date and no time of day.
+
+        Notes
+        -----
+        One comparison over the whole index rather than a check per stamp
+        (#706). A tz-aware index is judged by its wall-clock time, which is
+        what mplfinance draws: it drops the zone before plotting.
+
+        The zone is dropped here too, before ``normalize``. On a tz-aware
+        index ``normalize`` localizes each midnight back into the zone, and
+        raises where that midnight does not exist or occurs twice -- a day
+        whose clocks change at 00:00, as in America/Sao_Paulo until 2019 --
+        which would fail the caller's own ``mpf.plot``.
+        """
+        index = self.data.index
+        stamps = index[index.notna()]
+        if stamps.tz is not None:
+            stamps = stamps.tz_localize(None)
+        return bool((stamps == stamps.normalize()).all())
 
     def _detect_time_period(self) -> str:
         """
@@ -120,13 +165,13 @@ class DatetimeConverter:
         if len(self.data) < 2:
             return "unknown"
 
-        # Calculate average time difference between consecutive data points
-        time_diffs = []
-        for i in range(1, len(self.data)):
-            diff = self.data.index[i] - self.data.index[i - 1]
-            time_diffs.append(diff.total_seconds())
-
-        avg_diff_seconds = np.mean(time_diffs)
+        # Average time difference between consecutive data points, computed
+        # on the datetime64 array rather than one Timestamp pair at a time
+        # (#706). Dividing by a one-second timedelta rather than by 1e9 keeps
+        # this right whatever resolution the index carries.
+        avg_diff_seconds = float(
+            np.diff(self.data.index.values).mean() / np.timedelta64(1, "s")
+        )
 
         # Determine time period based on average difference
         if avg_diff_seconds < 60:  # Less than 1 minute
@@ -164,9 +209,7 @@ class DatetimeConverter:
 
     def get_formatted_datetime(self, index: int) -> Optional[str]:
         """
-        Get formatted datetime string for given index using consistent formatting.
-
-        Always includes year for screen reader accessibility.
+        Get the label of the date at the given row, as `format_datetime` gives it.
 
         Parameters
         ----------
@@ -176,39 +219,63 @@ class DatetimeConverter:
         Returns
         -------
         str or None
-            Formatted datetime string or None if index is invalid.
+            The date's label, or None if the index is invalid.
 
         Examples
         --------
         >>> converter = create_datetime_converter(df)
         >>> formatted = converter.get_formatted_datetime(0)
-        >>> print(formatted)  # "2024-01-15 00:00:00" (plain datetime string)
+        >>> print(formatted)  # "2024-01-15" (the index has no time of day)
         """
         if index not in self.date_mapping:
             return None
 
         dt = self.date_mapping[index]
-        return self._format_datetime_custom(dt)
+        return self.format_datetime(dt)
 
-    def _format_datetime_custom(self, dt: datetime) -> str:
+    def format_datetime(self, dt: datetime) -> str:
         """
-        Return plain datetime string representation.
+        Return the label a date is announced by.
 
         Parameters
         ----------
         dt : datetime
-            Datetime object to format.
+            A stamp of the frame's index.
 
         Returns
         -------
         str
-            Plain string representation of datetime (ISO format).
+            ``dt.strftime(datetime_format)`` when a format was given. Without
+            one, the ISO date (``YYYY-MM-DD``) when the index has no time of
+            day (`dates_only`), and the raw ``str(dt)`` otherwise.
 
         Notes
         -----
-        Returns the raw string representation of the datetime object,
-        allowing the frontend to handle formatting as needed.
+        The format is the ``datetime_format`` the chart was drawn with, so a
+        reader hears each date the way the tick labels spell it (#233). The
+        stamp is formatted as the index holds it: mplfinance drops a tz-aware
+        index's zone before drawing (its default ``tz_localize=True``), which
+        leaves the same wall-clock time this reads.
+
+        Without a format, ``str(dt)`` of a daily bar is ``2024-01-02
+        00:00:00`` -- a time of day the data never recorded, announced on
+        every candle, volume bar and moving average. So an index whose every
+        stamp is at midnight is labeled by the date alone; a tz-aware one
+        loses the offset ``str()`` would append, which the drawn ticks do not
+        show either. An index with any other time keeps ``str(dt)`` for every
+        stamp, midnight included, so an intraday chart's labels stay alike.
+        A ``NaT`` keeps its ``"NaT"`` either way.
         """
+        # Imported here rather than at module level, so that `import maidr`
+        # does not load pandas; mplfinance has loaded it by now anyway.
+        import pandas as pd
+
+        if dt is pd.NaT:
+            return str(dt)
+        if self.datetime_format is not None:
+            return dt.strftime(self.datetime_format)
+        if self.dates_only:
+            return dt.date().isoformat()
         return str(dt)
 
     @property
@@ -220,7 +287,7 @@ class DatetimeConverter:
         -------
         List[float]
             List of matplotlib date numbers converted from the DatetimeIndex.
-            Empty list if conversion fails.
+            A NaT in the index is left out. Empty list if conversion fails.
 
         Notes
         -----
@@ -230,14 +297,12 @@ class DatetimeConverter:
         try:
             import matplotlib.dates as mdates
 
-            date_nums = []
-            for d in self.data.index:
-                try:
-                    date_num = mdates.date2num(d)
-                    date_nums.append(float(date_num))
-                except (ValueError, TypeError):
-                    continue
-            return date_nums
+            # ``date2num`` maps a NaT to NaN on a naive index and raises on a
+            # tz-aware one, so the NaT goes first. The ``isfinite`` check is
+            # the promise itself: a NaN here would reach the ``int(date_num)``
+            # fallback in ``mplfinance_utils`` and raise there, uncaught.
+            index = self.data.index[self.data.index.notna()]
+            return [float(num) for num in mdates.date2num(index) if np.isfinite(num)]
         except Exception:
             return []
 
@@ -260,7 +325,9 @@ class DatetimeConverter:
         -------
         List[Dict[str, Any]]
             List of dictionaries containing candlestick data with keys:
-            'value', 'open', 'high', 'low', 'close', 'volume'.
+            'value', 'open', 'high', 'low', 'close', and 'volume' only where
+            the frame records a finite one, as
+            `CandlestickPlot._extract_from_dataframe` emits it.
             Each 'value' contains formatted datetime string.
 
         Notes
@@ -277,13 +344,22 @@ class DatetimeConverter:
         ):
             return candles
 
+        import pandas as pd
+
+        # A stray string in Volume is coerced to NaN, so it leaves that
+        # candle without a volume rather than losing the candle.
+        volumes = (
+            pd.to_numeric(self.data["Volume"], errors="coerce").to_numpy(dtype=float)
+            if "Volume" in self.data.columns
+            else None
+        )
+
         for i in range(len(self.data)):
             try:
                 open_price = self.data.iloc[i]["Open"]
                 high_price = self.data.iloc[i]["High"]
                 low_price = self.data.iloc[i]["Low"]
                 close_price = self.data.iloc[i]["Close"]
-                volume = self.data.iloc[i].get("Volume", 0.0)
 
                 formatted_datetime = self.get_formatted_datetime(i)
 
@@ -293,8 +369,10 @@ class DatetimeConverter:
                     "high": float(high_price),
                     "low": float(low_price),
                     "close": float(close_price),
-                    "volume": float(volume),
                 }
+                # A volume the frame does not record is left out, not 0.0.
+                if volumes is not None and np.isfinite(volumes[i]):
+                    candle_data["volume"] = float(volumes[i])
                 candles.append(candle_data)
             except (KeyError, IndexError, ValueError):
                 continue
@@ -359,25 +437,32 @@ class DatetimeConverter:
         -------
         List[Tuple[str, float]]
             List of tuples containing (formatted_datetime, volume) pairs.
-            Zero and NaN volume values are filtered out.
+            Zero, NaN, infinite and non-numeric volume values are filtered out.
 
         Notes
         -----
         This method extracts volume data from the original DataFrame and formats
         datetime values using the enhanced datetime conversion logic.
         """
-        volume_data = []
-        if hasattr(self.data, "Volume"):
-            for i in range(len(self.data)):
-                try:
-                    volume = self.data.iloc[i]["Volume"]
-                    if pd.isna(volume) or volume <= 0:
-                        continue
-                    formatted_datetime = self.get_formatted_datetime(i)
-                    volume_data.append((formatted_datetime, float(volume)))
-                except (KeyError, IndexError, ValueError):
-                    continue
-        return volume_data
+        if not hasattr(self.data, "Volume"):
+            return []
+
+        # One mask over the column instead of an ``iloc`` row per bar (#706).
+        # The label still comes from ``get_formatted_datetime`` so its text is
+        # unchanged.
+        # ``errors="coerce"`` turns a value that is not a number into NaN, and
+        # ``isfinite`` drops NaN and infinity alike: ``json.dumps`` would write
+        # either as a bare token that ``JSON.parse`` rejects.
+        import pandas as pd
+
+        volumes = pd.to_numeric(self.data["Volume"], errors="coerce").to_numpy(
+            dtype=float
+        )
+        keep = np.isfinite(volumes) & (volumes > 0)
+        return [
+            (self.get_formatted_datetime(int(i)), float(volumes[i]))
+            for i in np.flatnonzero(keep)
+        ]
 
 
 def create_datetime_converter(
@@ -391,7 +476,9 @@ def create_datetime_converter(
     data : pd.DataFrame
         DataFrame with DatetimeIndex containing financial data.
     datetime_format : str, optional
-        Custom datetime format string. If None, automatic format detection is used.
+        ``strftime`` format the dates are labeled in: the chart's own
+        ``datetime_format``. If None, each date is labeled as an ISO date
+        when the index has no time of day, and as ``str(date)`` otherwise.
 
     Returns
     -------

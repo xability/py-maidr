@@ -12,6 +12,7 @@ from matplotlib.path import Path
 
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot import MaidrPlot
+from maidr.core.plot.maidr_plot import group_name_of
 
 
 class ContourPlot(MaidrPlot):
@@ -19,12 +20,12 @@ class ContourPlot(MaidrPlot):
     A contour plot: one curve per level of a scalar field.
 
     ``Axes.contour`` is the one chart in this family whose value is a **number
-    rather than a colour**. ``QuadContourSet.levels`` holds the levels the
+    rather than a color**. ``QuadContourSet.levels`` holds the levels the
     caller asked for, and ``get_paths()`` returns one path per level, so both
     halves invert exactly and nothing has to be recovered from a fill. That is
     what separates it from the same chart elsewhere: xability/maidr#1084 left
     Observable Plot's ``contour`` unread because there the magnitude survives
-    only in a continuous fill colour.
+    only in a continuous fill color.
 
     Two things about the drawing shape the reading.
 
@@ -42,7 +43,9 @@ class ContourPlot(MaidrPlot):
     stitched together and there is one fewer of them than there are levels --
     measured, three levels give two paths. Announcing such an outline as "the
     0.2 contour" would be right for half of its points. The patch declines it;
-    see ``maidr/patch/contour.py``.
+    see ``maidr/patch/contour.py``. seaborn's filled bivariate density is read
+    from the grid it was drawn from, not from its bands; see
+    :class:`~maidr.core.plot.filled_density.FilledDensityPlot`.
 
     Parameters
     ----------
@@ -53,11 +56,19 @@ class ContourPlot(MaidrPlot):
         two ``contour`` calls on one axes leave two sets, and "the contour set
         on this Axes" would read the first one twice.
     **kwargs : dict
-        Ignored; accepted so the factory can forward what it was given.
+        :data:`~maidr.core.plot.maidr_plot.GROUP_NAME` is read; the rest is
+        ignored, accepted so the factory can forward what it was given.
     """
 
     def __init__(self, ax: Axes, contour_set: ContourSet, **kwargs) -> None:
         self._contour_set = contour_set
+        # The hue level this set belongs to, when the patch could name it: a
+        # bivariate `kdeplot(hue=...)` draws one contour set per level. A
+        # string, or a callable resolved at render for a chart whose legend
+        # does not exist yet when the layer registers (a `pairplot`). `None`
+        # for every other contour, `ax.contour` among them. Opted into here;
+        # see `GROUP_NAME`.
+        self._group_name = group_name_of(kwargs)
         #: The level index behind each emitted series, in emission order.
         #:
         #: This is what keeps the selectors aligned when one level draws
@@ -69,6 +80,22 @@ class ContourPlot(MaidrPlot):
         #: the series do not.
         self._series_levels: list[int] = []
         super().__init__(ax, PlotType.CONTOUR)
+
+    def render(self) -> dict:
+        """
+        Add the hue level's name when the set is one of several.
+
+        The same field, and for the same reason, as ``HistPlot`` and
+        ``HeatPlot``: several ``contour`` layers over one pair of axes with
+        nothing to tell them apart are announced alike. Left out when the
+        layer was given none. ``axes`` is not changed: it holds ``x`` and
+        ``y`` as before.
+        """
+        schema = super().render()
+        name = self._group_name() if callable(self._group_name) else self._group_name
+        if name:
+            schema[MaidrKey.NAME] = name
+        return schema
 
     def _extract_plot_data(self) -> list[list[dict]]:
         """
@@ -83,10 +110,17 @@ class ContourPlot(MaidrPlot):
             can land on and be told nothing about.
         """
         levels = np.asarray(self._contour_set.levels, dtype=float)
-        paths = self._contour_set.get_paths()
+        paths = self._level_paths()
 
         self._series_levels = []
         data: list[list[dict]] = []
+        # Looked up once rather than per vertex: an enum's `.value` is a
+        # descriptor call, three of them for every point of every curve.
+        x_key, y_key, level_key = (
+            MaidrKey.X.value,
+            MaidrKey.Y.value,
+            MaidrKey.LEVEL.value,
+        )
         for index, path in enumerate(paths):
             if index >= len(levels):
                 break
@@ -94,19 +128,48 @@ class ContourPlot(MaidrPlot):
             if not math.isfinite(level):
                 continue
             for polyline in _polylines(path):
+                # `_polylines` hands back float arrays, so `tolist` gives the
+                # very floats `float(vertex[0])` did, without indexing a numpy
+                # row per vertex.
+                xs = polyline[:, 0].tolist()
+                ys = polyline[:, 1].tolist()
                 data.append(
-                    [
-                        {
-                            MaidrKey.X.value: float(vertex[0]),
-                            MaidrKey.Y.value: float(vertex[1]),
-                            MaidrKey.LEVEL.value: level,
-                        }
-                        for vertex in polyline
-                    ]
+                    [{x_key: x, y_key: y, level_key: level} for x, y in zip(xs, ys)]
                 )
                 self._series_levels.append(index)
 
         return data
+
+    def _level_paths(self) -> list[Path]:
+        """
+        One path per level, in the order of ``ContourSet.levels``.
+
+        The drawn paths, for a set of curves. Split out of
+        :meth:`_extract_plot_data` so that a set whose drawn paths are not its
+        level curves can hand over the curves instead; see
+        :class:`~maidr.core.plot.filled_density.FilledDensityPlot`.
+
+        Returns
+        -------
+        list of Path
+            The path holding each level's curves.
+        """
+        paths = self._contour_set.get_paths()
+
+        # Every point is a vertex of its level's path, and maidr.js puts the
+        # highlight of a series' i-th point on that path's i-th vertex. But
+        # matplotlib drops the vertices it can merge from an open path of 128
+        # or more as it draws it -- an inline `clabel` opens every ring it
+        # labels -- so the gallery's outer levels were written with 136 of
+        # 202, 114 of 153 and 98 of 132 vertices, and their highlight stuck
+        # on the first point or crossed the ring. Set here, at render, as
+        # `clabel` replaces the paths after the `contour` call. It changes the
+        # caller's own paths, deliberately: the flag only says how a path is
+        # drawn, and the drawing is what the highlight is read from.
+        for path in paths:
+            path.should_simplify = False
+
+        return paths
 
     def _get_selector(self) -> list[str]:
         """

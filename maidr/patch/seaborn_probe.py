@@ -1,7 +1,7 @@
-"""Keep seaborn's colour probe from registering as a chart.
+"""Keep seaborn's color probe from registering as a chart.
 
-``seaborn.utils._default_color`` resolves a default colour by *drawing* a
-throwaway artist, reading its face colour, and removing it again. Every
+``seaborn.utils._default_color`` resolves a default color by *drawing* a
+throwaway artist, reading its face color, and removing it again. Every
 branch ends in ``scout.remove()``::
 
     elif method.__name__ == "fill_between":
@@ -26,11 +26,12 @@ from typing import Any
 import wrapt
 
 from maidr.core.context_manager import ContextManager
+from maidr.patch._seaborn_version import when_seaborn_imported
 
 
 def _suppress_registration(wrapped, _, args, kwargs) -> Any:
     """
-    Resolve a default colour without registering the artist it drew.
+    Resolve a default color without registering the artist it drew.
 
     A layer from the probe describes a fill of two empty arrays. It has no
     elements on the chart, so it announces a region that is not drawn and
@@ -58,7 +59,7 @@ def _suppress_registration(wrapped, _, args, kwargs) -> Any:
     Returns
     -------
     Any
-        The resolved colour, unchanged.
+        The resolved color, unchanged.
     """
     with ContextManager.set_internal_context():
         return wrapped(*args, **kwargs)
@@ -84,8 +85,8 @@ def _patch_default_color() -> None:
     The identity check is what makes the sweep safe: a name that no longer
     resolves to the same object is left alone rather than wrapped by guess.
 
-    The sweep is a snapshot of ``sys.modules`` taken once, at ``import
-    maidr``, and it assumes ``seaborn/__init__.py`` has already pulled in
+    The sweep is a snapshot of ``sys.modules`` taken once, when seaborn is
+    imported (or at ``import maidr``, if seaborn already was), and it assumes ``seaborn/__init__.py`` has already pulled in
     every module that binds the probe -- which it has, since it does
     ``from .categorical import *`` and the same for the other two. A seaborn
     that imported its submodules lazily would leave a binding unwrapped and
@@ -98,9 +99,9 @@ def _patch_default_color() -> None:
     original = getattr(seaborn.utils, "_default_color", None)
     if original is None:
         warnings.warn(
-            "maidr: seaborn.utils._default_color is gone, so the colour probe "
+            "maidr: seaborn.utils._default_color is gone, so the color probe "
             "is no longer suppressed. If seaborn still resolves default "
-            "colours by drawing a throwaway artist, that artist will be "
+            "colors by drawing a throwaway artist, that artist will be "
             "registered as a chart of its own.",
             stacklevel=2,
         )
@@ -116,4 +117,7 @@ def _patch_default_color() -> None:
             )
 
 
-_patch_default_color()
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    _patch_default_color()

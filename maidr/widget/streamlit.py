@@ -28,19 +28,49 @@ version of it also named ``c`` and ``esc``, neither of which produced an
 observable rerun.  That is not proof they are unbound -- they may drive
 something else that collides just as badly -- but it was more than the
 evidence supported.
+
+Streamlit reruns the whole script on every widget interaction and hands
+the frame whatever this module returned.  A different string makes the
+browser reload the frame, and maidr starts over inside it; an identical
+one leaves the frame alone.  So an unchanged chart renders to the same
+string on every run (``_stable_ids`` in ``maidr/widget/_document.py``),
+and what a rerun costs the reader depends on where they are when it
+happens.  Measured on the same
+Streamlit and Chromium, with the reader on the second bar and braille on,
+and the chart uncached:
+
+- A rerun that reaches the app while the reader stays in the chart -- a
+  ``st.fragment(run_every=...)`` around it, or an auto-refresh calling
+  ``st.rerun()`` on a timer.  Before, the frame reloaded, focus fell to its
+  ``<body>``, the braille panel closed and the next arrow key did nothing,
+  with nothing announced.  Now the frame, focus, braille and position all
+  survive, and the next arrow key reads the third bar.
+- A reader who leaves the chart to use a widget, and comes back.  They
+  start over, before and after this -- and just the same with no rerun at
+  all, tabbing out and back in, because maidr.js releases a chart's state
+  whenever focus leaves it.  The frame surviving is what would let that
+  state survive too, but keeping it is maidr.js's to change, not this
+  module's (xability/maidr#1338).
+
+That holds for matplotlib, seaborn, Altair and Plotly charts.  A Bokeh
+chart (experimental) still differs between renders and is rebuilt on every
+rerun, as before: its model ids come from a process-wide counter, some are
+made during the render itself, and they are referenced from Bokeh's
+document and from the highlight map in several shapes, beside data that
+can hold the very same strings.  Renaming them safely would mean knowing
+every place a reference can sit, and one missed would leave a highlight
+pointing nowhere.  Caching its HTML (see :func:`maidr_html`) keeps its
+frame all the same.
 """
 
 from __future__ import annotations
 
-import re
 import warnings
-from functools import lru_cache
 from typing import Any, Literal, Optional, Union
 
-from htmltools import tags
-
-import maidr
-from maidr.util.dependencies import inline_bundle_tags, read_bundled_js
+from maidr.util.hover_mode import HoverMode
+from maidr.util.iframe_utils import iframe_title
+from maidr.widget._document import render as render_document
 
 #: Accepted by ``use_cdn``; ``None`` defers to :func:`maidr.get_use_cdn`.
 UseCdn = Optional[Union[bool, Literal["auto"]]]
@@ -56,7 +86,11 @@ _LEGACY_FALLBACK_HEIGHT = 600
 
 
 def maidr_html(
-    plot: Any = None, *, use_cdn: UseCdn = None, _stacklevel: int = 3
+    plot: Any = None,
+    *,
+    use_cdn: UseCdn = None,
+    hover_mode: Optional[HoverMode] = None,
+    _stacklevel: int = 3,
 ) -> str:
     """
     Return an accessible chart as a self-contained HTML string.
@@ -65,11 +99,17 @@ def maidr_html(
     ----------
     plot : Any, optional
         The plot to render -- a matplotlib or seaborn artist, a Plotly
-        ``Figure``, or an Altair chart.  ``None`` uses the current
-        matplotlib figure.
+        ``Figure``, a Bokeh figure or layout, or an Altair chart.  ``None``
+        uses the current matplotlib figure, and warns: that figure is
+        process-global, and Streamlit runs sessions on separate threads, so
+        by the time it is rendered it may be another session's.  Pass the
+        plot explicitly.
     use_cdn : bool, {"auto"}, or None, default None
         Where the chart loads ``maidr.js`` from; see :func:`maidr.render`.
         ``None`` defers to the process-wide default.
+    hover_mode : {"pointermove", "click", "off"} or None, default None
+        The chart's starting value for the reader's Hover Mode setting; see
+        :func:`maidr.render`. ``None`` leaves maidr.js's default.
     _stacklevel : int, default 3
         Internal. Frames to skip when warning, so a warning points at the
         caller's own line; :func:`render_maidr` raises it by one because it
@@ -79,13 +119,21 @@ def maidr_html(
     Returns
     -------
     str
-        A complete HTML fragment, safe to embed in an iframe.
+        A complete HTML fragment for one iframe.  An unchanged chart is the
+        same string on every call, which is what lets Streamlit keep its
+        frame across a rerun (the module notes say what that keeps, and why
+        a Bokeh chart is the exception).
+        Its ids are derived from the chart, so they are unique within the
+        string but not between two calls for the same chart: give each its
+        own frame.
 
     Notes
     -----
-    Exists as its own entry point so the *string* can be cached, which is
-    the useful lever against Streamlit rerunning the whole script on every
-    widget interaction::
+    Exists as its own entry point so the *string* can be cached, which
+    spares rendering the chart again when Streamlit reruns the whole script
+    on every widget interaction.  Except for a Bokeh chart, the frame no
+    longer depends on it -- an unchanged chart's frame is kept either way --
+    so this is about what the render costs, not about the reader::
 
         @st.cache_data
         def chart_html(_fig, key):
@@ -101,138 +149,68 @@ def maidr_html(
     stops matching its own controls.
 
     Under ``use_cdn=False`` the ~1.9 MB bundle is embedded in the string.
-    Serialising to HTML is what makes an embed possible at all, and it
+    Serializing to HTML is what makes an embed possible at all, and it
     drops :class:`htmltools.HTMLDependency` children on the way, so a
     reference to the bundle would not survive; the source itself has to.
     """
-    stacklevel = _stacklevel
-    # Resolved once and then passed on, rather than read again inside
-    # ``render``.  ``set_use_cdn`` writes process-wide state and Streamlit
-    # runs sessions on separate threads, so reading it twice leaves a window
-    # in which this function decides whether to inline against one answer
-    # while the chart was built from another.
-    resolved = maidr.get_use_cdn() if use_cdn is None else use_cdn
-    rendered = maidr.render(plot, use_cdn=resolved)
-    html = str(rendered.get_html_string())
-
-    if resolved is False:
-        if _references_maidr_runtime(html):
-            # Altair charts are the case: :func:`maidr.render` hands them to
-            # the Vega-Lite adapter before ``use_cdn`` is consulted, so the
-            # chart already names a remote runtime and inlining the bundle
-            # would add ~1.9 MB the page never loads -- while still needing
-            # the network.  Say so rather than doing it.
-            warnings.warn(
-                "maidr: use_cdn=False cannot be honoured for this chart; it "
-                "loads maidr.js from the CDN regardless, so the embed still "
-                "requires network access.",
-                UserWarning,
-                # One less than ``_warn_if_no_runtime`` gets: this warns from
-                # inside this function, while that one warns from inside its
-                # own, a frame deeper.  Sharing the number would point this
-                # warning one frame past the caller.
-                stacklevel=stacklevel - 1,
-            )
-        else:
-            inline_tags = inline_bundle_tags()
-            if inline_tags is not None:
-                # Ahead of the rendered tag, so ``maidr.js`` is defined by
-                # the time the bootstrap inside it calls ``window.main()``.
-                html = str(tags.div(*inline_tags, rendered).get_html_string())
-
-    _warn_if_no_runtime(html, resolved, stacklevel=stacklevel)
+    html, _title = _render(plot, use_cdn, _stacklevel + 1, hover_mode=hover_mode)
     return html
 
 
-#: Matches a quoted URL naming the ``maidr`` npm package and a ``.js`` file.
-#:
-#: Deliberately matches a *URL* rather than a ``<script src=...>`` tag,
-#: because maidr arrives in two shapes: the Altair adapter emits a literal
-#: tag, while the matplotlib and Plotly paths build the element in
-#: JavaScript (``s.src = '...'``), where no such tag exists in the markup.
-#: Matching the tag alone reports "no runtime" for the two commonest
-#: renderers.
-#: The ``/`` is load-bearing: without it, any quoted string merely ending in
-#: ``...maidr@1.js`` would match -- ``notmaidr@1.js`` among them. Every URL
-#: this needs to recognise carries the npm path segment ``/maidr@``.
-_MAIDR_RUNTIME_URL = re.compile(r"[\"'][^\"']*/maidr@[^\"']*\.js", re.I)
+def _render(
+    plot: Any,
+    use_cdn: UseCdn,
+    stacklevel: int,
+    *,
+    hover_mode: Optional[HoverMode] = None,
+) -> tuple[str, str]:
+    """
+    Render a chart to HTML, and report the title it is known by.
 
-
-def _references_maidr_runtime(html: str) -> bool:
-    """Report whether the HTML fetches a maidr runtime over the network.
-
-    Names the ``maidr`` package specifically.  Asking only whether *some*
-    ``<script>`` and *some* ``src=`` appear would be answered "yes" by any
-    Plotly chart, which always carries a ``cdn.plot.ly`` tag of its own --
-    vouching for a maidr runtime on the strength of an unrelated one.
+    :func:`maidr_html` returns only the first; :func:`render_maidr` needs
+    both, because Streamlit builds the chart's frame itself and the title is
+    what names it. The render is :func:`maidr.widget._document.render`'s;
+    what is Streamlit's own is the warning for a chart not passed in.
 
     Parameters
     ----------
-    html : str
-        The serialised chart.
+    plot : Any
+        As for :func:`maidr_html`.
+    use_cdn : bool, {"auto"}, or None
+        As for :func:`maidr_html`.
+    stacklevel : int
+        As ``_stacklevel`` on :func:`maidr_html`, counted from here.
+    hover_mode : {"pointermove", "click", "off"} or None, default None
+        As for :func:`maidr_html`.
 
     Returns
     -------
-    bool
-        True if a maidr runtime URL appears in the document.
+    tuple of (str, str)
+        The HTML, and the chart's title -- ``""`` when it has none.
     """
-    return bool(_MAIDR_RUNTIME_URL.search(html))
-
-
-@lru_cache(maxsize=1)
-def _bundle_marker() -> Optional[str]:
-    """Return a slice of the bundled ``maidr.js``, for recognising it inline.
-
-    Asking whether the bundle is in the string by looking for the bundle
-    beats asking whether the string is large, which a big enough chart can
-    satisfy on its own.
-
-    Returns ``None`` when the bundle cannot be read at all -- meaning "no
-    answer", so the caller falls back to its other checks rather than
-    treating absence as presence.  An *empty* bundle deliberately yields a
-    sentinel that cannot occur in real HTML: returning ``""`` there would
-    match every string and silently vouch for a chart that has no runtime,
-    which is the one thing this check exists to catch.
-    """
-    try:
-        source = read_bundled_js()
-    except (OSError, ValueError):
-        return None
-    return source[:200] or "\x00maidr-bundle-is-empty\x00"
-
-
-def _warn_if_no_runtime(html: str, use_cdn: Any, stacklevel: int = 3) -> None:
-    """Warn when the emitted HTML has no way to load ``maidr.js``.
-
-    A chart with no runtime behind it still *looks* right -- it is the SVG,
-    unchanged -- while being silently unusable: no sonification, no
-    braille, no keyboard navigation.  That failure is invisible to a
-    sighted developer testing their own app, which is precisely why it is
-    worth an explicit check rather than trusting the branches above.
-
-    Parameters
-    ----------
-    html : str
-        The serialised chart.
-    use_cdn : Any
-        The resolved mode, quoted back in the message.
-    stacklevel : int, default 3
-        Frames to skip so the warning points at the user's own call rather
-        than at a line inside this module.
-    """
-    if _references_maidr_runtime(html):
-        return
-    marker = _bundle_marker()
-    if marker is not None and marker in html:
-        return
-    warnings.warn(
-        "maidr: the rendered chart carries no source for maidr.js, so it "
-        "will display as a static image with no sonification, braille or "
-        f"keyboard navigation (use_cdn={use_cdn!r}). This is a bug in "
-        "py-maidr; please report it.",
-        UserWarning,
-        stacklevel=stacklevel,
-    )
+    if plot is None:
+        # ``maidr.render(None)`` falls back to ``plt.gcf()``, which is the
+        # right default for a script or a notebook and is why it is kept
+        # rather than refused.  It is the wrong one here: pyplot's figure
+        # registry is process-global and Streamlit runs each session on its
+        # own thread, so between one session's ``plt.subplots()`` and its
+        # render call another session's figure can become current -- and
+        # the render then succeeds, handing a blind reader the wrong chart
+        # with nothing to say so.  Streamlit's own ``st.pyplot()`` has
+        # warned about the same default since 0.67; this does the same
+        # rather than removing a documented default without notice.
+        warnings.warn(
+            "maidr: maidr_html()/render_maidr() called without a plot uses "
+            "matplotlib's current figure, which is process-global; Streamlit "
+            "runs sessions on separate threads, so another session's figure "
+            "can be rendered in its place. Pass the figure or axes explicitly.",
+            UserWarning,
+            # Raised from inside this function, one frame out from where the
+            # render's own warnings are, so one less than it is handed.
+            stacklevel=stacklevel - 1,
+        )
+    # One frame further in, so one more to skip.
+    return render_document(plot, use_cdn, stacklevel + 1, hover_mode=hover_mode)
 
 
 def render_maidr(
@@ -242,6 +220,7 @@ def render_maidr(
     width: Size = "stretch",
     tab_index: Optional[int] = None,
     use_cdn: UseCdn = None,
+    hover_mode: Optional[HoverMode] = None,
 ) -> None:
     """
     Draw an accessible MAIDR chart in a Streamlit app.
@@ -250,8 +229,11 @@ def render_maidr(
     ----------
     plot : Any, optional
         The plot to render -- a matplotlib or seaborn artist, a Plotly
-        ``Figure``, or an Altair chart.  ``None`` uses the current
-        matplotlib figure.
+        ``Figure``, a Bokeh figure or layout, or an Altair chart.  ``None``
+        uses the current matplotlib figure, and warns: that figure is
+        process-global, and Streamlit runs sessions on separate threads, so
+        by the time it is rendered it may be another session's.  Pass the
+        plot explicitly.
     height : int, {"content", "stretch"}, default "content"
         Height of the embed.  ``"content"`` lets Streamlit measure the
         chart, which is what keeps maidr's braille and text panels visible
@@ -264,9 +246,9 @@ def render_maidr(
         already take part in sequential focus navigation, and maidr gives
         the chart inside its own tab stop, so a keyboard user tabs
         straight onto the chart.  Passing ``0`` makes the frame itself a
-        stop as well, which is one extra Tab before the chart -- and
-        Streamlit hardcodes the frame's accessible name as ``st.iframe``,
-        so that stop announces the same on every chart on the page.  It is
+        stop as well, which is one extra Tab before the chart -- and on a
+        Streamlit whose ``st.iframe`` does not take ``alt``, that stop
+        announces as "st.iframe" on every chart on the page.  It is
         exposed for layouts that want a deterministic landing point, not
         because the chart needs it to be reachable.
     use_cdn : bool, {"auto"}, or None, default None
@@ -275,6 +257,9 @@ def render_maidr(
         over :func:`maidr.set_use_cdn`: the setter writes process-wide
         state, and Streamlit runs sessions on separate threads, so one
         session calling it changes what every other session renders.
+    hover_mode : {"pointermove", "click", "off"} or None, default None
+        The chart's starting value for the reader's Hover Mode setting; see
+        :func:`maidr.render`. ``None`` leaves maidr.js's default.
 
     Returns
     -------
@@ -282,6 +267,18 @@ def render_maidr(
         Nothing is returned.  The embed sends no data back, and handing
         back a Streamlit object would suggest an interactivity this does
         not have.
+
+    Notes
+    -----
+    The frame is named after the chart -- ``"<title>, accessible chart"``,
+    or ``"Accessible chart"`` for an untitled one, as py-maidr names its own
+    frames -- on a Streamlit whose ``st.iframe`` takes ``alt``.  Older
+    releases name every frame ``st.iframe``, which cannot be overridden.
+
+    An unchanged chart reaches Streamlit as the same string on every rerun,
+    so its frame is kept rather than reloaded, and a reader still in the
+    chart keeps their place; the module notes have the measurement, what it
+    does not cover, and why a Bokeh chart is the exception.
 
     Examples
     --------
@@ -299,10 +296,47 @@ def render_maidr(
 
         raise missing_extra_error(error, "streamlit", "streamlit") from error
 
-    html = maidr_html(plot, use_cdn=use_cdn, _stacklevel=4)
+    # Called at the depth ``maidr_html`` sits at, so it takes the number
+    # ``render_maidr`` used to pass that: one past the default.
+    html, chart_title = _render(plot, use_cdn, stacklevel=4, hover_mode=hover_mode)
 
+    # Streamlit builds this frame itself, so maidr cannot put an ``allow``
+    # attribute on it the way the notebook wrappers do (see
+    # ``_ALLOWED_FEATURES`` in ``maidr/util/iframe_utils.py``).  It does not
+    # need to: Streamlit renders a ``srcdoc`` frame sandboxed *with*
+    # ``allow-same-origin``, so the frame shares the app's origin, and a
+    # feature its fixed ``allow`` list leaves unnamed -- Web Bluetooth and
+    # Web Serial both -- falls back to the feature's own default, ``self``,
+    # which a same-origin frame satisfies.  A tactile display is reachable
+    # from a Streamlit app wherever the app document itself may reach one.
+    #
+    # Measured on Streamlit 1.61.1, not inferred: ``st.iframe`` and the
+    # ``components.v1.html`` fallback below both enqueue the same ``IFrame``
+    # element, and its frontend's sandbox list carries ``allow-same-origin``
+    # while its feature list names neither ``bluetooth`` nor ``serial``.
+    # Nothing in this repository's tests pins that -- it lives in
+    # Streamlit's frontend bundle, which only a browser can exercise -- and
+    # no older Streamlit has been measured, so on a release where the
+    # fallback is what runs this is a reasoned expectation rather than a
+    # checked one.  If a Streamlit release tightens that sandbox, tactile
+    # displays stop working under it with nothing here to say so.
     if hasattr(st, "iframe"):
-        st.iframe(html, width=width, height=height, tab_index=tab_index)
+        kwargs: dict[str, Any] = {
+            "width": width,
+            "height": height,
+            "tab_index": tab_index,
+        }
+        # ``alt`` names the frame: Streamlit puts it on the ``title`` a
+        # screen reader announces, where otherwise every chart on the page
+        # is called "st.iframe" alike (#461).  It is the name py-maidr gives
+        # its own frames, so a chart is called the same thing in Streamlit
+        # as in a notebook.  Asked of the installed function rather than a
+        # version, like ``tab_index`` below; a Streamlit without it keeps
+        # its fixed name, and there is nothing to warn the caller about --
+        # they passed nothing that was dropped.
+        if _accepts(st.iframe, "alt"):
+            kwargs["alt"] = iframe_title(chart_title)
+        st.iframe(html, **kwargs)
         return
 
     # Streamlit older than the one that introduced ``st.iframe``.
@@ -320,7 +354,7 @@ def render_maidr(
     # releases before ``st.iframe`` existed, so "no st.iframe" does not mean
     # "no tab_index" -- taking it to mean that would discard a value the
     # caller passed, on every version in between, with nothing said.
-    if _accepts_tab_index(components.html):
+    if _accepts(components.html, "tab_index"):
         kwargs["tab_index"] = tab_index
     elif tab_index is not None:
         warnings.warn(
@@ -333,16 +367,28 @@ def render_maidr(
     components.html(html, **kwargs)
 
 
-def _accepts_tab_index(fn: Any) -> bool:
-    """Report whether a Streamlit embed function takes ``tab_index``.
+def _accepts(fn: Any, parameter: str) -> bool:
+    """Report whether a Streamlit embed function takes ``parameter``.
 
     Asked of the installed function rather than inferred from a version,
     so the answer stays right across the range the extra allows.
+
+    Parameters
+    ----------
+    fn : Any
+        The Streamlit function.
+    parameter : str
+        The keyword to look for.
+
+    Returns
+    -------
+    bool
+        True if ``fn`` has a parameter of that name.
     """
     import inspect
 
     try:
-        return "tab_index" in inspect.signature(fn).parameters
+        return parameter in inspect.signature(fn).parameters
     except (TypeError, ValueError):
         return False
 

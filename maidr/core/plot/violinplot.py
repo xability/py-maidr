@@ -10,15 +10,48 @@ docstring.
 
 from __future__ import annotations
 
+import sys
 from typing import Any, Dict, List, Tuple
 
 import numpy as np
-import pandas as pd
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
 from matplotlib.patches import PathPatch, Rectangle
+from matplotlib.transforms import Transform
 
 from maidr.core.enum import MaidrKey
+
+
+def first_violin_at_bottom(ax: Axes, orientation: str) -> bool:
+    """
+    Whether a violin layer's rows are emitted in reverse of drawing order.
+
+    maidr.js reverses a horizontal violin layer, its data and its selectors
+    alike, into bottom-to-top navigation, so it needs the violins listed top
+    first. Both libraries draw them at ascending positions: on a normal y axis
+    that puts the first one at the bottom, so the rows are reversed; seaborn
+    inverts its category axis, which puts the first one at the top, so they
+    are kept. Reversing on the orientation alone listed seaborn's violins
+    bottom first, so Up moved down the page. ``BoxPlot._order_box_rows``
+    applies the same rule to box plots.
+
+    The axis is read at render time, after seaborn or the caller has had a
+    chance to invert it. Vertical violins keep the order they were drawn in.
+
+    Parameters
+    ----------
+    ax : Axes
+        The axes the violins were drawn on.
+    orientation : str
+        ``"vert"`` or ``"horz"``.
+
+    Returns
+    -------
+    bool
+        True when the violins run across the page with the first at the
+        bottom, so each list of per-violin rows is to be reversed.
+    """
+    return orientation != "vert" and not ax.yaxis_inverted()
 
 
 class ViolinDataExtractor:
@@ -67,6 +100,14 @@ class ViolinDataExtractor:
             ``(groups, values)`` where *groups* is a list of group names
             and *values* is a list of numpy arrays for each group.
         """
+        # Asked of `sys.modules` rather than imported: pandas is not a
+        # requirement of maidr, only of seaborn and mplfinance, and a
+        # DataFrame can only have been passed if pandas is already loaded.
+        # Without it the empty tuple stands for "no DataFrame type": nothing
+        # is an instance of it.
+        pd = sys.modules.get("pandas")
+        frame_type = pd.DataFrame if pd is not None else ()
+
         df = kwargs.get("data", None)
         x = kwargs.get("x", None)
         y = kwargs.get("y", None)
@@ -83,7 +124,7 @@ class ViolinDataExtractor:
 
         # Case 1 — DataFrame with categorical & value columns
         if (
-            isinstance(df, pd.DataFrame)
+            isinstance(df, frame_type)
             and isinstance(cat_col, str)
             and isinstance(val_col, str)
         ):
@@ -133,22 +174,38 @@ class ViolinDataExtractor:
             return groups, values
 
         # Case 2 — DataFrame, only value column → single violin
-        if isinstance(df, pd.DataFrame) and isinstance(val_col, str):
+        if isinstance(df, frame_type) and isinstance(val_col, str):
             return ["Violin"], [df[val_col].dropna().values]
 
-        # Case 3 — list/array as positional arg
-        if len(args) > 0:
-            data = args[0]
-            if isinstance(data, (list, tuple, np.ndarray)):
-                if len(data) > 0 and isinstance(data[0], (list, tuple, np.ndarray)):
-                    return (
-                        [f"Group {i + 1}" for i in range(len(data))],
-                        [np.asarray(d).flatten() for d in data],
-                    )
-                return ["Violin"], [np.asarray(data).flatten()]
+        # Case 3 — the dataset, positional or as `dataset=` (its real name)
+        data = args[0] if len(args) > 0 else kwargs.get("dataset", None)
+
+        # Counted the way matplotlib counts them. It hands the dataset to
+        # `cbook._reshape_2D`, which unpacks a DataFrame to an ndarray and
+        # then reads "2D ndarrays [as] the list of their *columns*", while
+        # "lists of iterables are converted by applying `numpy.asanyarray` to
+        # each of their elements". Applying the element rule to an array
+        # read the rows of a (100, 3) array as 100 violins of three values
+        # for the three matplotlib drew, and the column rule must not reach a
+        # list -- `[[1, 2, 3, 4, 9], [2, 3, 4, 5, 6]]` is two violins, not
+        # five (#705).
+        if isinstance(data, frame_type):
+            data = data.to_numpy()
+        if isinstance(data, np.ndarray) and data.ndim == 2:
+            return (
+                [f"Group {j + 1}" for j in range(data.shape[1])],
+                [data[:, j] for j in range(data.shape[1])],
+            )
+        if isinstance(data, (list, tuple, np.ndarray)):
+            if len(data) > 0 and isinstance(data[0], (list, tuple, np.ndarray)):
+                return (
+                    [f"Group {i + 1}" for i in range(len(data))],
+                    [np.asarray(d).flatten() for d in data],
+                )
+            return ["Violin"], [np.asarray(data).flatten()]
 
         # Case 4 — data= (non-DataFrame)
-        if "data" in kwargs and not isinstance(kwargs["data"], pd.DataFrame):
+        if "data" in kwargs and not isinstance(kwargs["data"], frame_type):
             data = kwargs["data"]
             if isinstance(data, (list, tuple)):
                 return (
@@ -193,7 +250,13 @@ class ViolinBoxStatsCalculator:
         """
         Compute Tukey box stats (seaborn convention).
 
-        Min/max are the extreme values *within* the Tukey fences.
+        Min/max are the whisker ends ``matplotlib.cbook.boxplot_stats``
+        gives, which is what seaborn's inner box draws: the most extreme
+        observation *within* the Tukey fences, or the quartile itself when
+        that observation lies inside the box. Without the second rule a
+        small or lopsided group read a whisker end the chart does not draw,
+        on the wrong side of its quartile: for ``[1, 2, 3, 10]`` the maximum
+        read 3.0 while q3 read 4.75 and the whisker is drawn to 4.75.
         """
         values = np.asarray(values)
         values = values[~np.isnan(values)]
@@ -217,6 +280,9 @@ class ViolinBoxStatsCalculator:
         else:
             min_val = float(values.min())
             max_val = float(values.max())
+        # boxplot_stats: a whisker never ends inside the box.
+        min_val = min(min_val, q1)
+        max_val = max(max_val, q3)
 
         return {
             MaidrKey.MIN.value: min_val,
@@ -228,6 +294,59 @@ class ViolinBoxStatsCalculator:
             MaidrKey.LOWER_OUTLIER.value: [],
             MaidrKey.UPPER_OUTLIER.value: [],
         }
+
+    @staticmethod
+    def compute_on_scale(values: np.ndarray, transform: Transform) -> Dict[str, Any]:
+        """
+        Compute Tukey box stats on a scaled axis, as seaborn draws them.
+
+        Seaborn takes the box statistics of the scaled observations (the
+        logarithms, on a log axis) with ``matplotlib.cbook.boxplot_stats``
+        and draws their inverse. On a log axis that is not the box of the
+        values: the median of an even-sized group is the geometric mean of
+        the middle two, not their average, and the whisker fences are 1.5
+        IQR of the logarithms. Measured on seaborn 0.13.2 with 90 lognormal
+        observations in three or six groups: the drawn ``q2`` was up to 0.5%
+        from the data's median, and a drawn whisker end up to 50% from the
+        linear one, because the log-space fences take in observations the
+        linear ones leave out.
+
+        Parameters
+        ----------
+        values : numpy.ndarray
+            The group's observations, in data units.
+        transform : matplotlib.transforms.Transform
+            The measurement axis' scale transform when seaborn drew the
+            violin, which seaborn computes the statistics through.
+
+        Returns
+        -------
+        dict
+            As :meth:`compute`, with ``min``, ``q1``, ``q2``, ``q3`` and
+            ``max`` taken on the scaled axis and transformed back to data
+            units, as seaborn does before drawing them. ``mean`` stays the
+            arithmetic mean of the values: seaborn draws no mean.
+        """
+        observed = np.asarray(values, dtype=float).ravel()
+        observed = observed[np.isfinite(observed)]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            scaled = np.asarray(transform.transform(observed), dtype=float)
+        finite = np.isfinite(scaled)
+        if not finite.any():
+            return ViolinBoxStatsCalculator._empty_stats()
+
+        stats = ViolinBoxStatsCalculator.compute(scaled[finite])
+        inverse = transform.inverted()
+        for key in (
+            MaidrKey.MIN.value,
+            MaidrKey.Q1.value,
+            MaidrKey.Q2.value,
+            MaidrKey.Q3.value,
+            MaidrKey.MAX.value,
+        ):
+            stats[key] = float(np.asarray(inverse.transform([stats[key]])).ravel()[0])
+        stats[MaidrKey.MEAN.value] = float(np.mean(observed[finite]))
+        return stats
 
     @staticmethod
     def compute_full_range(values: np.ndarray) -> Dict[str, Any]:
@@ -310,7 +429,7 @@ class ViolinPositionExtractor:
                     else:
                         positions.append(child.get_y() + h / 2)
 
-        # Fallback: PolyCollection / PathPatch centres.
+        # Fallback: PolyCollection / PathPatch centers.
         if not positions:
             for child in ax.get_children():
                 if isinstance(child, (PolyCollection, PathPatch)):

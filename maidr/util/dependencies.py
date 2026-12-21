@@ -46,7 +46,6 @@ from __future__ import annotations
 
 import logging
 import re
-import warnings
 from functools import lru_cache
 from importlib.resources import as_file, files
 from pathlib import Path
@@ -73,6 +72,10 @@ _logger = logging.getLogger(__name__)
 _STATIC_PACKAGE = "maidr"
 _STATIC_SUBDIR = "static"
 MAIDR_JS_FILENAME = "maidr.js"
+#: Not bundled: the wheel stopped shipping this 406-byte placeholder in the
+#: release that removed ``bundled_css_path()`` (#333).  Named only for the
+#: unresolved :data:`maidr.util.cdn.MAIDR_CSS_CDN_URL`, so it must never be
+#: passed to :func:`_bundled_asset_path`.
 MAIDR_CSS_FILENAME = "maidr.css"
 
 #: KaTeX, which styles LaTeX in AI chat responses.
@@ -354,7 +357,7 @@ def maidr_js_version() -> str:
     Cached for the process: the file ships inside the wheel and cannot
     change under a running interpreter.  Without this, pinning to
     :data:`BUNDLED_TAG` would re-read it twice per figure, since
-    :func:`_normalise_version_pin` runs on every URL build.
+    :func:`_normalize_version_pin` runs on every URL build.
 
     The cache is part of the contract: this will not observe a ``VERSION``
     file edited at runtime, and exposes ``.cache_clear()`` for the tests
@@ -404,78 +407,6 @@ def _bundled_asset_path(filename: str) -> Path:
 def bundled_js_path() -> Path:
     """Return the filesystem path to the bundled ``maidr.js`` file."""
     return _bundled_asset_path(MAIDR_JS_FILENAME)
-
-
-# Shared: the placeholder is an *asset* concern, and both the bundled path
-# above and `cdn.maidr_css_cdn_url` point at the same 406-byte file. Kept
-# here rather than in `cdn` so the asset side does not import the CDN side
-# -- that would close the loop the split exists to open.
-def _warn_placeholder_css(name: str, instead: str) -> None:
-    """
-    Announce that a ``maidr.css`` accessor is going away.
-
-    ``FutureWarning`` rather than ``DeprecationWarning``, which is the more
-    usual category for an API removal. Python's own guidance splits them by
-    audience: ``DeprecationWarning`` is for warnings aimed at other library
-    authors, ``FutureWarning`` for those aimed at end users of applications
-    written in Python. Someone calling this is building a dashboard or a
-    report, not extending py-maidr.
-
-    The practical half matters more. ``DeprecationWarning`` is silenced by
-    default outside ``__main__``, so a caller inside a Shiny app or an
-    imported module would never see it and would meet the removal as a
-    breakage instead of a warning -- which is the one thing a deprecation
-    cycle exists to prevent.
-
-    Parameters
-    ----------
-    name : str
-        The function being called, spelled as a path that actually
-        imports, so the message names the caller's own call rather than
-        this helper.  Fully qualified rather than assumed: only one of
-        these two is re-exported from the top-level package, so a fixed
-        ``maidr.`` prefix would name a path that raises
-        :class:`AttributeError` for the other.
-    instead : str
-        What to call in its place, in the same form the caller wanted.  The
-        two accessors return different things -- a local :class:`Path` and a
-        remote URL -- so a single suggestion would hand one of them the
-        wrong type, which is the opposite of what a deprecation message is
-        for.
-    """
-    warnings.warn(
-        f"{name}() is deprecated and will be removed in the next major "
-        "release, along with the bundled maidr.css it resolves. That file has "
-        "carried no rules since maidr 3.75.1 and nothing in py-maidr links "
-        f"it. Use {instead} for the stylesheet that does carry rules, or link "
-        "no stylesheet at all -- MAIDR styles its interface at runtime.",
-        FutureWarning,
-        stacklevel=3,
-    )
-
-
-def bundled_css_path() -> Path:
-    """Return the filesystem path to the bundled MAIDR stylesheet.
-
-    .. deprecated::
-        The file this resolves has no rules in it, and both it and this
-        function will be removed in the next major release.  Use
-        :func:`bundled_math_css_path` if what you wanted was the
-        stylesheet that carries rules, or link nothing at all -- MAIDR
-        styles its interface at runtime.
-
-    Kept for callers that predate maidr 3.75.1.  Since that release the
-    file is a placeholder with no rules in it, and nothing in ``maidr/``
-    links it; :func:`bundled_math_css_path` is the stylesheet that
-    carries content.
-
-    Warns
-    -----
-    FutureWarning
-        Always.  See :func:`_warn_placeholder_css` for why this category.
-    """
-    _warn_placeholder_css("maidr.bundled_css_path", "maidr.bundled_math_css_path()")
-    return _bundled_asset_path(MAIDR_CSS_FILENAME)
 
 
 def bundled_math_css_path() -> Path:
@@ -530,7 +461,7 @@ def maidr_html_dependency():
         Dependency describing the bundled assets.
     """
     # Imported lazily so this module stays importable even in contexts
-    # where ``htmltools`` may not be fully initialised.
+    # where ``htmltools`` may not be fully initialized.
     from htmltools import HTMLDependency
 
     return HTMLDependency(
@@ -563,7 +494,7 @@ def maidr_bundled_files_dependency():
     """Return an ``HTMLDependency`` that copies the bundle without tags.
 
     For ``use_cdn="auto"`` we want ``htmltools`` to materialise the
-    bundled ``maidr.js`` / ``maidr.css`` into ``lib_dir`` so the browser
+    bundled ``maidr.js`` / ``maidr-math.css`` into ``lib_dir`` so the browser
     can fall back to them, *without* emitting automatic ``<script>`` or
     ``<link>`` tags that would load the bundle unconditionally.  Passing
     ``script=[]`` and ``stylesheet=[]`` with ``all_files=True`` achieves
@@ -622,7 +553,7 @@ def inline_bundle_tags() -> "list | None":
 
     An ``HTMLDependency`` is the right way to ship the bundle whenever the
     host serves the assets and htmltools can materialise them.  It is not
-    an option for output that is serialised with
+    an option for output that is serialized with
     :meth:`htmltools.Tag.get_html_string` -- which silently drops
     ``HTMLDependency`` children -- and then embedded in an iframe
     ``srcdoc``.  A ``srcdoc`` document also has no reachable
@@ -744,7 +675,6 @@ _MOVED_TO_CDN = frozenset(
         "bundled_cdn_url",
         "cdn_url",
         "get_cdn_version",
-        "maidr_css_cdn_url",
         "maidr_js_cdn_url",
         "reset_cdn_version_cache",
         "set_cdn_version",
@@ -801,7 +731,7 @@ def __getattr__(name: str) -> object:
     file.  ``bundle_capability`` imports *from here*, so importing it back
     eagerly would make the direction of the dependency circular: whichever
     module a program happened to import first would find the other
-    half-initialised.  Resolving on attribute access instead means the
+    half-initialized.  Resolving on attribute access instead means the
     import only ever runs after both modules are loadable.
 
     Parameters

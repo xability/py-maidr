@@ -4,18 +4,19 @@ build-backend = "hatchling.build"
 
 [project]
 name = "maidr"
-version = "1.22.0"
-description = "Multimodal Access and Interactive Data Representations"
+version = "2.0.0"
+description = "Make matplotlib, seaborn, Plotly, Bokeh, plotnine, and Altair charts accessible through sonification, braille, and screen reader support"
 authors = [
     { name = "JooYoung Seo", email = "jseo1005@illinois.edu" },
     { name = "Saairam Venkatesh", email = "saairam2@illinois.edu" },
 ]
 requires-python = ">=3.9"
 readme = "README.md"
-license = "GPL-3.0-or-later"
+license = "MIT"
 keywords = [
     "accessibility",
-    "visualization",
+    "a11y",
+    "screen reader",
     "sonification",
     "braille",
     "tactile",
@@ -24,20 +25,50 @@ keywords = [
     "blind",
     "low vision",
     "visual impairments",
+    "data visualization",
+    "visualization",
+    "charts",
+    "matplotlib",
+    "seaborn",
+    "plotly",
+    "bokeh",
+    "plotnine",
+    "ggplot2",
+    "altair",
+    "jupyter",
+    "quarto",
+    "shiny",
+    "streamlit",
+    "gradio",
+    "tensorboard",
+    "keras",
+    "wandb",
+    "weights and biases",
+    "mlflow",
+    "machine learning",
 ]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Framework :: Jupyter",
+    "Framework :: Matplotlib",
+    "Intended Audience :: Education",
     "Intended Audience :: End Users/Desktop",
     "Intended Audience :: Financial and Insurance Industry",
     "Intended Audience :: Science/Research",
     "Intended Audience :: Healthcare Industry",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
+    "License :: OSI Approved :: MIT License",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: Implementation :: PyPy",
+    "Topic :: Adaptive Technologies",
     "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
+    "Topic :: Multimedia :: Sound/Audio",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Text Processing :: Markup :: HTML",
     "Topic :: Scientific/Engineering :: Visualization",
@@ -47,15 +78,19 @@ dependencies = [
     "lxml>=5.1.0",
     "htmltools>=0.5",
     "wrapt>=1.16.0,<2",
-    "mplfinance>=0.12.10b0",
-    # Imported while `import maidr` runs, so they are requirements rather
-    # than extras whatever the `visualization` extra suggests: matplotlib
-    # throughout the model layer, seaborn by `wrap_seaborn` in
-    # `maidr/patch/barplot.py`, scipy by `maidr/core/plot/violin_kde_plot.py`.
-    # matplotlib had been arriving only as an mplfinance dependency, which is
-    # an accident rather than a promise.
+    # Imported throughout the model layer while `import maidr` runs, so a
+    # requirement rather than an extra whatever the `visualization` extra
+    # suggests. It had once been arriving only as an mplfinance dependency,
+    # which is an accident rather than a promise.
+    #
+    # seaborn and mplfinance are not here: `import maidr` loads neither, and
+    # their patches are applied from `wrapt.when_imported` hooks once the user
+    # imports them (`maidr/patch/__init__.py`), so they are the `seaborn` and
+    # `mplfinance` extras below. Nor is pandas, which comes with seaborn,
+    # mplfinance and plotnine: maidr imports it only on their paths, and
+    # elsewhere asks `sys.modules` whether it is loaded
+    # (`tests/test_without_seaborn_or_mplfinance.py`).
     "matplotlib>=3.8",
-    "seaborn>=0.13",
     # 1.11 is the first scipy installable on every interpreter
     # `requires-python` promises: 1.10 caps itself at `<3.12`. The API used
     # (`interpolate.interp1d`) is far older than either, so the floor is
@@ -73,6 +108,21 @@ visualization = [
 altair = [
     "altair>=5.0",
 ]
+# Optional, and reached through post-import hooks rather than an import:
+# every seaborn patch is applied once the user imports seaborn, so a user
+# without it is unaffected. The floor is the release whose internals the
+# patches wrap; below it maidr warns and leaves seaborn unpatched
+# (`maidr/patch/_seaborn_version.py`), since pip enforces this floor only for
+# someone who asked for the extra.
+seaborn = [
+    "seaborn>=0.13",
+]
+# Optional, and reached through post-import hooks rather than an import:
+# `maidr/patch/mplfinance.py` and `maidr/patch/candlestick.py` wrap
+# mplfinance once the user imports it, so a user without it is unaffected.
+mplfinance = [
+    "mplfinance>=0.12.10b0",
+]
 wordcloud = [
     # Optional, and read through duck typing rather than an import: the patch
     # on `Axes.imshow` recognises a cloud by its `words_` mapping, so nothing
@@ -80,6 +130,54 @@ wordcloud = [
     # `pip install maidr[wordcloud]` gets a working pair, and so CI installs
     # the package the word cloud tests need in order not to skip.
     "wordcloud>=1.9",
+]
+sklearn = [
+    # Optional, and reached through a post-import hook rather than an
+    # import: `maidr/patch/roc.py` wraps `RocCurveDisplay.plot` only once
+    # `sklearn.metrics` is imported by the user, so nothing in maidr imports
+    # scikit-learn and a user without it is unaffected. Listed so
+    # `pip install maidr[sklearn]` gets a working pair, and so CI installs
+    # the package the ROC tests need in order not to skip.
+    "scikit-learn>=1.3",
+]
+networkx = [
+    # Optional, and reached through a post-import hook rather than an
+    # import: `maidr/patch/network_graph.py` wraps `draw_networkx` only once
+    # the user imports networkx, so nothing in maidr imports it and a user
+    # without it is unaffected. Listed so `pip install maidr[networkx]` gets
+    # a working pair, and so CI installs the package the graph tests need in
+    # order not to skip.
+    "networkx>=3.0",
+]
+tensorboard = [
+    # Optional, and imported only by TensorBoard itself: the `maidr` tab is
+    # `maidr/tensorboard/plugin.py`, which TensorBoard loads through the
+    # `tensorboard_plugins` entry point below, and nothing in `import maidr`
+    # imports it. The readers in `maidr/tensorboard/` need none of this --
+    # they decode the event files themselves. Listed so
+    # `pip install maidr[tensorboard]` gets the tab, and so CI installs what
+    # the plugin's tests need in order not to skip.
+    "tensorboard>=2.12",
+]
+# Optional for reading a run file: `maidr/wandb/runfile.py` decodes the
+# `run-<id>.wandb` file every run writes by hand. Needed only to fetch a run
+# from the W&B server by its path, through `wandb.Api`, which
+# `maidr/wandb/__init__.py` imports only then. Listed so
+# `pip install maidr[wandb]` gets a working pair, and so CI installs what the
+# run-file tests write their fixtures with.
+wandb = [
+    "wandb>=0.16",
+]
+# Imported by `maidr/mlflow.py` only when a run is read or a chart logged,
+# so `import maidr` does not load it. The full package rather than
+# `mlflow-skinny`: the local `sqlite:///` store MLflow now recommends, and
+# the UI that shows a logged chart, both come only with it. Not offered on
+# Python 3.9, where the newest MLflow is 3.1 and resolving it there holds
+# pyarrow and OpenTelemetry back on 3.9 for every extra. The module uses only
+# the client calls MLflow 2 already had, so a 3.9 user who installs MLflow
+# still has it.
+mlflow = [
+    "mlflow>=2.0; python_version >= '3.10'",
 ]
 jupyter = [
     "jupyter>=1.0.0,<2",
@@ -99,6 +197,22 @@ plotly = [
     # exists to stop treating as a promise.
     "contourpy>=1.0.1",
 ]
+# Read by duck typing until a figure is handed over: `maidr.bokeh` asks
+# `sys.modules` whether Bokeh is loaded before importing any of it, so a user
+# without it pays nothing. 3.1 is the oldest release whose `json_item`,
+# `GridPlot` and `bundle_for_objs_and_resources` the adapter relies on; the
+# resolver keeps Python 3.9 on the 3.4 series, the last to support it.
+bokeh = [
+    "bokeh>=3.1",
+]
+# Read by duck typing until a plot is handed over: `maidr.plotnine` asks
+# `sys.modules` whether plotnine is loaded before importing any of it, so a user
+# without it pays nothing. 0.13 is the oldest release the adapter was measured
+# against, and the newest that installs on Python 3.9, so the resolver keeps
+# 3.9 on 0.13 and the rest on the current release: CI reads both ends.
+plotnine = [
+    "plotnine>=0.13",
+]
 shiny = [
     "shiny>=1.0",
 ]
@@ -110,6 +224,14 @@ shiny = [
 streamlit = [
     "streamlit>=1.30",
 ]
+# Imported by `maidr/widget/gradio.py` only to make a component; the markup
+# `render_maidr` returns needs no Gradio. Not offered on Python 3.9: the
+# newest Gradio there is 4.44, whose pins would hold Shiny on 3.9 back to
+# 1.2 for everyone running `uv sync --all-extras`. The module itself does
+# not depend on the version, so a 3.9 user who installs Gradio still has it.
+gradio = [
+    "gradio>=5.0; python_version >= '3.10'",
+]
 # Drives a real browser for the accessibility tests. Kept out of `test`
 # because it needs a browser binary as well as the wheel, so a plain
 # `uv sync --all-extras` should not imply the browser tests can run.
@@ -119,6 +241,7 @@ browser = [
 test = [
     "matplotlib>=3.8",
     "seaborn>=0.13",
+    "mplfinance>=0.12.10b0",
     "altair>=5.0",
     "jupyter>=1.0.0,<2",
     "pytest>=7.3.2,<8",
@@ -130,6 +253,8 @@ test = [
     "cssselect>=1.2",
     "flask>=3.0.0",
     "plotly>=5.0",
+    "bokeh>=3.1",
+    "plotnine>=0.13",
     "shiny>=1.0",
 ]
 
@@ -139,9 +264,15 @@ test = [
 [project.entry-points."matplotlib.backend"]
 maidr = "maidr.backend"
 
+[project.entry-points."tensorboard_plugins"]
+maidr = "maidr.tensorboard.plugin:MaidrPlugin"
+
 [project.urls]
-Homepage = "https://xability.github.io/py-maidr"
+Homepage = "https://py.maidr.ai/"
+Documentation = "https://py.maidr.ai/"
 Repository = "https://github.com/xability/py-maidr"
+Issues = "https://github.com/xability/py-maidr/issues"
+Changelog = "https://github.com/xability/py-maidr/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
@@ -150,25 +281,35 @@ dev = [
     "pytest>=7.3.2,<8",
     "python-semantic-release==9.21.0",
     "pytest-mock>=3.12.0,<4",
-    "tox>=4.13.0,<5",
     "quartodoc>=0.8.0,<0.9",
     "griffe>=0.48,<1.0",
     "plotly>=6.5.2",
+    # Extras, not requirements, but most of the suite draws with them, so a
+    # plain `uv sync` keeps them as it did when they were requirements.
+    "seaborn>=0.13",
+    "mplfinance>=0.12.10b0",
     "wordcloud>=1.9",
+    "scikit-learn>=1.3",
+    "xlsxwriter>=3.0",
 ]
 
 [tool.hatch.build.targets.wheel]
 # ``packages`` picks up everything under ``maidr/``, including every
 # prebuilt asset in ``maidr/static/``: ``maidr.js``, the ``maidr-math.css``
-# it fetches at runtime, and the ``maidr.css`` placeholder kept for callers
-# that still reference it.  So ``pip install maidr`` ships everything
-# needed for ``offline=True`` rendering.
+# it fetches at runtime, and the ``dotpad-sdk.json`` manifest
+# ``maidr/util/dotpad.py`` reads its DotPad SDK pins from.  So
+# ``pip install maidr`` ships everything needed for ``offline=True``
+# rendering.
 packages = ["maidr"]
 
 [tool.hatch.build.targets.sdist]
 include = [
     "maidr/**/*.py",
     "maidr/static/**",
+    # py-maidr's own script and stylesheet for a chart written into a page
+    # Quarto renders, kept out of ``static/``, which ``save_html`` copies
+    # whole and the bundle refresh writes into.
+    "maidr/assets/**",
     "README.md",
     "LICENSE",
     "pyproject.toml",
@@ -194,9 +335,16 @@ line-length = 88
 # `typing.Union[str, None]`, which runs perfectly well on 3.9 and accounts
 # for every other finding here.
 #
+# W605 catches an invalid escape sequence such as the `\ ` reST uses to join a
+# suffix to inline markup. Python keeps the backslash, so the string is
+# unchanged, but 3.12 and later say `SyntaxWarning: invalid escape sequence`
+# whenever the module is compiled from source. micropip in Pyodide installs no
+# bytecode, so there `import maidr` printed it. Write `\\ `, or make the
+# docstring raw.
+#
 # `extend-select` rather than `select`, which would replace ruff's defaults
 # (`E4`, `E7`, `E9`, `F`) rather than add to them.
-extend-select = ["FA102"]
+extend-select = ["FA102", "W605"]
 
 [tool.semantic_release]
 build_command = "pip install uv && uv lock && git add uv.lock"
@@ -205,7 +353,14 @@ commit_parser = "conventional"
 logging_use_named_masks = false
 major_on_zero = false
 tag_format = "v{version}"
-version_variables = ["maidr/__init__.py:__version__", "pyproject.toml:version"]
+# ``docs/_quarto.yml:softwareVersion`` is the JSON-LD version on py.maidr.ai;
+# python-semantic-release matches the ``"softwareVersion": "x.y.z"`` line, so
+# keep that key on one line and double-quoted.
+version_variables = [
+  "maidr/__init__.py:__version__",
+  "pyproject.toml:version",
+  "docs/_quarto.yml:softwareVersion",
+]
 
 [tool.semantic_release.branches.main]
 match = "(main|master)"
@@ -213,6 +368,15 @@ prerelease_token = "rc"
 prerelease = false
 
 [tool.semantic_release.changelog]
+# ``templates/`` is a copy of python-semantic-release 9.21.0's own Markdown
+# templates with one change: an entry is the commit's subject line, and the
+# body is left out.  Every commit on ``main`` is a squash merge whose body is
+# the whole pull request description, and the upstream template appends that
+# body to every entry.  ``templates`` is the default, written out so it is
+# visible; ``tests/core/test_changelog_template.py`` renders the directory
+# the way a release does.
+template_dir = "templates"
+
 # ``exclude_commit_patterns`` belongs to *this* table, not to
 # ``changelog.default_templates``.  python-semantic-release parses its config
 # with pydantic, which silently drops unknown keys, so while this list lived
@@ -251,7 +415,10 @@ lstrip_blocks = false
 newline_sequence = "\n"
 keep_trailing_newline = false
 extensions = []
-autoescape = true
+# The bundled template is rendered with escaping off regardless; a template
+# directory of our own is rendered with *this* environment, and with escaping
+# on the apostrophe in a subject reaches the Markdown as ``&#39;``.
+autoescape = false
 
 [tool.semantic_release.commit_author]
 env = "GIT_COMMIT_AUTHOR"

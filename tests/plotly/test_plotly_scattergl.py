@@ -22,7 +22,7 @@ from maidr.core.enum.plot_type import PlotType
 from maidr.plotly.plotly_maidr import PlotlyMaidr
 from maidr.plotly.step_shape import renders_through_webgl
 
-plotly = pytest.importorskip("plotly")
+pytest.importorskip("plotly")
 import plotly.graph_objects as go  # noqa: E402
 
 
@@ -191,7 +191,7 @@ class TestAStandaloneLineIsGuardedToo:
 
 
 class TestSvgTracesAreUnaffected:
-    """The pre-existing SVG behaviour is untouched."""
+    """The pre-existing SVG behavior is untouched."""
 
     def test_an_svg_line_still_gets_its_selector(self):
         fig = go.Figure()

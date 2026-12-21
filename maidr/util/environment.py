@@ -2,7 +2,26 @@ import json
 import os
 import subprocess
 import sys
-from typing import Union
+from typing import Any, Optional, Union
+
+#: The pandoc writers whose output is a page a browser runs scripts in, as a
+#: Quarto render names them in ``format.pandoc.to``. A dashboard is ``html``
+#: there; ``ipynb``, ``commonmark``, ``latex``, ``docx`` and the rest are not
+#: pages, so a chart for one of them is not written into a page either.
+_QUARTO_PAGE_WRITERS = frozenset({"html", "html4", "html5", "revealjs"})
+
+#: What a ``QUARTO_EXECUTE_INFO`` file said, by its path: the pandoc writer,
+#: and the figure format the render set the kernel up with. Kept after the
+#: file is gone; see :meth:`Environment.quarto_writer`.
+_quarto_info: "dict[str, tuple[Optional[str], Optional[str]]]" = {}
+
+#: Where a kernel keeps how many Quarto renders it has run charts in, on its
+#: shell, which outlives the ``%reset`` each render starts with.
+_RUNS_ATTRIBUTE = "_maidr_quarto_runs"
+
+#: Set in the namespace of a render once it is counted; cleared by the
+#: ``%reset`` the next render starts with.
+_RUN_SENTINEL = "_maidr_quarto_run"
 
 
 class Environment:
@@ -29,6 +48,11 @@ class Environment:
         >>> Environment.is_flask()
         False  # When not in a Flask app
         """
+        # Same argument as is_notebook: an app context cannot exist unless
+        # the flask package is already imported, so do not pay its import
+        # on every render to learn there is none.
+        if sys.modules.get("flask") is None:
+            return False
         try:
             # Import Flask's has_app_context function
             from flask import has_app_context
@@ -49,6 +73,9 @@ class Environment:
     @staticmethod
     def is_interactive_shell() -> bool:
         """Return True if the environment is an interactive shell."""
+        # See is_notebook: no shell without the package already loaded.
+        if sys.modules.get("IPython") is None:
+            return False
         try:
             from IPython.core.interactiveshell import InteractiveShell
 
@@ -62,6 +89,15 @@ class Environment:
     @staticmethod
     def is_notebook() -> bool:
         """Return True if the environment is a Jupyter notebook."""
+        # An InteractiveShell cannot exist unless the IPython package is
+        # already imported: get_ipython() is InteractiveShell.instance(),
+        # defined in IPython.core.interactiveshell.  So a plain script must
+        # not pay the ~200 ms IPython import to learn it is not a notebook
+        # -- the same idiom as matplotlib.pyplot.install_repl_displayhook.
+        # ``.get() is None`` also short-circuits a blocked import, where the
+        # entry is a None sentinel.
+        if sys.modules.get("IPython") is None:
+            return False
         try:
             from IPython import get_ipython  # type: ignore
 
@@ -80,6 +116,210 @@ class Environment:
             return False
         except ImportError:
             return False
+
+    @staticmethod
+    def is_quarto() -> bool:
+        """
+        Return True in the kernel Quarto renders a document with.
+
+        Quarto runs a document's Python cells in an ordinary Jupyter kernel,
+        so :meth:`is_notebook` answers True there as well. What sets a render
+        apart is that it is a batch run building one document: no reader waits
+        on the kernel, and every cell's output ends up in the same page.
+
+        Quarto's Jupyter engine sets ``QUARTO_FIG_FORMAT``, with
+        ``QUARTO_FIG_WIDTH``, ``QUARTO_FIG_HEIGHT`` and ``QUARTO_FIG_DPI``, in
+        the environment of the kernel it renders with, and has since at least
+        Quarto 1.3. A kernel started by a notebook frontend has none of them.
+        Were a Quarto release to stop setting it, a render would be handled
+        as a notebook again: a bundle copy per chart and the bundled version,
+        larger but still working.
+
+        Returns
+        -------
+        bool
+            True if ``QUARTO_FIG_FORMAT`` is set and not empty.
+        """
+        return bool(os.environ.get("QUARTO_FIG_FORMAT"))
+
+    @staticmethod
+    def quarto_writer() -> Optional[str]:
+        """
+        Return the pandoc writer of the Quarto render running this kernel.
+
+        Quarto 1.8 and later name a JSON file in ``QUARTO_EXECUTE_INFO``
+        that describes the document being executed, its format among it. A
+        dashboard reads ``html`` here, a deck ``revealjs``, and a notebook
+        target ``ipynb``.
+
+        The variable is set once, when the kernel starts. Quarto keeps a
+        kernel alive between renders -- its default in a terminal, in
+        RStudio and in VS Code, and always under ``quarto preview`` -- and a
+        later render in it still finds the first render's file: deleted
+        once that render ended, or, when one ``quarto render`` builds
+        several formats, describing the format before. So the file is
+        trusted outright only in the first render this kernel runs charts
+        in. In a later one it is trusted only when the figure format the
+        render set the kernel up with (its setup cell's
+        ``set_matplotlib_formats``) is the one the file names, and what a
+        deleted file said is remembered for that. Anything else is None,
+        which keeps the iframe.
+
+        Returns
+        -------
+        str or None
+            ``format.pandoc.to``, or None outside such a render, under an
+            older Quarto, or when the render cannot be told apart from
+            another.
+        """
+        path = os.environ.get("QUARTO_EXECUTE_INFO")
+        if not path or not Environment.is_quarto():
+            return None
+        try:
+            info = Environment._read_quarto_info(path)
+            if Environment._quarto_run() <= 1:
+                return info[0] if info else None
+            info = info or _quarto_info.get(path)
+            if info and info[1] is not None and info[1] == _figure_format():
+                return info[0]
+            return None
+        except Exception:
+            # Broad on purpose, as in is_shiny: a probe must never be why a
+            # render fails, and an answer of None keeps the iframe.
+            return None
+
+    @staticmethod
+    def quarto_figure_format() -> Optional[str]:
+        """The figure format a Quarto render shows a plain figure in, or None.
+
+        Read off the kernel's display formatter, which Quarto's setup cell
+        sets up, and otherwise off the ``QUARTO_EXECUTE_INFO`` file
+        (``execute.fig-format``).
+
+        Returns
+        -------
+        str or None
+            ``retina``, ``png``, ``jpeg``, ``svg`` or ``pdf``, or None when
+            neither says.
+        """
+        try:
+            printer = _figure_printer()
+        except Exception:
+            # Broad, as in quarto_writer: a probe must never fail a render.
+            printer = None
+        if printer is not None:
+            return printer[0]
+        path = os.environ.get("QUARTO_EXECUTE_INFO")
+        if not path:
+            return None
+        try:
+            info = Environment._read_quarto_info(path) or _quarto_info.get(path)
+        except Exception:
+            return None
+        return info[1] if info else None
+
+    @staticmethod
+    def _read_quarto_info(path: str) -> "Optional[tuple[Optional[str], Optional[str]]]":
+        """The writer and figure format a ``QUARTO_EXECUTE_INFO`` file names."""
+        try:
+            with open(path, encoding="utf-8") as f:
+                document_format = json.load(f)["format"]
+        except (OSError, ValueError):
+            return None
+        writer = document_format["pandoc"]["to"]
+        figure_format = document_format.get("execute", {}).get("fig-format")
+        info = (
+            writer if isinstance(writer, str) else None,
+            figure_format if isinstance(figure_format, str) else None,
+        )
+        _quarto_info[path] = info
+        return info
+
+    @staticmethod
+    def _quarto_run() -> int:
+        """Which Quarto render, counting from 1, this kernel runs charts in now.
+
+        Counted on the kernel's shell when a chart first asks in a render:
+        each render starts with ``%reset``, which clears the mark the count
+        leaves in the namespace. Without a shell there is one render.
+        """
+        if sys.modules.get("IPython") is None:
+            return 1
+        from IPython import get_ipython
+
+        shell = get_ipython()
+        if shell is None:
+            return 1
+        if not shell.user_ns.get(_RUN_SENTINEL):
+            runs = getattr(shell, _RUNS_ATTRIBUTE, 0) + 1
+            setattr(shell, _RUNS_ATTRIBUTE, runs)
+            shell.push({_RUN_SENTINEL: runs}, interactive=False)
+        return getattr(shell, _RUNS_ATTRIBUTE, 1)
+
+    @staticmethod
+    def is_quarto_page() -> bool:
+        """
+        Return True in a Quarto render whose output is a page a browser runs.
+
+        That is an ``html`` document, website, book or dashboard, or a
+        ``revealjs`` deck. A chart there can be written into the page itself
+        rather than into an iframe: there is no notebook frontend to take
+        its keys, and the page's own shortcuts are known (#895).
+
+        Returns
+        -------
+        bool
+            True if :meth:`quarto_writer` names such a writer.
+        """
+        return Environment.quarto_writer() in _QUARTO_PAGE_WRITERS
+
+    @staticmethod
+    def is_pyodide_page() -> bool:
+        """
+        Return True when running in Pyodide on a page's main thread, with no shell.
+
+        ``micropip.install("maidr")`` in a plain Pyodide page has no IPython
+        and no filesystem a browser can open, so ``webbrowser.open`` does
+        nothing there.  What it does have is the host page's ``document``,
+        which is where a chart can be put instead.  A web worker is
+        Pyodide too but has no ``document``, so it answers False.  JupyterLite
+        answers False as well: it has an IPython shell, and is handled as a
+        notebook.
+
+        Returns
+        -------
+        bool
+            True if the ``js`` module exposes a ``document``, else False.
+        """
+        if sys.platform != "emscripten" or Environment.is_notebook():
+            return False
+        try:
+            import js  # type: ignore[import-not-found]
+
+            return getattr(js, "document", None) is not None
+        except ImportError:
+            return False
+
+    @staticmethod
+    def is_pyodide_without_page() -> bool:
+        """
+        Return True when running in Pyodide with no page and no shell to show in.
+
+        A web worker -- where a host often runs Pyodide, to keep its page
+        responsive -- and Node.js have neither the ``document``
+        :meth:`is_pyodide_page` puts a chart in nor IPython's display.  Nor
+        can they open a browser: Pyodide's ``webbrowser.open`` reaches for
+        ``js.window`` and raises.  A chart reaches the reader there only as
+        HTML the host puts in its page.
+
+        Returns
+        -------
+        bool
+            True on Emscripten outside a notebook when there is no page.
+        """
+        if sys.platform != "emscripten" or Environment.is_notebook():
+            return False
+        return not Environment.is_pyodide_page()
 
     @staticmethod
     def is_shiny() -> bool:
@@ -109,6 +349,13 @@ class Environment:
         >>> Environment.is_shiny()
         False  # When not inside a Shiny session
         """
+        # Same argument as is_notebook: a live session cannot exist unless
+        # the shiny package is already imported, so do not pay its import
+        # (~0.2 s cold, on every render) to learn there is none.  ``.get()
+        # is None`` also covers a blocked import, where the entry is a None
+        # sentinel.
+        if sys.modules.get("shiny") is None:
+            return False
         try:
             from shiny.session import get_current_session
 
@@ -218,6 +465,9 @@ class Environment:
     @staticmethod
     def get_renderer() -> str:
         """Return renderer which can be ipython or browser."""
+        # See is_notebook: no shell without the package already loaded.
+        if sys.modules.get("IPython") is None:
+            return "browser"
         try:
             import IPython  # pyright: ignore[reportUnknownVariableType]
 
@@ -238,67 +488,58 @@ class Environment:
         except ImportError:
             return "browser"
 
-    @staticmethod
-    def initialize_llm_secrets(unique_id: str) -> str:
-        """Inject the LLM API keys into the MAIDR instance."""
 
-        gemini_api_key = os.getenv("GEMINI_API_KEY")
-        openai_api_key = os.getenv("OPENAI_API_KEY")
+def _figure_format() -> Optional[str]:
+    """The figure format a Quarto render set the kernel up with, or None.
 
-        # Default settings for the MAIDR instance
-        settings = {
-            "vol": "0.5",
-            "autoPlayRate": "500",
-            "brailleDisplayLength": "32",
-            "colorSelected": "#03c809",
-            "MIN_FREQUENCY": "200",
-            "MAX_FREQUENCY": "1000",
-            "keypressInterval": "2000",
-            "ariaMode": "assertive",
-            "openAIAuthKey": "",
-            "geminiAuthKey": "",
-            "skillLevel": "basic",
-            "skillLevelOther": "",
-            "LLMModel": "openai",
-            "LLMPreferences": "",
-            "LLMOpenAiMulti": False,
-            "LLMGeminiMulti": False,
-            "autoInitLLM": True,
-        }
+    Quarto's setup cell calls ``set_matplotlib_formats(fig_format)`` at the
+    start of every render, which leaves exactly one display formatter for a
+    matplotlib figure: ``retina_figure`` for ``retina``, ``print_figure``
+    for the others, under the format's MIME type.
+    """
+    printer = _figure_printer()
+    return printer[0] if printer is not None else None
 
-        if gemini_api_key is not None and openai_api_key is not None:
-            settings["geminiAuthKey"] = gemini_api_key
-            settings["openAIAuthKey"] = openai_api_key
-            settings["LLMOpenAiMulti"] = True
-            settings["LLMGeminiMulti"] = True
-            settings["LLMModel"] = "multi"
-        elif openai_api_key is not None:
-            settings["LLMOpenAiMulti"] = True
-            settings["openAIAuthKey"] = openai_api_key
-            settings["LLMModel"] = "openai"
-        elif gemini_api_key is not None:
-            settings["LLMGeminiMulti"] = True
-            settings["geminiAuthKey"] = gemini_api_key
-            settings["LLMModel"] = "gemini"
 
-        settings_data = json.dumps(settings)
+def _figure_printer() -> "Optional[tuple[str, Any]]":
+    """The kernel's one display formatter for a matplotlib figure, and its format.
 
-        keys_injection_script = f"""
-            function addKeyValueLocalStorage(iframeId, key, value) {{
-                const iframe = document.getElementById(iframeId);
-                if (iframe && iframe.contentWindow) {{
-                    try {{
-                        iframe.contentWindow.localStorage.setItem(key, value);
-                    }} catch (error) {{
-                        console.error('Error accessing iframe localStorage:', error);
-                    }}
-                }} else {{
-                    console.error('Iframe not found or inaccessible.');
-                }}
-            }}
-            addKeyValueLocalStorage(
-                '{unique_id}', 'settings_data', JSON.stringify({settings_data})
-            );
-        """
+    What shows a plain figure in the page a Quarto render builds; see
+    :func:`_figure_format`. The formatter is a ``functools.partial`` whose
+    ``keywords`` are the ``savefig`` arguments the figure is shown with:
+    ``InlineBackend.print_figure_kwargs`` when Quarto's setup cell ran.
 
-        return keys_injection_script
+    Returns
+    -------
+    tuple of (str, callable) or None
+        The format -- ``retina``, ``png``, ``jpeg``, ``svg`` or ``pdf`` --
+        and the formatter, or None when there is no shell, or no formatter or
+        more than one for a figure.
+    """
+    from IPython import get_ipython
+    from matplotlib.figure import Figure
+
+    shell = get_ipython()
+    if shell is None:
+        return None
+    names = {
+        "image/png": "png",
+        "image/svg+xml": "svg",
+        "application/pdf": "pdf",
+        "image/jpeg": "jpeg",
+    }
+    found = []
+    for mime, formatter in shell.display_formatter.formatters.items():
+        try:
+            printer = formatter.lookup_by_type(Figure)
+        except KeyError:
+            continue
+        # A function, or a ``functools.partial`` of one.
+        name = getattr(printer, "__name__", "") or getattr(
+            getattr(printer, "func", None), "__name__", ""
+        )
+        if mime == "image/png" and name == "retina_figure":
+            found.append(("retina", printer))
+        elif mime in names:
+            found.append((names[mime], printer))
+    return found[0] if len(found) == 1 else None

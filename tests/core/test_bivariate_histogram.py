@@ -137,7 +137,7 @@ def test_extract_container_returns_rather_than_raises() -> None:
 
     Both branches now agree that "none of that type" is a value, not an
     exception. This is the check that fails if the single-container branch
-    goes back to a bare ``next()`` — which no behavioural test above would
+    goes back to a bare ``next()`` — which no behavioral test above would
     catch once the patch stops registering the layer that reached it.
     """
     fig, ax = plt.subplots()
@@ -151,7 +151,7 @@ def test_extract_container_returns_rather_than_raises() -> None:
 
 
 def test_extract_container_still_finds_the_first_of_several() -> None:
-    """The behaviour the `next()` was there for, kept.
+    """The behavior the `next()` was there for, kept.
 
     Returning ``None`` on an empty match must not change which container is
     returned when there are some — the first, in the order the axes holds
@@ -282,11 +282,13 @@ def test_a_second_bivariate_histogram_on_the_same_axes_registers_too() -> None:
     own `QuadMesh`, so the ownership check must let the second through rather
     than treat the first one's mesh as already accounting for it.
 
-    Only the layer count is asserted. Both layers currently read their values
-    from the *first* mesh, because `HeatPlot` resolves its artist from the
-    axes at extraction time rather than being bound to the one it was
-    registered for -- a separate defect (#527) which reproduces on two plain
-    `ax.pcolormesh` calls and which this change neither causes nor fixes.
+    Each layer reads the mesh its own call drew. Both used to read the
+    *first* mesh, and this test asserted the layer count alone and said so:
+    `sns_hist` registered its layer without naming the artist, so `HeatPlot`
+    searched the axes at extraction time. #527 bound the layers of two plain
+    `ax.pcolormesh` calls to their own artists; the registration here now
+    hands its mesh over the same way, which is also what lets a `hue` read
+    one layer per level (`tests/core/plot/test_bivariate_histplot_hue.py`).
     """
     frame = _frame()
     fig, ax = plt.subplots()
@@ -295,6 +297,16 @@ def test_a_second_bivariate_histogram_on_the_same_axes_registers_too() -> None:
     sns.histplot(data=frame, x="w", y="v", ax=ax)
 
     assert _layers(fig) == [PlotType.HEAT, PlotType.HEAT]
+
+    first, second = FigureManager.get_maidr(fig).plots
+    one, other = ax.collections
+    assert (first._own_grid, second._own_grid) == (one, other)
+    # The second call swaps the variables, so its grid is the first's
+    # transposed over other bins: the two readings cannot be the same grid.
+    # The rows are named top first as drawn (#985), the columns left to
+    # right, so one is the other turned round.
+    assert first.schema["data"]["x"] == second.schema["data"]["y"][::-1]
+    assert first.schema["data"]["x"] != second.schema["data"]["x"]
 
 
 def test_the_joint_panel_says_what_its_cells_hold() -> None:
@@ -323,7 +335,7 @@ def test_a_heatmap_is_read_from_the_mesh_and_not_from_a_scatter() -> None:
     """`ScalarMappable` is a wider net than the extractor assumed.
 
     A scatter's `PathCollection` is a `ScalarMappable` -- that is what makes a
-    colour-mapped scatter possible -- so "the first mappable on the axes"
+    color-mapped scatter possible -- so "the first mappable on the axes"
     picked the scatter and `HeatPlot` was handed an artist with no grid. This
     fails on `pcolormesh` alone, with nothing from #522 involved, which is why
     it is asserted on that rather than through `histplot`.

@@ -7,6 +7,10 @@ class MaidrKey(str, Enum):
     ORIENTATION = "orientation"
     SELECTOR = "selectors"
     TYPE = "type"
+    #: The chart's starting value for the reader's Hover Mode setting:
+    #: "pointermove", "click" or "off". Top-level only, and left out unless
+    #: the author set one; see :mod:`maidr.util.hover_mode`.
+    HOVER_MODE = "hoverMode"
 
     # Plot data keys.
     AXES = "axes"
@@ -48,6 +52,10 @@ class MaidrKey(str, Enum):
     P = "p"
     LO = "lo"
     HI = "hi"
+    # A boxen distribution's selectors: the group of its ladder, and the marks
+    # of its outliers, both sides.
+    LADDER = "ladder"
+    OUTLIERS = "outliers"
 
     # Grouped bar, heatmap, and z-axis keys.
     Z = "z"
@@ -57,11 +65,18 @@ class MaidrKey(str, Enum):
     # Scatter plot grid navigation keys.
     TICK_STEP = "tickStep"
 
-    # Hexbin keys. A bin carries its centre and how many points fell in it.
+    # Hexbin keys. A bin carries its center and how many points fell in it.
     COUNT = "count"
 
     # Step plot keys. The per-point ordinal level name reuses LABEL above.
     STEP_DIRECTION = "stepDirection"
+
+    # Pie keys. Where the first slice begins, in degrees clockwise from
+    # 12 o'clock, and which way round the dial the slices follow one another
+    # from there. The renderer walks a pie clockwise whichever way it was
+    # drawn, and places each slice on the dial from these.
+    START_ANGLE = "startAngle"
+    DIRECTION = "direction"
 
     # Gantt keys. An interval carries the two ends of its span; its lane is
     # `X`, and the lane names live in `LANES` so that a lane holding nothing
@@ -69,6 +84,16 @@ class MaidrKey(str, Enum):
     START = "start"
     END = "end"
     LANES = "lanes"
+
+    # ROC keys. A curve's area is carried on its first operating point, the
+    # way a series name is, so a chart of several classifiers reads each
+    # area beside the curve it belongs to.
+    AUC = "auc"
+
+    # Survival keys. A subject left the study at this time without the event
+    # happening; the curve does not step there. The confidence band at each
+    # time reuses `Y_MIN` and `Y_MAX` below.
+    CENSORED = "censored"
 
     # Flow keys. One link states the two nodes it joins and how much moves.
     # Only the source needs a key of its own: the amount reuses `VALUE` and
@@ -103,6 +128,10 @@ class MaidrKey(str, Enum):
     X_MAX = "xMax"
     Y_MIN = "yMin"
     Y_MAX = "yMax"
+    # A heatmap that bins both axes (a 2D histogram): the edges of its
+    # columns and of its rows, one more than the labels, in the same order.
+    X_EDGES = "xEdges"
+    Y_EDGES = "yEdges"
 
     # Scatter plot keys. The category a coordinate is a *position* for, when
     # the axis carries names -- a strip plot, a swarm plot, any scatter on a
@@ -111,3 +140,13 @@ class MaidrKey(str, Enum):
     # for its y.
     X_LABEL = "xLabel"
     Y_LABEL = "yLabel"
+
+    # Volcano and Manhattan keys. A point names what it is -- reusing `LABEL`
+    # above for the gene or SNP -- and the region it sits in, a chromosome on
+    # a Manhattan plot. The cutoffs live once on the layer, under
+    # `THRESHOLD_OPTIONS`, never on a point.
+    GROUP = "group"
+    THRESHOLD_OPTIONS = "thresholdOptions"
+    SIGNIFICANCE = "significance"
+    SIGNIFICANCE_DIRECTION = "significanceDirection"
+    EFFECT = "effect"

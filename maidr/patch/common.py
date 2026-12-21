@@ -39,7 +39,7 @@ def drew_nothing(plot: Any) -> bool:
     than while they are saving.
 
     Only the artists whose emptiness is unambiguous are read. Everything else
-    -- an ``Axes``, a ``dict``, anything unrecognised -- answers ``False`` and
+    -- an ``Axes``, a ``dict``, anything unrecognized -- answers ``False`` and
     registers as before, so this is additive by construction. That is also why
     it does not close the seaborn half of #623: ``seaborn.scatterplot``
     returns the *axes*, so what it drew cannot be read off its return value at
@@ -74,6 +74,7 @@ def drew_nothing(plot: Any) -> bool:
         return all(drew_nothing(one) for one in plot)
     return False
 
+
 #: The most vertices one confidence-interval polyline can have.
 #:
 #: Seaborn draws an interval as a plain two-point segment, and as a capped
@@ -88,14 +89,16 @@ def drew_nothing(plot: Any) -> bool:
 #: geometry does.
 MAX_INTERVAL_VERTICES = 8
 
-# Serialises the warning-filter save/restore in `_draw_quietly`; see its
+# Serializes the warning-filter save/restore in `_draw_quietly`; see its
 # docstring for why interleaving those corrupts the global filter list.
 # Reentrant because patches nest: `regplot.patched_plot` wraps `Axes.plot`,
 # which `lineplot.line` wraps as well, so one draw can enter twice.
 _FILTER_LOCK = threading.RLock()
 
 
-def _argument(name: str, wrapped: Callable, args: tuple, kwargs: dict) -> Any:
+def _argument(
+    name: str, wrapped: Callable, args: tuple, kwargs: dict, default: Any = None
+) -> Any:
     """
     Read one argument of a patched call, whether it was passed by name or by
     position.
@@ -105,22 +108,35 @@ def _argument(name: str, wrapped: Callable, args: tuple, kwargs: dict) -> Any:
     name : str
         Name of the parameter to read.
     wrapped : Callable
-        The wrapped function, used for its parameter order. It is the bound
-        method, so ``self`` is not among its parameters. Matplotlib's, when
-        this was written; ``maidr/patch/violinplot.py`` now reads ``inner``
-        off ``_CategoricalPlotter.plot_violins`` through it as well, which
-        works for the same reason and is worth saying so a reader does not
-        assume matplotlib is the only caller.
+        The wrapped function, used for its parameter order. On a bound call
+        it is the bound method and ``self`` is not among its parameters; on
+        an unbound one, ``Axes.bar(ax, ...)``, wrapt's proxy still lists
+        ``self`` while the instance is already out of ``args``, and that
+        leading name is dropped below. Matplotlib's, when this was written;
+        ``maidr/patch/violinplot.py`` reads ``inner`` off
+        ``_CategoricalPlotter.plot_violins`` through it and
+        ``maidr/patch/barplot.py`` reads a bar's baseline and thickness,
+        which works for the same reason and is worth saying so a reader
+        does not assume matplotlib is the only caller.
     args : tuple
         Positional arguments the caller passed.
     kwargs : dict
         Keyword arguments the caller passed.
 
+    default : Any, optional
+        What to answer when the caller did not pass the argument. ``None``
+        unless given, which reads the same as a caller who passed ``None``
+        -- fine for an argument that means nothing when it is ``None``, and
+        not for one the wrapped function tests for truth: ``Axes.pie`` draws
+        ``counterclock=None`` clockwise, exactly as it draws ``False``, so
+        the pie patch has to tell "not passed" from "passed as ``None``" and
+        asks for matplotlib's own default here instead.
+
     Returns
     -------
     Any
-        The argument's value, or None when the caller did not pass it or the
-        installed matplotlib has no such parameter.
+        The argument's value, or ``default`` when the caller did not pass it
+        or the installed matplotlib has no such parameter.
     """
     if name in kwargs:
         return kwargs[name]
@@ -128,7 +144,7 @@ def _argument(name: str, wrapped: Callable, args: tuple, kwargs: dict) -> Any:
     try:
         parameters = inspect.signature(wrapped).parameters
     except (TypeError, ValueError):
-        return None
+        return default
 
     # Declared order is the binding order: matplotlib's `vert` and
     # `orientation` are declared keyword-only, yet the deprecation shim they
@@ -145,11 +161,58 @@ def _argument(name: str, wrapped: Callable, args: tuple, kwargs: dict) -> Any:
             break
         positional.append(parameter_name)
 
+    # An unbound call, `Axes.bar(ax, ...)`, reaches the patch through wrapt's
+    # partial proxy, whose signature still opens with `self` although the
+    # instance is already out of `args`. Dropping it keeps each index on the
+    # argument it names; a bound call opens with `x` or `y` and is untouched.
+    if positional and positional[0] in ("self", "cls"):
+        positional.pop(0)
+
     if name not in positional:
-        return None
+        return default
 
     index = positional.index(name)
-    return args[index] if index < len(args) else None
+    return args[index] if index < len(args) else default
+
+
+def _resolve(value: Any, data: Any) -> Any:
+    """
+    Resolve an argument that names a column of the call's ``data``.
+
+    ``Axes.pie``, ``fill_between``, ``stackplot`` and ``errorbar`` all sit
+    behind matplotlib's `_preprocess_data`, so ``ax.pie("sales", data=df)``
+    and ``ax.fill_between("x", "y1", data=df)`` are valid calls in which the
+    data-bearing arguments are column names. A patch wraps the outside of
+    that decorator and therefore sees the names, not the columns; this looks
+    them up the way matplotlib does, so a patch that reads its values off the
+    call rather than off the drawn artist describes the columns and not their
+    labels (#712).
+
+    Parameters
+    ----------
+    value : Any
+        The argument as the caller passed it.
+    data : Any
+        The call's ``data`` argument, or None when it had none.
+
+    Returns
+    -------
+    Any
+        The indexed value, or the argument unchanged when it does not name
+        anything in ``data``.
+    """
+    if data is None or not isinstance(value, str):
+        return value
+
+    try:
+        return data[value]
+    except (KeyError, IndexError, TypeError):
+        # Matplotlib treats an unresolvable name as a plain value too, and a
+        # chart that renders must not fail to be described. Only the three
+        # ways an indexable object says "not this key" are caught -- a wider
+        # net would swallow a genuinely broken ``data`` and leave nothing to
+        # debug from.
+        return value
 
 
 def resolve_orientation(wrapped: Callable, args: tuple, kwargs: dict) -> str:
@@ -215,7 +278,7 @@ def _draw_quietly(wrapped: Callable, args: tuple, kwargs: dict) -> Any:
     threads drawing sixty times each leave one ``('ignore', None, Warning,
     None, 0)`` behind.
 
-    Serialising the draw is what prevents it, since the save and restore have
+    Serializing the draw is what prevents it, since the save and restore have
     to pair up. The cost is real but narrow: drawing is already effectively
     single-threaded for the caller that motivated this (Shiny renders on one
     asyncio loop), and matplotlib's own guidance is that a figure belongs to
@@ -401,7 +464,7 @@ def wrap_seaborn(name: str, wrapper: Callable) -> None:
     `Axes.bar` cannot know it is drawing a histogram and the seaborn-level
     patch that would have known never ran. And every panel registered twice:
     `seaborn.utils._default_color` draws a throwaway artist to resolve a
-    default colour and removes it again, and with no seaborn-level patch
+    default color and removes it again, and with no seaborn-level patch
     there was no recursion context to suppress it, so the probe registered as
     a chart of its own (#344).
 
@@ -432,8 +495,8 @@ def wrap_seaborn(name: str, wrapper: Callable) -> None:
     if defining == "seaborn":
         # Not a gap, and so not a warning: the function is defined at the
         # package root, which makes ``seaborn.<name>`` the defining binding.
-        # The wrap above is the whole job. None of the eleven functions
-        # patched today take this branch, and reporting a missing second
+        # The wrap above is the whole job. None of the functions patched
+        # through here today take this branch, and reporting a missing second
         # binding for one that does not exist would send a reader looking
         # for something that is not wrong.
         return

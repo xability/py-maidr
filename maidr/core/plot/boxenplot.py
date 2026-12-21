@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import uuid
 import warnings
 from typing import Sequence
 
@@ -24,7 +25,7 @@ _WIDEST_RUNG_P = 0.25
 #: The keyword the patch hands this layer its own collections under. Named
 #: once and imported at both ends rather than spelled twice, for the reason
 #: ``ScatterPlot.DRAWN_POINTS`` gives: a mismatch falls back to sweeping the
-#: axes, so a typo would restore the behaviour rather than raise.
+#: axes, so a typo would restore the behavior rather than raise.
 DRAWN_LADDERS = "_maidr_ladders"
 
 
@@ -114,14 +115,19 @@ class BoxenPlot(MaidrPlot):
     def __init__(self, ax: Axes, **kwargs) -> None:
         super().__init__(ax, PlotType.BOXEN)
 
-        # No selector, because the grammar has no shape for one. A box plot
-        # highlights through ``BoxSelector``, which names an element per
-        # summary value -- ``min``, ``iq``, ``q2``, ``max`` and the two
-        # outlier lists. A boxen's ladder has no fixed depth, so there is no
-        # fixed set of names to fill in, and the core declares no boxen
-        # counterpart. Emitting a selector list against a shape the frontend
-        # does not read would attach an outline to nothing.
-        self._support_highlighting = False
+        # The gid of each ladder read, in the order the distributions are
+        # emitted. maidr.js reads a boxen's selectors as one element per
+        # distribution and outlines the box of it each rung is read off
+        # (maidr's docs/SCHEMA.md, "Selectors" by layer type, where the
+        # `BoxenSelector` shape this emits is the contract); a ladder is drawn as
+        # one `PatchCollection`, whose group holds every box of it. Filled in
+        # during extraction, which runs before the selector is asked for.
+        self._ladder_gids: list[str] = []
+
+        # The gid of each distribution's flier cloud, where it has outliers,
+        # in the same order: the outliers are stops of their own in maidr.js,
+        # each outlining its own mark in the cloud's group.
+        self._flier_gids: list[str | None] = []
 
         # Filled in during extraction, from the median segment of the first
         # ladder read. Vertical is the right default: it is what the core
@@ -147,7 +153,7 @@ class BoxenPlot(MaidrPlot):
 
         The core reads ``layer.orientation`` and falls back to vertical when
         it is absent, so a horizontal boxen without it is not merely
-        unlabelled -- it is labelled *backwards*. ``BoxenTrace.text`` picks
+        unlabeled -- it is labeled *backwards*. ``BoxenTrace.text`` picks
         the announcement's two axis labels off this flag::
 
             label: isHorizontal ? this.yAxis : this.xAxis,   // the category
@@ -166,6 +172,66 @@ class BoxenPlot(MaidrPlot):
         schema = super().render()
         schema[MaidrKey.ORIENTATION] = self._orientation
         return schema
+
+    def _get_selector(self) -> list[dict]:
+        """
+        One selector per distribution: its ladder, and its outliers' marks.
+
+        maidr.js outlines the box of the ladder each rung is read off, and
+        each outlier, a stop of its own, outlines its own mark. It pairs the
+        marks with the outliers by where they are drawn, so one selector
+        matching every mark of the distribution's flier cloud is enough. The
+        marks are the ``<use>`` elements matplotlib's SVG backend draws one
+        per marker, inside the group its gid names.
+
+        Returns
+        -------
+        list of dict
+            ``{"ladder": "g[id='<gid>']"}`` for each ladder, in the order the
+            distributions are emitted, with ``"outliers"`` naming the marks
+            of the cloud drawn on its slot where it has outliers.
+        """
+        selectors = []
+        for ladder_gid, flier_gid in zip(self._ladder_gids, self._flier_gids):
+            selector: dict = {MaidrKey.LADDER.value: f"g[id='{ladder_gid}']"}
+            if flier_gid is not None:
+                selector[MaidrKey.OUTLIERS.value] = [f"g[id='{flier_gid}'] use"]
+            selectors.append(selector)
+        return selectors
+
+    @staticmethod
+    def _flier_gid(
+        fliers: PathCollection | None, lower: list[float], upper: list[float]
+    ) -> str | None:
+        """
+        The gid of the flier cloud whose marks are a distribution's outliers.
+
+        Named only when every mark it draws is an outlier read off it, so the
+        marks are one per outlier: a cloud holding a point the ladder spans,
+        or one that is not a number and so is read as no outlier, would put
+        a mark too many beside them, and maidr.js would outline the whole
+        distribution at every outlier instead of pairing any.
+
+        Parameters
+        ----------
+        fliers : PathCollection or None
+            The cloud drawn on the distribution's slot.
+        lower, upper : list of float
+            The outliers read off it, below and above the ladder.
+
+        Returns
+        -------
+        str or None
+            The cloud's gid, assigned if it had none, or None.
+        """
+        if fliers is None or not (lower or upper):
+            return None
+        offsets = fliers.get_offsets()
+        if offsets is None or len(offsets) != len(lower) + len(upper):
+            return None
+        if fliers.get_gid() is None:
+            fliers.set_gid(f"maidr-{uuid.uuid4()}")
+        return fliers.get_gid()
 
     def _extract_axes_data(self) -> dict:
         """
@@ -219,6 +285,12 @@ class BoxenPlot(MaidrPlot):
         ladders = [c for c in collections if isinstance(c, PatchCollection)]
         clouds = [c for c in collections if isinstance(c, PathCollection)]
 
+        # Shared by every ladder's scan, so each cloud's points are read once
+        # for the chart rather than once per ladder that reaches it -- every
+        # ladder scans from the first cloud, which made the pairing quadratic
+        # in the number of boxens.
+        read: dict = {}
+
         pairs = []
         for ladder in ladders:
             bounds = self._box_bounds(ladder)
@@ -231,7 +303,7 @@ class BoxenPlot(MaidrPlot):
             y0 = min(bound[2] for bound in bounds)
             y1 = max(bound[3] for bound in bounds)
 
-            pairs.append((ladder, self._cloud_within(clouds, x0, x1, y0, y1)))
+            pairs.append((ladder, self._cloud_within(clouds, x0, x1, y0, y1, read)))
 
         return pairs
 
@@ -242,6 +314,7 @@ class BoxenPlot(MaidrPlot):
         x1: float,
         y0: float,
         y1: float,
+        read: dict | None = None,
     ) -> PathCollection | None:
         """
         The flier cloud drawn on one ladder's category slot.
@@ -258,18 +331,34 @@ class BoxenPlot(MaidrPlot):
             Every flier collection this call drew.
         x0, x1, y0, y1 : float
             The ladder's extent.
+        read : dict, optional
+            The points already read off ``clouds``, keyed by position in it
+            and filled in as each cloud is first reached; ``False`` marks one
+            with none. Pass the same dict for every ladder of a chart, and
+            only with the same ``clouds``: a position means nothing in
+            another list.
 
         Returns
         -------
         PathCollection or None
             The first cloud sitting within the ladder's slot, or None.
         """
-        for cloud in clouds:
-            offsets = cloud.get_offsets()
-            if offsets is None or not len(offsets):
+        for index, cloud in enumerate(clouds):
+            points = None if read is None else read.get(index)
+            if points is None:
+                offsets = cloud.get_offsets()
+                if offsets is None or not len(offsets):
+                    points = False
+                else:
+                    points = (
+                        [float(offset[0]) for offset in offsets],
+                        [float(offset[1]) for offset in offsets],
+                    )
+                if read is not None:
+                    read[index] = points
+            if not points:
                 continue
-            xs = [float(offset[0]) for offset in offsets]
-            ys = [float(offset[1]) for offset in offsets]
+            xs, ys = points
             if all(x0 <= x <= x1 for x in xs) or all(y0 <= y <= y1 for y in ys):
                 return cloud
 
@@ -393,7 +482,7 @@ class BoxenPlot(MaidrPlot):
             hue_order=["q","p","r"]  legend ['q','p','r']  z 'a, q' 'a, p' 'a, r'
 
         If a future seaborn ever ordered the legend independently of the
-        dodge, every level would be silently mislabelled rather than raising,
+        dodge, every level would be silently mislabeled rather than raising,
         which is why ``test_a_reordered_hue_keeps_each_ladder_with_its_level``
         exists rather than the assumption being left implicit.
         """
@@ -408,7 +497,7 @@ class BoxenPlot(MaidrPlot):
             for position, text in zip(axis.get_ticklocs(), axis.get_ticklabels())
         ]
 
-    def _dodge_offsets(self, centres: list[float], vertical: bool) -> list[float]:
+    def _dodge_offsets(self, centers: list[float], vertical: bool) -> list[float]:
         """
         The distinct offsets from a tick at which ladders are drawn.
 
@@ -430,7 +519,7 @@ class BoxenPlot(MaidrPlot):
 
         Parameters
         ----------
-        centres : list of float
+        centers : list of float
             Every ladder's midpoint on the category axis.
         vertical : bool
             Whether the category axis is x.
@@ -446,9 +535,9 @@ class BoxenPlot(MaidrPlot):
             return []
 
         offsets: list[float] = []
-        for centre in centres:
-            position = min(ticks, key=lambda tick: abs(tick[0] - centre))[0]
-            offset = centre - position
+        for center in centers:
+            position = min(ticks, key=lambda tick: abs(tick[0] - center))[0]
+            offset = center - position
             # Clustered rather than compared exactly: the same lattice
             # position arrives with different last bits from category to
             # category.
@@ -467,13 +556,13 @@ class BoxenPlot(MaidrPlot):
 
     def _category_of(
         self,
-        centre: float,
+        center: float,
         offsets: list[float],
         ticks: list[tuple[float, str]],
         levels: list[str],
     ) -> str:
         """
-        Name the distribution a ladder at ``centre`` summarises.
+        Name the distribution a ladder at ``center`` summarizes.
 
         Without a hue split a ladder sits on its tick and the tick's label is
         the answer. With one, the ladder sits at one of the dodge lattice's
@@ -483,7 +572,7 @@ class BoxenPlot(MaidrPlot):
 
         Parameters
         ----------
-        centre : float
+        center : float
             The ladder's midpoint on the category axis.
         offsets : list of float
             The dodge lattice, from :meth:`_dodge_offsets`.
@@ -502,7 +591,7 @@ class BoxenPlot(MaidrPlot):
 
         # Nearest tick, which is safe by construction rather than by luck.
         # seaborn dodges `n` levels into a slot `width` wide, so the outermost
-        # ladder's centre sits `width * (n - 1) / (2n)` from its tick -- always
+        # ladder's center sits `width * (n - 1) / (2n)` from its tick -- always
         # under `width / 2`, and `width` is a fraction of the categorical unit
         # whose spacing is 1. Measured, against a half-spacing of 0.5::
         #
@@ -513,12 +602,12 @@ class BoxenPlot(MaidrPlot):
         # The bound tightens toward 0.5 as levels are added and only reaches
         # it in the limit, at a width that would already have adjacent
         # categories touching.
-        position, label = min(ticks, key=lambda tick: abs(tick[0] - centre))
+        position, label = min(ticks, key=lambda tick: abs(tick[0] - center))
 
         if len(levels) < 2 or len(offsets) < 2:
             return label
 
-        offset = centre - position
+        offset = center - position
         index = min(range(len(offsets)), key=lambda rank: abs(offsets[rank] - offset))
         if index < len(levels):
             return f"{label}, {levels[index]}"
@@ -634,7 +723,7 @@ class BoxenPlot(MaidrPlot):
         """
         # Read every ladder's geometry first, then name them. Naming needs the
         # dodge lattice, and the lattice is only visible once every ladder's
-        # centre is known -- a ladder cannot say which hue level it is from
+        # center is known -- a ladder cannot say which hue level it is from
         # its own position alone.
         read = []
         ladders = self._ladders()
@@ -651,7 +740,7 @@ class BoxenPlot(MaidrPlot):
             median = float(xy[0][1] if vertical else xy[0][0])  # type: ignore[index]
 
             # Along the value axis the boxes tile edge to edge; along the
-            # category axis they are nested about a shared centre.
+            # category axis they are nested about a shared center.
             if vertical:
                 boxes = sorted((bound[2], bound[3]) for bound in bounds)
                 spans = [(bound[0], bound[1]) for bound in bounds]
@@ -663,7 +752,7 @@ class BoxenPlot(MaidrPlot):
             if not levels:
                 continue
 
-            centre = (
+            center = (
                 min(span[0] for span in spans) + max(span[1] for span in spans)
             ) / 2
             lower, upper = self._outliers(
@@ -672,7 +761,9 @@ class BoxenPlot(MaidrPlot):
                 levels[0][MaidrKey.LO.value],
                 levels[0][MaidrKey.HI.value],
             )
-            read.append((centre, vertical, median, levels, lower, upper))
+            read.append(
+                (center, vertical, median, levels, lower, upper, ladder, fliers)
+            )
 
         # Read once for the layer rather than once per ladder: the ticks and
         # the legend belong to the axes, not to any one ladder, and asking
@@ -684,9 +775,19 @@ class BoxenPlot(MaidrPlot):
         hue_levels = self._hue_levels()
 
         points = []
-        for centre, _vertical, median, levels, lower, upper in read:
+        self._ladder_gids = []
+        self._flier_gids = []
+        for center, _vertical, median, levels, lower, upper, ladder, fliers in read:
+            # Assigned here rather than relied upon: a gid is otherwise only
+            # stamped at draw time, and the schema is built first.
+            if ladder.get_gid() is None:
+                ladder.set_gid(f"maidr-{uuid.uuid4()}")
+            self._ladder_gids.append(ladder.get_gid())
+            self._elements.append(ladder)
+            self._flier_gids.append(self._flier_gid(fliers, lower, upper))
+
             point = {
-                MaidrKey.Z.value: self._category_of(centre, offsets, ticks, hue_levels),
+                MaidrKey.Z.value: self._category_of(center, offsets, ticks, hue_levels),
                 MaidrKey.MEDIAN.value: median,
                 MaidrKey.LEVELS.value: levels,
             }

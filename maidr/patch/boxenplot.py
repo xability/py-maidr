@@ -9,6 +9,7 @@ from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.boxenplot import DRAWN_LADDERS
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _draw_quietly,
     plotter_axes,
@@ -48,7 +49,7 @@ def boxen(
     the plotter patch below. What it used to suppress -- the median drawn
     through ``Axes.plot`` and the fliers through ``Axes.scatter``, both of
     which MAIDR patches -- is drawn *inside* ``plot_boxens``, so it is inside
-    the context that patch sets. The colour probe seaborn runs before it draws
+    the context that patch sets. The color probe seaborn runs before it draws
     has been handled in ``maidr/patch/seaborn_probe.py`` since #373.
 
     Parameters
@@ -66,9 +67,6 @@ def boxen(
         Whatever seaborn returned.
     """
     return _draw_quietly(wrapped, args, kwargs)
-
-
-wrap_seaborn("boxenplot", boxen)
 
 
 def sns_categorical_boxens(
@@ -89,7 +87,7 @@ def sns_categorical_boxens(
 
     Sweeping the axes instead, and pairing each ladder with whatever collection
     follows it, is right until something else draws on the same axes -- and a
-    strip plot over a boxen is a standard idiom, since the ladder summarises
+    strip plot over a boxen is a standard idiom, since the ladder summarizes
     the distribution the points make up. ``showfliers=False`` is what breaks
     the pairing: seaborn then adds no flier collection at all, so the run stops
     alternating and the last ladder takes the *strip plot's* first cloud as its
@@ -143,11 +141,17 @@ def sns_categorical_boxens(
     return drawn
 
 
-# And the plotter method beneath `seaborn.boxenplot`, which is the only thing
-# `catplot` drives. Wrapped by module path rather than by importing the private
-# class, matching how `maidr/patch/boxplot.py` reaches `_CategoricalPlotter`.
-wrapt.wrap_function_wrapper(
-    "seaborn.categorical",
-    "_CategoricalPlotter.plot_boxens",
-    sns_categorical_boxens,
-)
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    wrap_seaborn("boxenplot", boxen)
+
+    # And the plotter method beneath `seaborn.boxenplot`, which is the only
+    # thing `catplot` drives. Wrapped by module path rather than by importing
+    # the private class, matching how `maidr/patch/boxplot.py` reaches
+    # `_CategoricalPlotter`.
+    wrapt.wrap_function_wrapper(
+        "seaborn.categorical",
+        "_CategoricalPlotter.plot_boxens",
+        sns_categorical_boxens,
+    )

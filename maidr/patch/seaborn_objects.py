@@ -27,6 +27,7 @@ from maidr.core.plot.intervalplot import DRAWN_INTERVALS
 from maidr.core.plot.maidr_plot import GROUP_NAME
 from maidr.core.plot.scatterplot import DRAWN_POINTS, HUE_GROUP, hue_groups
 from maidr.core.plot.segment_lineplot import DRAWN_SEGMENTS
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly
 
 
@@ -109,7 +110,7 @@ _READINGS: dict[str, _Reading] = {
     # only where the artist itself goes and `_area_handover` supplies the
     # rest.
     "Area": _Reading(PlotType.AREA, "patches", Polygon, "collections"),
-    # The many-series spelling of `Line` and `Path`: measured, a colour split
+    # The many-series spelling of `Line` and `Path`: measured, a color split
     # leaves **one** `LineCollection` carrying a segment per group, where the
     # singular marks leave a `Line2D` each. `SegmentLinePlot` reads those
     # segments, so the collection is handed over singular -- a layer draws one,
@@ -206,7 +207,7 @@ def _panels(plotter: Any) -> list[Axes]:
     return [ax for ax in getattr(figure, "axes", [])]
 
 
-#: What a position transform makes a colour-split bar chart. Keyed on the
+#: What a position transform makes a color-split bar chart. Keyed on the
 #: ``Move``'s class name for the reason the mark table is: ancestry does not
 #: track what a move *does*, and matching the name states exactly what was
 #: asked for.
@@ -217,7 +218,7 @@ def _panels(plotter: Any) -> list[Axes]:
 #: through are the stack's.
 #:
 #: ``Norm`` is not here, because whether it makes a 100% stack cannot be
-#: answered from its class name. See :func:`_normalises_to_a_whole`.
+#: answered from its class name. See :func:`_normalizes_to_a_whole`.
 _MOVES: tuple[tuple[str, PlotType], ...] = (
     ("Stack", PlotType.STACKED),
     ("Dodge", PlotType.DODGED),
@@ -269,13 +270,13 @@ def _sums(func: Any) -> bool:
     return getattr(func, "__name__", None) == "sum"
 
 
-def _normalises_to_a_whole(move: list[Any] | None, container: BarContainer) -> bool:
+def _normalizes_to_a_whole(move: list[Any] | None, container: BarContainer) -> bool:
     """
     Whether a stacked layer's segments are *shares of a whole*.
 
     Asked of the drawn bars rather than of the spelling, because the spelling
     cannot answer it. ``so.Norm`` takes a ``func`` and a ``by``, and only some
-    combinations normalise within the category. Measured, two categories over
+    combinations normalize within the category. Measured, two categories over
     two levels, totalling each category's stack:
 
     ======================================  =======
@@ -288,28 +289,28 @@ def _normalises_to_a_whole(move: list[Any] | None, container: BarContainer) -> b
     ======================================  =======
 
     Only the first is a 100% stack. The second is the trap: it names the
-    category axis, looks right, and normalises *each level* to 1 so the
+    category axis, looks right, and normalizes *each level* to 1 so the
     stacks reach 2. A rule reading ``by`` for the category axis would claim
     it and announce shares that sum to twice the whole.
 
     So this asks the two questions separately. **Did the author ask for a
-    sum-normalisation** (:func:`_sums`), which no plain ``Stack()`` does, and
+    sum-normalization** (:func:`_sums`), which no plain ``Stack()`` does, and
     **did the bars land on a whole**, which is what the type claims. Requiring both leaves
     an ordinary stack reading as ``stacked_bar`` even when its categories
-    happen to total alike, and refuses a normalisation that did not land.
+    happen to total alike, and refuses a normalization that did not land.
 
     Where the moves sit *relative to each other* is deliberately not asked,
     though it plainly matters to what gets drawn -- ``Stack()`` then
-    ``Norm()`` normalises the already-stacked tops and can draw segments of
+    ``Norm()`` normalizes the already-stacked tops and can draw segments of
     negative height. The totals turn every such chart away on their own.
     After that order the drawn tops are each category's ``t_i / sum(t_i)``
     over the *cumulative* tops, so they are all wholes only when one top
     carries the whole sum, which needs every level but the last at zero --
     and seaborn draws no rectangle for a zero, so those levels leave no
-    colour, the split finds one group and no grouped layer is made at all.
+    color, the split finds one group and no grouped layer is made at all.
     Measured: three levels with one at zero totals 0.8 and 0.667, turned
     away on the totals; two levels with one at zero draws **two** patches of
-    one colour and reads as a plain ``bar``. An order check would refuse
+    one color and reads as a plain ``bar``. An order check would refuse
     charts that never reach here.
 
     Parameters
@@ -322,7 +323,7 @@ def _normalises_to_a_whole(move: list[Any] | None, container: BarContainer) -> b
     Returns
     -------
     bool
-        ``True`` when the layer asked to be normalised by sum and its
+        ``True`` when the layer asked to be normalized by sum and its
         categories each total a whole.
     """
     names = [type(one).__name__ for one in move or ()]
@@ -441,8 +442,8 @@ def _area_handover(own: list, orient: str | None) -> list[tuple[PlotType, dict]]
     """
     What to register for an ``so.Area`` layer, or nothing.
 
-    **One polygon, or nothing.** A layer that drew several is a colour split,
-    and a colour split declines for a reason about names rather than numbers:
+    **One polygon, or nothing.** A layer that drew several is a color split,
+    and a color split declines for a reason about names rather than numbers:
     measured, each level's polygon spans every position, so they would fold
     into one layer of several series -- arriving without the names that tell
     them apart. The legend holding those is the figure's, built after every
@@ -515,22 +516,22 @@ def _handovers(
 
     Four shapes, and each is a fact about the plot class being handed to.
 
-    A **colour-split scatter** becomes one layer per group. `so.Dot(color=)`
-    draws a *single* ``PathCollection`` carrying a colour per point -- the
+    A **color-split scatter** becomes one layer per group. `so.Dot(color=)`
+    draws a *single* ``PathCollection`` carrying a color per point -- the
     same shape ``seaborn.scatterplot(hue=)`` produces -- so the grouping
-    survives only in those colours and in the legend naming them, which is
+    survives only in those colors and in the legend naming them, which is
     exactly what ``hue_groups`` inverts. Without it a reader is handed one
     layer of every point where the classic spelling of the same chart gives
     one per level, named (#617).
 
-    A **colour-split bar carrying a position transform** becomes one
+    A **color-split bar carrying a position transform** becomes one
     ``dodged_bar`` or ``stacked_bar`` layer holding every group, which is the
     shape ``seaborn.barplot(hue=)`` already reads as: `data` a list per group,
     each point carrying its group in `z`, and cross-group navigation between
     levels at one category. That is strictly more than the split gives, and
     it is available here because `so` states the transform outright.
 
-    A **colour-split bar with no transform** falls back to one layer per
+    A **color-split bar with no transform** falls back to one layer per
     group. `so.Bar(color=)` alone overplots the levels at the same position
     -- measured, four bars at two x values -- which is neither a dodge nor a
     stack, so a grouped reading would claim a structure the chart does not
@@ -550,12 +551,12 @@ def _handovers(
     reading : _Reading
         How this mark is read.
     ax : Axes
-        The panel drawn on, asked for the legend that names the colours.
+        The panel drawn on, asked for the legend that names the colors.
     own : list
         The artists this layer drew on that panel, in draw order.
     move : list of Move, optional
         ``layer["move"]``: the position transforms the layer was written
-        with, which is what types a colour-split bar.
+        with, which is what types a color-split bar.
 
     Returns
     -------
@@ -630,7 +631,7 @@ def _handovers(
                 for _, members in groups
             ]
             grouped = _grouped_type(move)
-            if grouped is PlotType.STACKED and _normalises_to_a_whole(move, own[0]):
+            if grouped is PlotType.STACKED and _normalizes_to_a_whole(move, own[0]):
                 grouped = PlotType.NORMALIZED
             if grouped is not None:
                 # One layer of every group, which is what `GroupedBarPlot`
@@ -721,14 +722,125 @@ def _layer(wrapped, instance, args, kwargs) -> Any:
         if not own:
             continue
         # Recorded rather than registered, because the legend that names a
-        # colour split does not exist yet: `Plotter._make_legend` runs after
+        # color split does not exist yet: `Plotter._make_legend` runs after
         # every layer has been drawn. That is the timing #612 met with
         # `FacetGrid.add_legend()`, and a name can be deferred to render as a
         # callable -- but a *split* cannot, because it decides how many
         # layers there are. So the reading waits for `_register`.
-        pending.append((ax, reading, own, layer.get("move"), layer.get("orient")))
+        pending.append(
+            (
+                ax,
+                reading,
+                own,
+                layer.get("move"),
+                layer.get("orient"),
+                layer.get("stat"),
+                layer.get("vars"),
+            )
+        )
 
     return drawn
+
+
+def _median_percentile(stat: Any) -> float | None:
+    """
+    The width of the percentile interval a ``so.Est`` of the median names.
+
+    ``so.Est("median", errorbar=("pi", 80))`` takes the same two arguments as
+    ``seaborn.lineplot`` and draws, through ``so.Band()``, the band between the
+    10th and 90th percentiles at each x, so it is read by the same rule:
+    :func:`maidr.patch.lineplot._median_percentile_width`.
+
+    Parameters
+    ----------
+    stat : Any
+        The layer's stat.
+
+    Returns
+    -------
+    float or None
+        The width in percent, or None when the stat is not such an estimate.
+    """
+    from maidr.patch.lineplot import _median_percentile_width
+
+    if type(stat).__name__ != "Est":
+        return None
+    return _median_percentile_width(
+        {
+            "estimator": getattr(stat, "func", None),
+            "errorbar": getattr(stat, "errorbar", None),
+        }
+    )
+
+
+def _is_median(stat: Any) -> bool:
+    """Whether a line's stat is the median at each x: ``so.Agg("median")``."""
+    return (
+        type(stat).__name__ in ("Agg", "Est")
+        and getattr(stat, "func", None) in ("median", np.median)
+    )
+
+
+def _without_percentile_bands(pending: list) -> list:
+    """
+    Register each median-and-percentile pair as one band; return the rest.
+
+    ``so.Plot(...).add(so.Band(), so.Est("median", errorbar=("pi", 80)))``
+    with ``.add(so.Line(), so.Agg("median"))`` is the ``seaborn.objects``
+    spelling of ``seaborn.lineplot(estimator="median", errorbar=("pi", 80))``:
+    a median line and the band between two percentiles the arguments name.
+    On a panel where each drew exactly one artist, along x, with no variable
+    of its own, the two are one ``percentile_band``, built as the
+    ``lineplot`` reading builds it; anything else is read as it was, a line
+    and an interval.
+
+    Parameters
+    ----------
+    pending : list
+        The recorded layers, as ``_layer`` appended them.
+
+    Returns
+    -------
+    list
+        The layers not taken into a band, in their order.
+    """
+    from maidr.patch.lineplot import _percentile_band
+
+    taken: set[int] = set()
+    for i, (ax, reading, own, _, orient, stat, variables) in enumerate(pending):
+        width = _median_percentile(stat)
+        if (
+            reading.plot_type is not PlotType.ERRORBAR
+            or not isinstance(own[0], Polygon)
+            or width is None
+            or len(own) != 1
+            or orient not in (None, "x")
+            or variables
+        ):
+            continue
+        median = next(
+            (
+                j
+                for j, (ax2, reading2, own2, _, orient2, stat2, vars2) in enumerate(
+                    pending
+                )
+                if j not in taken
+                and ax2 is ax
+                and reading2.binding == "lines"
+                and len(own2) == 1
+                and orient2 in (None, "x")
+                and not vars2
+                and _is_median(stat2)
+            ),
+            None,
+        )
+        if median is None:
+            continue
+        band = _percentile_band(ax, pending[median][2], own, width)
+        if band is not None:
+            FigureManager.add_plot(band)
+            taken.update((i, median))
+    return [entry for k, entry in enumerate(pending) if k not in taken]
 
 
 def _register(wrapped, instance, args, kwargs) -> Any:
@@ -738,7 +850,7 @@ def _register(wrapped, instance, args, kwargs) -> Any:
     The second half of a hook deliberately split in two. ``_plot_layer`` is
     the only place that can say which artists a layer drew, and it runs too
     early to say what *names* them: ``Plotter._make_legend`` builds the one
-    legend a ``so.Plot`` has after every layer is on the page, so a colour
+    legend a ``so.Plot`` has after every layer is on the page, so a color
     split asked about there finds nothing and every chart reads as one
     unnamed layer of every point.
 
@@ -768,7 +880,8 @@ def _register(wrapped, instance, args, kwargs) -> Any:
 
     plotter = wrapped(*args, **kwargs)
 
-    for ax, reading, own, move, orient in getattr(plotter, _PENDING, ()):
+    pending = list(getattr(plotter, _PENDING, ()))
+    for ax, reading, own, move, orient, *_ in _without_percentile_bands(pending):
         for plot_type, handover in _handovers(reading, ax, own, move, orient):
             FigureManager.create_maidr(ax, plot_type, **handover)
 
@@ -826,4 +939,7 @@ def _wrap() -> None:
     wrapt.wrap_function_wrapper(Plot, "plot", _register)
 
 
-_wrap()
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    _wrap()

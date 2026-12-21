@@ -76,6 +76,20 @@ def _layers(fig) -> list[dict]:
     return [layer for row in grid for cell in row for layer in cell["layers"]]
 
 
+def _selector_list(selectors):
+    """
+    The selectors a point layer names, one per entry.
+
+    The payload carries a point layer's selectors as ONE string -- the
+    per-point selectors joined with ``", "``, since the frontend's scatter
+    model reads a string and nothing else (#316 in r-maidr, the same bundle
+    contract) -- so the list is recovered from it for the assertions below.
+    """
+    if isinstance(selectors, str):
+        return selectors.split(", ")
+    return list(selectors)
+
+
 def _points(layer: dict) -> list[tuple[float, float]]:
     """
     One layer's coordinates.
@@ -172,7 +186,7 @@ def test_the_axis_the_rows_are_stacked_along_is_named():
     """
     "Row", where the caller named nothing, on whichever axis carries them.
 
-    The base fills "X" and "Y" as placeholders, so a reader of an unlabelled
+    The base fills "X" and "Y" as placeholders, so a reader of an unlabeled
     raster would otherwise be told the series are stacked along "Y" -- a
     letter, where the chart has rows.
     """
@@ -217,9 +231,9 @@ def test_named_rows_are_announced_by_their_names():
     ]
 
 
-def test_an_unlabelled_row_is_not_named_after_its_own_number():
+def test_an_unlabeled_row_is_not_named_after_its_own_number():
     """
-    An unlabelled axis still has ticks, and their text is the offset.
+    An unlabeled axis still has ticks, and their text is the offset.
 
     Taking it would "name" every row `0.0`, `1.0`, `2.0` -- the coordinate the
     payload already carries, so a reader switching layers would hear a number
@@ -265,7 +279,7 @@ def test_every_selector_names_an_element_of_its_own_row():
 
     groups = set()
     for layer in _layers(fig):
-        selectors = layer[MaidrKey.SELECTOR]
+        selectors = _selector_list(layer[MaidrKey.SELECTOR])
         assert len(selectors) == len(layer[MaidrKey.DATA])
 
         for selector in selectors:
@@ -273,9 +287,9 @@ def test_every_selector_names_an_element_of_its_own_row():
             groups.add(gid)
             wanted = int(re.search(r"nth-of-type\((\d+)\)", selector).group(1))
             available = _paths_in(html, gid)
-            assert available >= wanted, (
-                f"selector asks for path {wanted} of a group holding {available}"
-            )
+            assert (
+                available >= wanted
+            ), f"selector asks for path {wanted} of a group holding {available}"
 
     # Two rows, two groups: a single shared group would mean both layers were
     # addressing the same elements while announcing different events.
@@ -364,7 +378,7 @@ def test_a_missing_value_leaves_an_element_the_reader_is_never_sent_to():
     html = str(maidr.render(fig).get_html_string())
 
     layer = _layers(fig)[0]
-    selectors = layer[MaidrKey.SELECTOR]
+    selectors = _selector_list(layer[MaidrKey.SELECTOR])
 
     assert [point[MaidrKey.X] for point in layer[MaidrKey.DATA]] == [2.0, 5.0]
     assert len(selectors) == 2
@@ -495,7 +509,7 @@ def test_each_row_is_one_cell_deep_at_the_offset_it_was_drawn_at():
     Measured against maidr's `ScatterTrace`, the two readings are the
     difference between a surface and a blank one. With its own cell the
     second row gives `values [[0, 1, 0, 0, 1, 0, 0]]` -- its two events,
-    where they fall. Handed the zero-centred cell instead, every one of its
+    where they fall. Handed the zero-centered cell instead, every one of its
     points is outside the surface and it gives `[[0, 0, 0, 0, 0, 0, 0]]`: a
     grid that renders, reports nothing wrong, and says the row is empty.
 
@@ -625,4 +639,39 @@ def test_the_bounds_change_nothing_the_layer_already_said():
     ]
     assert _points(first) == [(1.0, 0.0), (4.0, 0.0), (7.0, 0.0)]
     assert _points(second) == [(2.0, 1.0), (5.0, 1.0)]
-    assert len(first[MaidrKey.SELECTOR]) == 3
+    assert len(_selector_list(first[MaidrKey.SELECTOR])) == 3
+
+
+@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
+def test_a_row_of_finite_events_is_read_off_its_paths(orientation, monkeypatch):
+    """The common row is read without ``get_segments``, and reads the same.
+
+    ``LineCollection.get_segments`` rebuilds every segment through
+    ``Path.iter_segments``, a Python loop per event, and a row is read twice
+    -- once when it registers and once when it renders. For a row whose
+    every event is a finite two-vertex tick the segments are those vertices,
+    so they are read straight off the paths; a row holding a missing value
+    still goes through ``get_segments``, which is the reading
+    ``test_a_row_holding_a_missing_value_still_reads`` pins.
+    """
+    from matplotlib.collections import EventCollection
+
+    from maidr.core.plot.eventplot import events
+
+    _, ax = plt.subplots()
+    rows = ax.eventplot(ROWS, orientation=orientation)
+    along = 0 if orientation == "horizontal" else 1
+    want = [
+        [
+            (index, float(segment[0][along]))
+            for index, segment in enumerate(row.get_segments())
+        ]
+        for row in rows
+    ]
+
+    def rebuilt(self):
+        raise AssertionError("get_segments() was asked for a row of finite events")
+
+    monkeypatch.setattr(EventCollection, "get_segments", rebuilt)
+
+    assert [events(row) for row in rows] == want

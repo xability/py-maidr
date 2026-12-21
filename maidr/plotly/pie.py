@@ -5,7 +5,33 @@ from typing import Any
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
-from maidr.plotly.plotly_plot import PlotlyPlot, as_list, domain_interval
+from maidr.plotly.plotly_plot import PlotlyPlot, as_list, domain_interval, title_text
+
+
+def _as_degrees(value: Any) -> float:
+    """
+    Coerce a trace's ``rotation`` to a plain number of degrees.
+
+    Plotly validates it as a number in ``[-360, 360]``; anything else, or a
+    trace that does not set it, is plotly's own default of ``0``.
+
+    Parameters
+    ----------
+    value : Any
+        The trace's ``rotation`` attribute, or None.
+
+    Returns
+    -------
+    float
+        The rotation in degrees, ``0.0`` when it cannot be read as a number.
+    """
+    if value is None or isinstance(value, bool):
+        return 0.0
+    try:
+        degrees = float(value)
+    except (TypeError, ValueError):
+        return 0.0
+    return degrees if math.isfinite(degrees) else 0.0
 
 
 class PlotlyPiePlot(PlotlyPlot):
@@ -87,7 +113,7 @@ class PlotlyPiePlot(PlotlyPlot):
         which a pie does not have: every pie in a figure shares the *default*
         axis names, so every one of them would read the default domain
         ``[0, 1]``, put its anchor at the middle of the figure, and match none
-        of the titles ``make_subplots`` centred over the actual columns. A pie
+        of the titles ``make_subplots`` centered over the actual columns. A pie
         is placed by its own ``domain`` rectangle instead — the same one
         :meth:`~maidr.plotly.plotly_maidr.PlotlyMaidr._trace_domain_start`
         reads to give it a grid cell — so that is what it is anchored by.
@@ -109,9 +135,54 @@ class PlotlyPiePlot(PlotlyPlot):
     def _extract_plot_data(self) -> list[dict]:
         """Return one flat ``{x: label, y: value}`` point per drawn wedge."""
         return [
-            {MaidrKey.X: label, MaidrKey.Y: value}
-            for label, value in self._slices()
+            {MaidrKey.X: label, MaidrKey.Y: value} for label, value in self._slices()
         ]
+
+    def render(self) -> dict:
+        """
+        Build the layer, saying which way round the wedges were drawn and
+        where the ring begins.
+
+        The renderer walks a pie clockwise: Right steps to the next slice
+        the way a clock hand goes, the audio pans each slice to where it
+        sits, and ``p`` names its clock position, all from where the layer
+        says the ring begins. Plotly's default ``direction`` is
+        ``counterclockwise``, so the drawn order is declared as such and the
+        renderer turns the walk round; ``data`` and the selector stay in
+        drawn order.
+
+        Where the ring begins is not ``rotation`` alone. ``rotation`` is
+        degrees clockwise from 12 o'clock, the renderer's own convention,
+        but a counterclockwise plotly pie does not start there: plotly puts
+        the *first* wedge's end at ``rotation`` and the wedge clockwise of
+        it, then lays the rest out counterclockwise from ``rotation``
+        (``pie/plot.js``, ``setCoords``) -- which is how the largest slice of
+        a default pie sits to the right of 12 o'clock while its neighbours
+        go round to the left. So the ring starts at ``rotation`` plus the
+        first drawn wedge's sweep, and the walk, clockwise from there, ends
+        on that first wedge. A clockwise pie starts at ``rotation`` itself.
+
+        Returns
+        -------
+        dict
+            The base schema with ``direction`` added, and ``startAngle``
+            when the ring does not begin at 12 o'clock.
+        """
+        schema = super().render()
+        clockwise = self._trace.get("direction") == "clockwise"
+        schema[MaidrKey.DIRECTION] = "clockwise" if clockwise else "counterclockwise"
+
+        rotation = _as_degrees(self._trace.get("rotation"))
+        first_sweep = 0.0
+        if not clockwise:
+            slices = self._slices()
+            total = sum(max(value, 0.0) for _, value in slices)
+            if slices and total > 0:
+                first_sweep = max(slices[0][1], 0.0) / total * 360
+        start_angle = (rotation + first_sweep) % 360
+        if start_angle:
+            schema[MaidrKey.START_ANGLE] = start_angle
+        return schema
 
     def _slices(self) -> list[tuple[str, float]]:
         """
@@ -150,29 +221,20 @@ class PlotlyPiePlot(PlotlyPlot):
         list of (str, float)
             One ``(label, value)`` pair per drawn wedge, in slice order.
         """
+        # Whether anything is drawn at all is decided by `draws_wedges`, which
+        # the subplot grid asks as well: a pie that yields no slices forms no
+        # layer, and a layer-less pie must not claim a grid cell either.
+        if not draws_wedges(self._trace):
+            return []
+
         raw_labels = self._trace.get("labels")
         raw_values = self._trace.get("values")
         labels = as_list(raw_labels)
         values = as_list(raw_values)
-
-        # Each array bounds the other, and an array the author never supplied
-        # bounds nothing -- an empty one still bounds the pie down to nothing.
         has_labels = raw_labels is not None
         has_values = raw_values is not None
-        lengths = [len(labels)] if has_labels else []
-        if has_values:
-            lengths.append(len(values))
-        length = min(lengths) if lengths else 0
-        if not length:
-            return []
-
+        length = _entry_count(self._trace)
         numbers = [_as_number(value) for value in values[:length]]
-        # Plotly marks a pie with nothing positive to draw invisible, so it
-        # renders no wedges at all. This is a short circuit, not a rule of its
-        # own: the merge and filter steps below reach the same empty answer,
-        # since merging can only sum values that were already non-positive.
-        if has_values and not any(n is not None and n > 0 for n in numbers):
-            return []
 
         # Without a ``values`` array plotly weighs every entry equally and the
         # pie reports label counts; without a ``labels`` array it names the
@@ -252,7 +314,7 @@ class PlotlyPiePlot(PlotlyPlot):
         layout's axis titles; otherwise the generic pair stands in, which at
         least reads as English where ``X`` and ``Y`` would not. It is the same
         pair :class:`~maidr.core.plot.pieplot.PiePlot` falls back to, because
-        an unlabelled pie is announced by its plot type, not by its library.
+        an unlabeled pie is announced by its plot type, not by its library.
 
         Those titles are only borrowed when the pie has them to itself. A
         cartesian trace with no explicit axis pair shares the same default
@@ -271,6 +333,74 @@ class PlotlyPiePlot(PlotlyPlot):
             MaidrKey.X: self._axis_config(label=_axis_title(x_axis, x_default)),
             MaidrKey.Y: self._axis_config(label=_axis_title(y_axis, y_default)),
         }
+
+
+def draws_wedges(trace: dict) -> bool:
+    """
+    Report whether plotly draws any wedge for a pie or funnelarea trace.
+
+    This is the emptiness rule of :meth:`PlotlyPiePlot._slices`, kept apart
+    so it has a second caller: :func:`~maidr.plotly.plotly_maidr.PlotlyMaidr`
+    decides whether the trace's ``domain`` rectangle earns a grid cell, and a
+    trace that draws nothing forms no layer (#638), so it must not reserve a
+    cell either (#702). The two go together: a cell without a layer is an
+    empty stop for the reader to tab into.
+
+    Two things leave a pie with nothing to draw. An array the author supplied
+    bounds the other, so an empty ``labels`` or ``values`` bounds the pie down
+    to no entries at all -- ``labels=["a", "b"]`` with ``values=[]`` draws
+    nothing, whatever the labels say. And plotly marks a pie whose values hold
+    nothing positive invisible, rendering no wedges; that is a short circuit
+    rather than a rule of its own, since the merge and filter steps of
+    :meth:`~PlotlyPiePlot._slices` reach the same empty answer, but it is
+    what lets the question be asked without building the slices.
+
+    Parameters
+    ----------
+    trace : dict
+        The pie or funnelarea trace dict.
+
+    Returns
+    -------
+    bool
+        True when at least one wedge is drawn.
+    """
+    length = _entry_count(trace)
+    if not length:
+        return False
+    raw_values = trace.get("values")
+    if raw_values is None:
+        # Without a `values` array every entry weighs one, so every entry is
+        # a wedge.
+        return True
+    numbers = [_as_number(value) for value in as_list(raw_values)[:length]]
+    return any(n is not None and n > 0 for n in numbers)
+
+
+def _entry_count(trace: dict) -> int:
+    """
+    Return how many entries plotly reads off a pie's arrays.
+
+    Each of ``labels`` and ``values`` bounds the other, and an array the
+    author never supplied bounds nothing -- an empty one still bounds the pie
+    down to nothing, and a pie with neither array has no entries at all.
+
+    Parameters
+    ----------
+    trace : dict
+        The pie or funnelarea trace dict.
+
+    Returns
+    -------
+    int
+        The length of the shortest supplied array, or 0 when none is.
+    """
+    lengths = [
+        len(as_list(trace.get(key)))
+        for key in ("labels", "values")
+        if trace.get(key) is not None
+    ]
+    return min(lengths) if lengths else 0
 
 
 def _wedge_label(label: Any, index: int) -> str:
@@ -337,7 +467,4 @@ def _as_number(value: Any) -> float | None:
 
 def _axis_title(axis: dict, default: str) -> str:
     """Return a plotly axis dict's title text, or ``default`` when unset."""
-    title = axis.get("title", "")
-    if isinstance(title, dict):
-        title = title.get("text", "")
-    return str(title) if title else default
+    return title_text(axis.get("title")) or default

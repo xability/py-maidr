@@ -17,7 +17,7 @@ Three losses at once, each worse than the last:
 
 * the **type** names a chart that compares groups side by side, which a
   distribution is not, so the reader is oriented to a chart that is not there;
-* the **bin edges** are gone, so the bin *centre* is announced where a bar
+* the **bin edges** are gone, so the bin *center* is announced where a bar
   chart puts its category name -- a precise-looking number that is neither an
   observation nor a boundary, and nothing marks it as a midpoint;
 * **`z` carried `_container0`**, maidr's own internal identifier for a
@@ -93,7 +93,7 @@ class TestADistributionReadsAsOne:
     def test_it_carries_the_bin_interval(self):
         # The half that matters most to a reader. A histogram bar means "9
         # observations fell between -2.325 and -0.897"; without the bounds the
-        # centre is all that is left, and a centre is not a value anything was
+        # center is all that is left, and a center is not a value anything was
         # measured at.
         sns.displot(frame(), x="v", bins=3)
         first = {str(key): value for key, value in samples()[0].items()}
@@ -259,7 +259,7 @@ class TestEveryElementDisplotDraws:
 
     @pytest.mark.parametrize("element", ["step", "poly"])
     def test_a_hue_grouped_outline_names_its_groups(self, element):
-        # The names come from the legend by colour, as the bars' do.
+        # The names come from the legend by color, as the bars' do.
         grid = sns.displot(frame(), x="v", hue="g", bins=3, element=element, fill=False)
         names = [
             plot.schema.get("name")
@@ -356,7 +356,7 @@ class TestTheShapesOnlyDisplotCanReach:
     def test_a_hue_grouped_filled_outline_names_its_groups(self, element):
         # The filled branch, which the unfilled test above does not reach:
         # `fill=True` draws a `PolyCollection` per group and the name comes
-        # off its face colour (#587).
+        # off its face color (#587).
         grid = sns.displot(frame(), x="v", hue="g", bins=3, element=element)
         names = [
             plot.schema.get("name")
@@ -365,8 +365,8 @@ class TestTheShapesOnlyDisplotCanReach:
 
         assert sorted(name for name in names if name) == ["a", "b"]
 
-    @pytest.mark.parametrize(("element", "reads"), [("step", True), ("poly", False)])
-    def test_a_density_overlay_decides_which_outline_is_readable(self, element, reads):
+    @pytest.mark.parametrize("element", ["step", "poly"])
+    def test_a_density_overlay_decides_which_outline_is_readable(self, element):
         """`kde=` has to be observed here, and it is not a `displot` keyword.
 
         The plotter method takes it under its own name, so this reads the
@@ -382,22 +382,32 @@ class TestTheShapesOnlyDisplotCanReach:
         ``step`` outline is unambiguous by drawstyle and is read. A `kde` that
         arrived silently `False` would announce that density as a
         distribution.
+
+        That was the reading when this was written: ``step`` gave ``hist``
+        and ``poly`` gave nothing. Both now give ``hist, smooth``. The
+        density is identified by the support seaborn evaluated it at, not by
+        drawstyle or vertex count, so the ``poly`` outline is no longer
+        guessed at and the curve is read over either
+        (``tests/core/plot/test_outlined_histogram_kde.py``). ``kde`` still
+        has to arrive: without it the density would be looked for nowhere
+        and read as an outline.
         """
         grid = sns.displot(
             frame(), x="v", bins=4, element=element, fill=False, kde=True
         )
 
-        assert layers(grid.figure) == (["hist"] if reads else [])
+        assert layers(grid.figure) == ["hist", "smooth"]
 
     def test_the_same_pair_reads_the_same_way_through_histplot(self):
         # The asymmetry this whole class is about, asserted in the one place
-        # the two interfaces are meant to agree on a *decline*.
+        # the two interfaces were meant to agree on a *decline*. They now
+        # agree on a reading instead: see the test above.
         _, ax = plt.subplots()
         sns.histplot(
             frame(), x="v", bins=4, element="poly", fill=False, kde=True, ax=ax
         )
 
-        assert layers(ax.get_figure()) == []
+        assert layers(ax.get_figure()) == ["hist", "smooth"]
 
 
 class TestAPanelHoldingOneGroupIsStillNamed:

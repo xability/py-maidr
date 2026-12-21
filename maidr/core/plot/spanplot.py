@@ -244,7 +244,7 @@ class SpanPlot(GanttPlot):
     call shaped the other way round: **one call draws every lane**, and hands
     back a single ``LineCollection`` whose ``get_segments()`` gives both ends
     of every segment exactly -- nothing inverted, nothing rounded, since a
-    collection stores its ends rather than serialising a path.
+    collection stores its ends rather than serializing a path.
 
     Measured on matplotlib 3.9.4::
 
@@ -288,6 +288,19 @@ class SpanPlot(GanttPlot):
         # what `GanttTrace` calls horizontal and what `broken_barh` draws.
         self._along_x = bool(kwargs.pop(SPANS_ALONG_X, True))
         super().__init__(ax, collections=[])
+
+    def _orientation(self) -> str:
+        """
+        Which way the spans run, in maidr.js's terms.
+
+        Returns
+        -------
+        str
+            ``"horz"`` for ``hlines``, whose spans run along x with the lanes
+            up y; ``"vert"`` for ``vlines``, whose spans run up y with the
+            lanes along x.
+        """
+        return "horz" if self._along_x else "vert"
 
     def _extract_plot_data(self) -> dict:
         """

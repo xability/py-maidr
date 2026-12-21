@@ -1,4 +1,4 @@
-from typing import List, Optional, Union
+from typing import AbstractSet, Any, FrozenSet, List, Optional, Tuple, Union
 
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
@@ -8,6 +8,9 @@ from maidr.core.plot.scatterplot import _rgba
 from maidr.util.artist_label import series_name
 from maidr.util.legend_names import legend_of, names_for
 from maidr.util.confidence_band import band_edges_at
+from maidr.util.line_error_bars import intervals_of
+from maidr.util.named_pr_curve import named_pr_curve
+from maidr.util.line_selector import line_selector
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.maidr_plot import MaidrPlot
 from maidr.exception.extraction_error import ExtractionError
@@ -66,7 +69,6 @@ def _has_position(x: object) -> bool:
         return True
 
 
-
 def _reading(y: object) -> object:
     """
     A sample's value, or ``None`` where it was positioned but never measured.
@@ -76,12 +78,12 @@ def _reading(y: object) -> object:
     working and the interval polylines out of the data. That padding has a
     real x and no y: something to navigate to, nothing to report.
 
-    ``None`` serialises to ``null``, which the core has read as a gap since
+    ``None`` serializes to ``null``, which the core has read as a gap since
     maidr 4.3.0 (xability/maidr#926) -- it becomes ``NaN`` inside
     ``LineTrace``, stays out of the range, sounds as the empty tone rather
     than a floor tone, and announces as "missing". Before that release there
     was no honest way to say it: the bare ``NaN`` stopped the chart
-    initialising at all, and a zero would have claimed a reading of zero
+    initializing at all, and a zero would have claimed a reading of zero
     (#429).
 
     Distinct from {@link _has_position}, which drops a sample outright. A
@@ -104,7 +106,6 @@ def _reading(y: object) -> object:
         return y
 
 
-
 def _drew_something(line: Line2D) -> bool:
     """
     Whether a line has any coordinates at all.
@@ -121,6 +122,132 @@ def _drew_something(line: Line2D) -> bool:
     """
     xydata = line.get_xydata()
     return xydata is not None and bool(getattr(xydata, "size", 0))
+
+
+#: The plain strings a point's keys spell, for the per-point dicts built in
+#: bulk below.
+#:
+#: The JSON is the same whichever spelling a dict is keyed by: ``MaidrKey`` is
+#: a ``str`` enum, so a member hashes, compares and serializes exactly as its
+#: value does. What differs is the garbage collector. An enum member is an
+#: object the collector tracks, so a dict holding one as a key is tracked as
+#: well, and every point of a long line then sat in the heap each full
+#: collection walks for the rest of the render -- measured on a 200k-point
+#: ``ax.plot``, about a quarter of the whole render. A dict of plain strings
+#: and floats is not tracked at all. ``HistPlot`` keys its points the same way.
+_X = MaidrKey.X.value
+_Y = MaidrKey.Y.value
+_Z = MaidrKey.Z.value
+_Y_MIN = MaidrKey.Y_MIN.value
+_Y_MAX = MaidrKey.Y_MAX.value
+
+
+def _numeric_samples(line: Line2D) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+    """
+    A line's positioned samples as two float columns, read in bulk.
+
+    For a line on two numeric axes, which is every line but a categorical
+    one. :meth:`LineExtractorMixin._named_coordinate` then returns
+    ``float(coordinate)`` for every sample, which is the value
+    ``ndarray.tolist`` gives as well, bit for bit -- so the samples can be
+    read as arrays instead of one coordinate pair at a time.
+
+    Parameters
+    ----------
+    line : Line2D
+        A line that drew something.
+
+    Returns
+    -------
+    tuple of ndarray, or None
+        ``(x, y)`` for the samples :func:`_has_position` keeps, or ``None``
+        when the data is not a two-column float array -- which ``Line2D``
+        always hands back, but a stand-in need not -- and the per-sample
+        reading should run instead.
+    """
+    xy = np.asarray(line.get_xydata())
+    if xy.ndim != 2 or xy.shape[1] != 2 or xy.dtype != np.float64:
+        return None
+    xs, ys = xy[:, 0], xy[:, 1]
+    # `_has_position`, for a whole column at once.
+    placed = np.isfinite(xs)
+    if not placed.all():
+        xs, ys = xs[placed], ys[placed]
+    return xs, ys
+
+
+def _numeric_points(xs: np.ndarray, ys: np.ndarray, name: object) -> List[dict]:
+    """
+    One series' points from its float columns.
+
+    The same points, in the same key order, as the per-sample comprehension
+    in :meth:`MultiLinePlot._extract_line_data`: ``x`` and ``y`` as Python
+    floats, a non-finite ``y`` as ``None`` the way :func:`_reading` gives it,
+    and ``z`` only when the series has a name.
+
+    Parameters
+    ----------
+    xs, ys : ndarray
+        The samples, as :func:`_numeric_samples` returns them.
+    name : object
+        The series name, or anything false for none.
+
+    Returns
+    -------
+    list of dict
+        The series' points.
+    """
+    values = ys.tolist()
+    measured = np.isfinite(ys)
+    if not measured.all():
+        for index in np.flatnonzero(~measured).tolist():
+            values[index] = None
+    if name:
+        return [{_X: x, _Y: y, _Z: name} for x, y in zip(xs.tolist(), values)]
+    return [{_X: x, _Y: y} for x, y in zip(xs.tolist(), values)]
+
+
+def _attach_error_bars(line: Line2D, line_data: List[dict]) -> bool:
+    """
+    Give each point the error bar drawn at it, for a line that has them.
+
+    ``sns.lineplot(err_style="bars")`` draws an interval at each x as an
+    error bar where the default draws a band. The bars are read as the band
+    is: ``yMin``/``yMax`` on the point, which maidr.js announces as the
+    point's interval. See :mod:`maidr.util.line_error_bars`.
+
+    Unlike a band, bars are drawn per point, so a point with no bar -- one
+    observation at its x under ``errorbar="sd"`` -- carries no interval
+    while its neighbours carry theirs.
+
+    Parameters
+    ----------
+    line : Line2D
+        The line the points were read from.
+    line_data : list of dict
+        The line's points, modified in place.
+
+    Returns
+    -------
+    bool
+        True when the line was drawn with error bars, whether or not any
+        point received one. Its interval is then the bars', and no shaded
+        region is looked for.
+    """
+    intervals = intervals_of(line)
+    if intervals is None:
+        return False
+    # One entry per emitted point for a `Line2D`: both sides keep the samples
+    # with a finite x. Checked all the same, since pairing by index past a
+    # mismatch would give a point its neighbour's bar. Declined silently, as
+    # a band that is not read is.
+    if len(intervals) != len(line_data):
+        return True
+    for point, interval in zip(line_data, intervals):
+        if interval is not None:
+            point[_Y_MIN], point[_Y_MAX] = interval
+    return True
+
 
 class MultiLinePlot(MaidrPlot, LineExtractorMixin):
     """
@@ -169,6 +296,10 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
     ):
         super().__init__(ax, plot_type)
         self._lines = lines
+        # The lines, and the shaded regions, a `smooth` layer on this axes
+        # reads; see `leave_out`.
+        self._left_out: FrozenSet[Line2D] = frozenset()
+        self._bands_taken: Tuple[Any, ...] = ()
 
     def _series(self) -> List[Line2D]:
         """
@@ -178,12 +309,63 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
         -------
         list[Line2D]
             The lines a patch narrowed the layer to, or every line on the axes
-            when it did not.
+            when it did not, less any :meth:`leave_out` was handed.
         """
         if self._lines is not None:
-            return self._lines
+            lines = self._lines
+        else:
+            lines = [
+                line for line in self.ax.get_lines() if self._is_in_data_space(line)
+            ]
+        if not self._left_out:
+            return lines
+        return [line for line in lines if line not in self._left_out]
 
-        return [line for line in self.ax.get_lines() if self._is_in_data_space(line)]
+    def leave_out(
+        self, lines: AbstractSet[Line2D], bands: Tuple[Any, ...] = ()
+    ) -> List[Line2D]:
+        """
+        Stop describing the given lines, and say which drawn series remain.
+
+        ``ax.plot(x, y, label="linear fit")`` reaches two patches of
+        ``Axes.plot``: the line patch adds the line to this layer, and the
+        smooth patch registers it as a ``smooth`` layer as well, because its
+        label says it is a fit. The ``smooth`` reading is the one to keep, so
+        ``Maidr`` hands the lines its ``smooth`` layers read to this method
+        and the layer stops describing them. A series the caller drew beside
+        the fit, on the same axes, stays in the layer.
+
+        The shaded regions the ``smooth`` layers read as their intervals are
+        held as claimed, so a series kept here is not given the fit's band:
+        a reference line inside a ``regplot``'s confidence band is bracketed
+        by it and was announced with the regression's interval.
+
+        The layer's own list is not changed: on the ``Axes.plot`` path it is
+        the list later ``ax.plot`` calls on the axes still append to. The
+        lines are held apart instead, and the set is replaced on each call
+        rather than added to, so asking twice gives the same answer.
+
+        Parameters
+        ----------
+        lines : set of Line2D
+            The lines another layer on this axes already describes. Compared
+            by identity; ``Line2D`` defines no ``__eq__``.
+        bands : tuple, optional
+            The shaded regions another layer on this axes reads as its
+            interval, compared by identity as ``band_edges_at`` compares the
+            regions it is told are taken.
+
+        Returns
+        -------
+        list of Line2D
+            The series with at least one point this layer still describes. An
+            empty list means every series it had is described elsewhere.
+        """
+        self._left_out = frozenset()
+        self._bands_taken = tuple(bands)
+        drawn = [line for line in self._series() if _drew_something(line)]
+        self._left_out = frozenset(line for line in drawn if line in lines)
+        return [line for line in drawn if line not in self._left_out]
 
     def _is_in_data_space(self, line: Line2D) -> bool:
         """
@@ -254,7 +436,7 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
                 continue
             gid = line.get_gid()
             if gid:
-                selectors.append(f"g[id='{gid}'] path")
+                selectors.append(line_selector(gid, line))
             else:
                 selectors.append("g[maidr='true'] > path")
 
@@ -262,6 +444,42 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             return ["g[maidr='true'] > path"]
 
         return selectors
+
+    def render(self) -> dict:
+        """
+        The line schema, emitted as a ``pr_curve`` when it is one by its names.
+
+        A precision-recall curve drawn by hand -- ``ax.plot(recall,
+        precision)`` or the ``ax.step(..., where="post")`` scikit-learn's
+        examples drew before ``PrecisionRecallDisplay`` -- carries no evidence
+        of what it is except its axis titles. Titled exactly ``Recall`` and
+        ``Precision``, with every value a fraction of one, those titles are
+        the claim, as the column names ``recall`` and ``precision`` are in
+        r-maidr; the layer is then maidr.js's ``pr_curve``, whose data is the
+        line's own shape, and a reader hears each point against the baseline
+        and the average precision of each curve. Nothing else is read as one.
+
+        Returns
+        -------
+        dict
+            The layer schema.
+        """
+        schema = super().render()
+        if self.type in (PlotType.LINE, PlotType.STEP) and named_pr_curve(schema):
+            schema[MaidrKey.TYPE] = PlotType.PR_CURVE
+            # maidr.js outlines a curve's i-th point at the i-th vertex of its
+            # path, a staircase's corners skipped, and matplotlib merges the
+            # vertices of a path of 128 or more as it draws it: the gallery's
+            # 151-point `ax.step` curve was written with 62, and its outline
+            # never left the first. The line keeps every vertex from then on,
+            # in a later save of the figure through matplotlib too, which
+            # draws it the same. Imported here: maidr.survival imports the
+            # figure manager, which loads this module.
+            from maidr.survival import keep_every_vertex
+
+            for line in self._series():
+                keep_every_vertex(line)
+        return schema
 
     def _extract_plot_data(self) -> Union[List[List[dict]], None]:
         data = self._extract_line_data()
@@ -298,7 +516,7 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
         # before. The two answer differently wherever the legend was not put
         # on the axes, and a `seaborn.objects` chart is *always* that case:
         # measured, `Plotter._make_legend` builds one **figure** legend and
-        # leaves every panel's own at `None`, so a colour-split `so.Line`
+        # leaves every panel's own at `None`, so a color-split `so.Line`
         # found no labels, fell back to each line's own -- seaborn's
         # `_child0` sentinel -- and announced two series a reader could not
         # tell apart, where `sns.lineplot(hue=)` names both (#672).
@@ -353,7 +571,7 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
         own = [series_name(line) for line in all_lines]
         from_legend: dict = {}
         if len(legend_labels) == len(all_lines):
-            # Before either of those: the *colour* each line was drawn in is
+            # Before either of those: the *color* each line was drawn in is
             # what the legend swatch beside a name actually refers to, and it
             # survives an order the position does not. seaborn draws an ECDF's
             # hue levels in the reverse of its legend order, so pairing by
@@ -365,13 +583,15 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             # swatch claims, a swatch naming two lines, or fewer than two
             # lines to tell apart. Position is the fallback for all of those,
             # so nothing that was named before stops being named.
-            by_colour = names_for(ax_legend_source, [_rgba(line.get_color()) for line in all_lines])
-            if any(name is not None for name in by_colour):
+            by_color = names_for(
+                ax_legend_source, [_rgba(line.get_color()) for line in all_lines]
+            )
+            if any(name is not None for name in by_color):
                 # A line no swatch claimed is recorded as `None` rather than
                 # filtered out, because the lookup below falls through to the
                 # line's own name on a `None` either way. Filtering it was
                 # tried and removed: no test could tell the two apart.
-                from_legend = dict(enumerate(by_colour))
+                from_legend = dict(enumerate(by_color))
                 renaming = False
             else:
                 renaming = set(legend_labels) == set(own)
@@ -384,8 +604,15 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             from_legend = dict(zip(named, legend_labels))
 
         all_lines_data = []
-        # Regions handed to an earlier series, so a band answers for one line.
-        claimed: list = []
+        # Regions handed to an earlier series, so a band answers for one line,
+        # starting from those a fitted curve on this axes reads (`leave_out`).
+        claimed: list = list(self._bands_taken)
+
+        # Read once for the layer rather than once per line. Nothing reading
+        # the lines changes the ticks, and on a category axis every read lays
+        # every tick out again.
+        x_ticks = LineExtractorMixin._category_tick_labels(self.ax, "x")
+        y_ticks = LineExtractorMixin._category_tick_labels(self.ax, "y")
 
         for i, line in enumerate(all_lines):
             self._elements.append(line)
@@ -398,9 +625,21 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             # Try to get the series name from legend labels
             line_type = from_legend.get(i) or series_name(line)
 
+            # Two numeric axes name nothing, so the samples are read as
+            # arrays; see `_numeric_samples`. The per-sample reading below is
+            # the same reading, and is what a category axis still takes.
+            samples = None if x_ticks or y_ticks else _numeric_samples(line)
+            if samples is not None:
+                line_data = _numeric_points(*samples, line_type)
+                if not _attach_error_bars(line, line_data):
+                    self._attach_band_to_samples(line_data, *samples, claimed)
+                if line_data:
+                    all_lines_data.append(line_data)
+                continue
+
             # Use the new method to extract data with categorical labels
             line_coords = LineExtractorMixin.extract_line_data_with_categorical_labels(
-                self.ax, line
+                self.ax, line, x_ticks, y_ticks
             )
             if line_coords is None:
                 continue
@@ -415,7 +654,8 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
                 if _has_position(x)
             ]
 
-            self._attach_band(line_data, claimed)
+            if not _attach_error_bars(line, line_data):
+                self._attach_band(line_data, claimed)
 
             if line_data:
                 all_lines_data.append(line_data)
@@ -456,8 +696,10 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
             return
 
         lower, upper, region = band_edges_at(
-            self.ax, np.asarray(positions, dtype=float),
-            np.asarray(values, dtype=float), tuple(claimed),
+            self.ax,
+            np.asarray(positions, dtype=float),
+            np.asarray(values, dtype=float),
+            tuple(claimed),
         )
         if region is None:
             return
@@ -466,3 +708,37 @@ class MultiLinePlot(MaidrPlot, LineExtractorMixin):
         for point, low, high in zip(line_data, lower, upper):
             point[MaidrKey.Y_MIN] = float(low)
             point[MaidrKey.Y_MAX] = float(high)
+
+    def _attach_band_to_samples(
+        self, line_data: list, xs: np.ndarray, ys: np.ndarray, claimed: list
+    ) -> None:
+        """
+        :meth:`_attach_band`, for a series read as float columns.
+
+        The same reading of the same band. The two reasons ``_attach_band``
+        declines are read off the arrays instead of off the points: fewer
+        than two samples, or a sample whose value is ``None`` -- which, for a
+        series read this way, is exactly a non-finite ``y``. Every position
+        is a float, so the type check it makes there cannot fail here.
+
+        Parameters
+        ----------
+        line_data : list
+            One series' points, modified in place.
+        xs, ys : ndarray
+            The same series as :func:`_numeric_samples` returned it.
+        claimed : list
+            Regions already given to an earlier series, appended to here.
+        """
+        if len(line_data) < 2 or not np.isfinite(ys).all():
+            return
+
+        lower, upper, region = band_edges_at(self.ax, xs, ys, tuple(claimed))
+        if region is None:
+            return
+
+        claimed.append(region)
+        for point, low, high in zip(line_data, lower.tolist(), upper.tolist()):
+            point[_Y_MIN] = low
+            point[_Y_MAX] = high
+

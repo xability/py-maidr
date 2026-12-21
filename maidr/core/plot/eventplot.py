@@ -67,6 +67,19 @@ def events(collection: EventCollection) -> list[tuple[int, float]]:
     """
     along = 0 if collection.get_orientation() == "horizontal" else 1
 
+    # The common row -- every event a finite two-vertex tick -- read straight
+    # off the paths. ``get_segments()`` rebuilds each segment through
+    # ``Path.iter_segments``, a Python loop per event that this is read
+    # through twice (once when the row registers, once when it renders), and
+    # for such a path it hands back exactly these vertices.
+    paths = collection.get_paths()
+    if paths and all(
+        path.codes is None and path.vertices.shape == (2, 2) for path in paths
+    ):
+        vertices = np.asarray([path.vertices for path in paths], dtype=float)
+        if np.isfinite(vertices).all():
+            return list(enumerate(vertices[:, 0, along].tolist()))
+
     drawn = []
     for index, segment in enumerate(collection.get_segments()):
         marks = np.asarray(segment)
@@ -74,7 +87,7 @@ def events(collection: EventCollection) -> list[tuple[int, float]]:
             # A non-finite event. matplotlib drew no line for it, so there is
             # nothing to announce and nothing a reader could be shown -- and
             # emitting it would put `NaN` in the payload, which `JSON.parse`
-            # rejects outright and which stops the chart initialising (#427).
+            # rejects outright and which stops the chart initializing (#427).
             continue
         position = float(marks[0, along])
         if math.isfinite(position):
@@ -190,11 +203,15 @@ class EventPlot(MaidrPlot):
         # highlight after the gap on its neighbour's tick (#429).
         self._marks = [index for index, _ in drawn]
 
+        # Keyed by the plain strings the members stand for: a dict holding a
+        # `MaidrKey` member is one the cyclic garbage collector tracks, since
+        # the member is a GC object, so one per event made every full
+        # collection in the render walk them all -- 50-180 ms at 50,000
+        # events. The JSON is the same either way.
+        x, y = MaidrKey.X.value, MaidrKey.Y.value
         if horizontal:
-            return [
-                {MaidrKey.X: position, MaidrKey.Y: offset} for _, position in drawn
-            ]
-        return [{MaidrKey.X: offset, MaidrKey.Y: position} for _, position in drawn]
+            return [{x: position, y: offset} for _, position in drawn]
+        return [{x: offset, y: position} for _, position in drawn]
 
     def _extract_axes_data(self) -> dict:
         """

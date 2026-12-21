@@ -1,7 +1,10 @@
+import math
+
 import numpy as np
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 from matplotlib.axes import Axes
+from matplotlib.category import UnitData
 from matplotlib.cm import ScalarMappable
 from matplotlib.collections import PolyQuadMesh, QuadMesh
 from matplotlib.image import AxesImage
@@ -49,6 +52,27 @@ class ContainerExtractorMixin:
 
         # Otherwise, return the first container of the specified type.
         return matches[0] if matches else None
+
+
+def _within_tolerance_of(position: float, bound: float) -> bool:
+    """
+    Whether a tick sits on a data bound to within a rounding error.
+
+    Parameters
+    ----------
+    position : float
+        The tick's position in data coordinates.
+    bound : float
+        The data limit it is measured against.
+
+    Returns
+    -------
+    bool
+        True when the two differ by no more than float noise: one part in a
+        billion of the larger magnitude of the two, as ``math.isclose``
+        measures it, or 1e-12 outright beside zero.
+    """
+    return math.isclose(position, bound, rel_tol=1e-9, abs_tol=1e-12)
 
 
 class LevelExtractorMixin:
@@ -130,10 +154,29 @@ class LevelExtractorMixin:
             span = ax.dataLim.height if hasattr(ax, "dataLim") else 0
             low = ax.dataLim.y0 if span else 0
 
+        # To within a rounding error of either bound. A bar whose edge is
+        # meant to sit on a tick can land a float past it: seaborn dodges
+        # two hue levels to +-0.2 and draws each 0.4 wide, so the second
+        # level's first bar starts at `0.2 - 0.2`, which arrives as 5.6e-17
+        # -- and when that bar is the only one at the first category, the
+        # tick at 0 sat outside its own data by that much and the category
+        # was dropped (#752). A tick a rounding error outside the data is
+        # not furniture.
+        #
+        # Anchored on the bound, not on the span: a slack cut from the span
+        # is decades wide on a log axis running 1e-3 to 1e12, and admitted
+        # ticks at 1e-6 and 1e-4 that no data reaches. `isclose` against
+        # the bound itself keeps 5.6e-17 beside 0 and nothing beside 1e-3
+        # but 1e-3.
+        high = low + span
         kept = [
             index
             for index, position in enumerate(ticks)
-            if span == 0 or low <= position <= low + span
+            if span == 0
+            or (
+                (position >= low or _within_tolerance_of(position, low))
+                and (position <= high or _within_tolerance_of(position, high))
+            )
         ]
         return [
             (ticks[index], labels[index]) for index in kept if index < len(labels)
@@ -201,11 +244,16 @@ class LineExtractorMixin:
         tick layouts that are neither contiguous nor zero-based.
 
         Empty unless the axis really is a string-category axis: matplotlib
-        leaves a ``UnitData`` on the axis it mapped strings onto, and nothing
-        else. A numeric axis has tick labels too -- "0", "25", "1.00" -- and
-        they are formatted renderings of the numbers rather than names for
-        them, so substituting one costs the value both its type and its
-        precision.
+        leaves a ``UnitData`` on the axis it mapped strings onto. It is the
+        *kind* of units that decides, not their presence -- a date axis
+        carries units too, because matplotlib's date converter records the
+        data's ``tzinfo`` there, so a tz-aware index leaves a ``timezone``
+        where a naive one leaves ``None``. That axis is numeric for this
+        purpose: reading it as categories snapped every hourly point onto a
+        daily tick (#709). A numeric axis has tick labels too -- "0", "25",
+        "1.00" -- and they are formatted renderings of the numbers rather than
+        names for them, so substituting one costs the value both its type and
+        its precision.
 
         Parameters
         ----------
@@ -220,7 +268,7 @@ class LineExtractorMixin:
             Tick coordinate to label, or an empty mapping on a numeric axis
         """
         holder = ax.xaxis if axis == "x" else ax.yaxis
-        if holder.units is None:
+        if not isinstance(holder.units, UnitData):
             return {}
 
         positions = ax.get_xticks() if axis == "x" else ax.get_yticks()
@@ -271,7 +319,10 @@ class LineExtractorMixin:
 
     @staticmethod
     def extract_line_data_with_categorical_labels(
-        ax: Axes, line: Line2D
+        ax: Axes,
+        line: Line2D,
+        x_ticks: Optional[Dict[float, str]] = None,
+        y_ticks: Optional[Dict[float, str]] = None,
     ) -> Optional[List[Tuple[Union[str, float], Union[str, float]]]]:
         """
         Extract line data, naming whichever axis carries the categories.
@@ -288,6 +339,11 @@ class LineExtractorMixin:
             The matplotlib axes object
         line : Line2D
             The line object to extract data from
+        x_ticks, y_ticks : Dict[float, str], optional
+            Each axis's tick names, from :meth:`_category_tick_labels`, for a
+            caller reading several lines of one axes: read once and handed
+            in, rather than laid out again for every line. Read here when
+            omitted.
 
         Returns
         -------
@@ -307,8 +363,10 @@ class LineExtractorMixin:
         if xy_array.size == 0:
             return None
 
-        x_ticks = LineExtractorMixin._category_tick_labels(ax, "x")
-        y_ticks = LineExtractorMixin._category_tick_labels(ax, "y")
+        if x_ticks is None:
+            x_ticks = LineExtractorMixin._category_tick_labels(ax, "x")
+        if y_ticks is None:
+            y_ticks = LineExtractorMixin._category_tick_labels(ax, "y")
 
         return [
             (
@@ -377,7 +435,7 @@ class ScalarMappableExtractorMixin:
 
         A heatmap's values live in a mesh or an image. Preferring one matters
         because ``ScalarMappable`` is a much wider net than it looks: a
-        scatter's ``PathCollection`` is one too -- that is how a colour-mapped
+        scatter's ``PathCollection`` is one too -- that is how a color-mapped
         scatter works -- so "the first ``ScalarMappable`` on the axes" finds
         the *scatter* whenever one was drawn first, and the heatmap beside it
         is then read from an artist that has no grid at all::

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-__version__ = "1.22.0"
+__version__ = "2.0.0"
 
 # --- Matplotlib backend activation -----------------------------------------
 # Auto-activate the maidr backend so ``plt.show()`` renders accessible HTML.
@@ -159,6 +159,17 @@ def set_backend(use_maidr: bool = True) -> None:
 
     if use_maidr:
         plt.switch_backend("module://maidr.backend")
+        # In a notebook, figures are shown at the end of a cell and as a
+        # cell's value again; ``%matplotlib widget`` replaces the latter.
+        try:
+            from .util.environment import Environment
+
+            if Environment.is_notebook():
+                from .util.notebook_display import install
+
+                install()
+        except Exception:
+            _logger.debug("installing the notebook display raised", exc_info=True)
         return
 
     backend = _original_backend or "agg"
@@ -187,31 +198,47 @@ from .api import (  # noqa: E402
     close,
     get_use_cdn,
     init_notebook,
+    manhattan,
     render,
     save_html,
     set_use_cdn,
     show,
     stacked,
+    volcano,
 )
 from .core import Maidr  # noqa: E402, F401
 from .core.enum import PlotType  # noqa: E402, F401
+from .excel import read_excel_charts  # noqa: E402
+from .mlflow import log_mlflow_chart, read_mlflow_metrics  # noqa: E402
+from .office import read_powerpoint_charts, read_word_charts  # noqa: E402
 from .patch import (  # noqa: E402, F401
     barplot,
     boxplot,
+    candlestick,
     clear,
     heatmap,
     highlight,
     histogram,
-    lineplot,
-    scatterplot,
-    regplot,
     kdeplot,
-    candlestick,
+    lineplot,
     mplfinance,
+    regplot,
+    scatterplot,
     violinplot,
 )
+from .tensorboard import (  # noqa: E402
+    read_tensorboard_distributions,
+    read_tensorboard_graph,
+    read_tensorboard_histograms,
+    read_tensorboard_hparams,
+    read_tensorboard_pr_curves,
+    read_tensorboard_profile,
+    read_tensorboard_projector,
+    read_tensorboard_scalars,
+)
+from .survival import plot_survival  # noqa: E402
+from .wandb import read_wandb_history  # noqa: E402
 from .util.bundle_capability import MaidrBundleTraceWarning  # noqa: E402
-from .util.render_census import MaidrRenderRaceWarning  # noqa: E402
 from .util.bundle_freshness import (  # noqa: E402
     STALE_MINOR_GAP,
     BundleStatus,
@@ -230,13 +257,27 @@ from .util.cdn import (  # noqa: E402
     set_cdn_version,
 )
 from .util.dependencies import (  # noqa: E402
-    bundled_css_path,
     bundled_js_path,
     bundled_math_css_path,
     maidr_js_version,
     read_bundled_js,
     read_bundled_math_css,
 )
+from .util.dotpad import (  # noqa: E402
+    DOTPAD_SDK_VERSION,
+    DotPadSdkConfig,
+    dotpad_sdk_dir,
+    dotpad_sdk_path,
+    download_dotpad_sdk,
+    get_dotpad_sdk,
+    set_dotpad_sdk,
+)
+from .util.locale_pack import (  # noqa: E402
+    LOCALE_BASE_URL_ENV_VAR,
+    get_locale_base_url,
+    set_locale_base_url,
+)
+from .util.render_census import MaidrRenderRaceWarning  # noqa: E402
 from .util.warn import BUNDLE_WARNING_ENV_VAR  # noqa: E402
 
 # Second call: reclaim the backend after maidr's own imports.
@@ -250,12 +291,38 @@ _activate_backend()
 # ``init_notebook()`` from user code is optional because we do it
 # implicitly here.  In non-notebook contexts (``Environment.is_notebook()``
 # returns False) ``init_notebook()`` is a no-op, so this has zero cost
-# for scripts.  Users who prefer to defer the injection can set
-# ``MAIDR_USE_CDN=1`` so the bundle is never embedded.
+# for scripts, and in a Quarto render the first chart does it instead (see
+# ``_init_notebook_on_import``).  Users who prefer to defer the injection
+# can set ``MAIDR_USE_CDN=1`` so the bundle is never embedded.
 try:
-    init_notebook()
+    from .api import _init_notebook_on_import  # noqa: E402
+
+    _init_notebook_on_import()
 except Exception:  # pragma: no cover - never block import on notebook setup
     _logger.debug("init_notebook() raised during import", exc_info=True)
+
+
+# A chart in a notebook takes the size of the image the inline backend would
+# show of its figure, and ``%config InlineBackend...`` sets that; it reaches
+# only what the shell lists, and with maidr's backend nothing lists the
+# inline backend's settings unless this does. See
+# ``maidr/util/notebook_figure.py``.
+#
+# The inline backend is also what shows a figure in a notebook: at the end of
+# the cell that drew it, without ``plt.show()``, and as a cell's value. maidr's
+# backend does both in its place, with the chart. See
+# ``maidr/util/notebook_display.py``.
+try:
+    from .util.environment import Environment as _Environment  # noqa: E402
+
+    if _Environment.is_notebook():
+        from .util.notebook_display import install as _install  # noqa: E402
+        from .util.notebook_figure import register_inline_backend  # noqa: E402
+
+        register_inline_backend()
+        _install()
+except Exception:  # pragma: no cover - never block import on notebook setup
+    _logger.debug("registering the inline backend's settings raised", exc_info=True)
 
 
 __all__ = [
@@ -265,29 +332,55 @@ __all__ = [
     "ResolverOutcome",
     "CDN_TIMEOUT_ENV_VAR",
     "CDN_VERSION_ENV_VAR",
+    "DOTPAD_SDK_VERSION",
+    "DotPadSdkConfig",
     "LATEST_TAG",
+    "LOCALE_BASE_URL_ENV_VAR",
     "MaidrBundleStaleWarning",
     "MaidrBundleTraceWarning",
     "MaidrRenderRaceWarning",
     "STALE_MINOR_GAP",
     "bundle_status",
     "resolver_outcome",
-    "bundled_css_path",
     "bundled_js_path",
     "bundled_math_css_path",
     "close",
+    "dotpad_sdk_dir",
+    "dotpad_sdk_path",
+    "download_dotpad_sdk",
     "get_cdn_version",
+    "get_dotpad_sdk",
+    "get_locale_base_url",
     "get_use_cdn",
     "init_notebook",
+    "log_mlflow_chart",
     "maidr_js_version",
+    "manhattan",
+    "plot_survival",
     "read_bundled_js",
     "read_bundled_math_css",
+    "read_excel_charts",
+    "read_mlflow_metrics",
+    "read_powerpoint_charts",
+    "read_tensorboard_distributions",
+    "read_tensorboard_graph",
+    "read_tensorboard_histograms",
+    "read_tensorboard_hparams",
+    "read_tensorboard_pr_curves",
+    "read_tensorboard_profile",
+    "read_tensorboard_projector",
+    "read_tensorboard_scalars",
+    "read_wandb_history",
+    "read_word_charts",
     "render",
     "reset_cdn_version_cache",
     "save_html",
     "set_backend",
     "set_cdn_version",
+    "set_dotpad_sdk",
+    "set_locale_base_url",
     "set_use_cdn",
     "show",
     "stacked",
+    "volcano",
 ]

@@ -67,6 +67,19 @@ def points(ax) -> list[dict]:
     ]
 
 
+def line_points(ax) -> list[dict]:
+    """Every sample of every line series on the axes, in series order."""
+    ax = getattr(ax, "axes", ax)
+    maidr = FigureManager.get_maidr(ax.get_figure())
+    return [
+        sample
+        for plot in maidr._plots
+        if plot.type.value == "line"
+        for series in plot.schema["data"]
+        for sample in series
+    ]
+
+
 @pytest.mark.parametrize("kind", ["stripplot", "swarmplot"])
 class TestTheCategoryAxisIsNamed:
     def test_every_sample_carries_its_category(self, kind):
@@ -144,3 +157,92 @@ class TestWhatMustNotChange:
         drawn = points(sns.scatterplot(frame(), x="g", y="v"))
 
         assert {sample["xLabel"] for sample in drawn} == {"a", "b", "c"}
+
+
+class TestSnappingToASlot:
+    """How a drawn coordinate finds its slot, pinned where the loop changed.
+
+    #715 moved the sorting of the slots out of the per-point loop and read the
+    coordinates off the collection in one pass. Nothing about *where* a point
+    lands was meant to change, and the one place a rewrite could quietly move
+    one is a tie.
+    """
+
+    def test_a_point_midway_between_two_slots_snaps_to_the_lower_one(self):
+        # `min()` keeps the first of two equally near slots and the slots are
+        # ascending, so a tie goes down. A snap written another way -- an
+        # `argmin` over a reversed list, a `searchsorted` that rounds up --
+        # would move exactly these points and no others, and no chart drawn
+        # by seaborn happens to place one there to notice.
+        _, ax = plt.subplots()
+        collection = ax.scatter(["a", "b", "c"], [1.0, 2.0, 3.0])
+        collection.set_offsets([[0.5, 1.0], [1.5, 2.0], [1.0, 3.0]])
+
+        assert [(p["x"], p["xLabel"]) for p in points(ax)] == [
+            (0.0, "a"),
+            (1.0, "b"),
+            (1.0, "b"),
+        ]
+
+    def test_sampling_with_the_slots_in_hand_reads_as_sampling_does(self):
+        # The scatter loop hands the sorted slots in; a dash or a text label
+        # still asks `_sample` to sort them. Both must be one reading.
+        from maidr.core.plot.scatterplot import ScatterPlot
+
+        x_ticks = {0.0: "a", 1.0: "b", 2.0: "c"}
+        y_ticks = {10.0: "low", 20.0: "high"}
+        x_slots, y_slots = sorted(x_ticks), sorted(y_ticks)
+
+        for x, y in [(-0.3, 9.0), (0.5, 15.0), (1.49, 21.0), (1.5, 14.9), (2.7, 30.0)]:
+            assert ScatterPlot._sample_on(
+                x, y, x_ticks, y_ticks, x_slots, y_slots
+            ) == ScatterPlot._sample(x, y, x_ticks, y_ticks)
+
+
+class TestADateAxis:
+    """A tz-aware date axis carries units too, and is not a category axis.
+
+    matplotlib's date converter records the data's ``tzinfo`` as the axis
+    units, so ``pd.date_range(..., tz="UTC")`` leaves ``timezone.utc`` on the
+    axis where a naive index leaves ``None``. Reading "has units" as "is a
+    string-category axis" snapped 48 hourly points onto the 9 daily ticks and
+    named each after the day it fell nearest, and turned a line's x into the
+    tick strings (#709). Naive dates were never affected, which is why it went
+    unseen.
+    """
+
+    VALUES = np.sin(np.arange(48) / 5)
+
+    @staticmethod
+    def hours(tz: str | None) -> pd.DatetimeIndex:
+        return pd.date_range("2024-01-01", periods=48, freq="h", tz=tz)
+
+    def test_a_tz_aware_scatter_keeps_every_hour(self):
+        _, ax = plt.subplots()
+        ax.scatter(self.hours("UTC"), self.VALUES)
+
+        assert len({sample["x"] for sample in points(ax)}) == 48
+
+    def test_a_tz_aware_scatter_is_not_named_after_its_ticks(self):
+        _, ax = plt.subplots()
+        ax.scatter(self.hours("UTC"), self.VALUES)
+
+        assert not any("xLabel" in sample for sample in points(ax))
+
+    def test_a_tz_aware_line_keeps_numeric_x(self):
+        _, ax = plt.subplots()
+        ax.plot(self.hours("UTC"), self.VALUES)
+        drawn = line_points(ax)
+
+        assert len(drawn) == 48
+        assert all(isinstance(sample["x"], float) for sample in drawn)
+
+    def test_a_timezone_does_not_move_the_points(self):
+        # The tz-aware chart must read as the naive one always has: the same
+        # ordinals, one per hour, with nothing rounded onto a tick.
+        _, aware = plt.subplots()
+        aware.scatter(self.hours("UTC"), self.VALUES)
+        _, naive = plt.subplots()
+        naive.scatter(self.hours(None), self.VALUES)
+
+        assert [s["x"] for s in points(aware)] == [s["x"] for s in points(naive)]

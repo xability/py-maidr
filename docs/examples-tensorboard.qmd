@@ -1,0 +1,317 @@
+---
+title: "TensorBoard Accessible Chart Examples"
+description: "Code examples showing how to make TensorBoard's charts accessible with py-maidr: the scalars and histograms Keras, TensorFlow and PyTorch log, and the Keras model graph, read from the log directory without TensorFlow."
+jupyter: python3
+html-table-processing: none
+resources:
+  - tensorboard-logs/**
+  - tensorboard-histograms/**
+  - tensorboard-hparams/**
+  - tensorboard-projector/**
+  - tensorboard-pr-curves/**
+  - tensorboard-profile/**
+  - tensorboard-graph/**
+filters:
+  - line-highlight
+---
+
+## TensorBoard Examples {#sec-tensorboard-examples}
+
+**maidr** reads the training curves of a TensorBoard log directory. Pass the
+directory you would start TensorBoard with to
+`maidr.read_tensorboard_scalars()`, and hand any chart it returns to
+`maidr.show()`, `maidr.render()` or `maidr.save_html()`: the curve can then be
+read from the keyboard, as sound, as text and in braille. Neither TensorFlow nor
+TensorBoard needs to be installed. For charts drawn in Python, see the
+[Matplotlib / Seaborn](examples.qmd) and other gallery pages.
+
+::: {.callout-warning title="Experimental"}
+TensorBoard support is **experimental**. What it reads, and how, may change
+without a deprecation period: see
+[Plot Type Stability](stability.qmd#tensorboard-support).
+:::
+
+Each scalar tag, such as `epoch_loss`, becomes one line chart, with the step
+along the x axis and one line per run, as on TensorBoard's Scalars dashboard. A
+run is a directory under the log directory holding event files: Keras's
+`TensorBoard` callback writes a `train` and a `validation` run, so the two
+curves of a model can be compared point by point.
+
+| Written by | read |
+|---|---|
+| Keras `keras.callbacks.TensorBoard` | yes |
+| `tf.summary.scalar`, TensorFlow 1 and 2 | yes |
+| PyTorch `torch.utils.tensorboard.SummaryWriter`, tensorboardX | yes |
+| Embedding Projector, as a 2D scatter of the principal components | yes |
+| Profile: step-time graph and top operations (needs `xprof`) | yes |
+| Distributions, as percentile bands [experimental] | yes |
+| PR curves [experimental] | yes |
+| Histograms, as ridgelines [experimental] | yes |
+| Hyperparameter sweeps (HParams), as a scatter matrix and as parallel coordinates [experimental] | yes |
+| The Keras model graph, as a directed graph [experimental] | yes |
+| Images, op-level graphs | not yet |
+
+The examples read `tensorboard-logs/`, the log directory of a small model trained for twelve epochs with the `TensorBoard` callback.
+
+### A maidr Tab in TensorBoard
+
+Install the `tensorboard` extra and TensorBoard shows a **maidr** tab beside its
+own dashboards:
+
+```bash
+pip install "maidr[tensorboard]"
+tensorboard --logdir logs
+```
+
+The tab lists every chart py-maidr reads from the log directory -- scalars,
+distributions, histograms, PR curves, a hyperparameter sweep, the Embedding
+Projector, the Keras model graph and, with `xprof` installed, a profile -- in
+one labelled picker, and shows the one picked, read by maidr. The
+**Reload** button reads the log directory again, so a run that is still
+training can be followed; nothing reloads on its own, so your place in a chart
+is never taken from you. The page works without a network: maidr.js is served
+with it.
+
+### Reading a Log Directory
+
+`maidr.read_tensorboard_scalars()` returns one chart per tag, each with its tag
+and the runs drawn on it.
+
+```{python}
+#| warning: false
+import maidr
+
+charts = maidr.read_tensorboard_scalars("tensorboard-logs")
+for chart in charts:
+    print(chart.tag, chart.runs, sep=" | ")
+```
+
+Save every tag as its own page with a loop, or only the ones you name with
+`tags=`:
+
+```python
+for chart in maidr.read_tensorboard_scalars("logs/fit", tags=["epoch_loss"]):
+    maidr.save_html(chart, f"{chart.tag}.html")
+```
+
+To follow a run while it trains, read the directory again: each call reads the
+event files as they are at that moment.
+
+### Training and Validation Loss
+
+Smoothing is on by default, at TensorBoard's own weight of 0.6, and each run is
+drawn twice: as logged, and smoothed under its name followed by *(smoothed)*.
+The left and right arrow keys move along the epochs; up and down move to the
+line above or below at that epoch, whichever run it is. Where two lines meet,
+the point is announced as their intersection.
+
+```{python}
+#| warning: false
+#| fig-alt: Line chart of the loss at each epoch for the training and validation runs, logged and smoothed
+(loss,) = maidr.read_tensorboard_scalars("tensorboard-logs", tags=["epoch_loss"])
+maidr.show(loss)
+```
+
+### Accuracy Without Smoothing
+
+`smoothing=0` draws only the values as logged, one line per run.
+
+```{python}
+#| warning: false
+#| fig-alt: Line chart of the accuracy at each epoch for the training and validation runs
+(accuracy,) = maidr.read_tensorboard_scalars(
+    "tensorboard-logs", tags=["epoch_accuracy"], smoothing=0
+)
+maidr.show(accuracy)
+```
+
+A long run is thinned to 1,000 points per line, evenly spaced and keeping the
+first and last step, so it stays quick to walk; `max_points=None` keeps every
+point. A loss that became `NaN` is a gap in the line, never a zero.
+
+### Profile
+
+`maidr.read_tensorboard_profile()` reads the two charts TensorBoard's Profile
+dashboard leads with, from a profile captured with `tf.profiler` or the Keras
+`TensorBoard` callback's `profile_batch`: the **step-time graph**, one stacked
+bar per step split into where its time went -- host compute, device compute,
+input, compilation and the rest -- and the **top operations**, the kinds of
+operation that took the most self time, largest first. Profiles are stored as
+XPlane files that only the profile plugin's converter reads, so this one reader
+needs `pip install xprof`, as TensorBoard's own Profile tab does.
+
+```python
+step_time, top_operations = maidr.read_tensorboard_profile("logs/fit")
+maidr.show(step_time)
+```
+
+The converter's tables can also be drawn directly with
+`maidr.tensorboard.profile.profile_charts()`. The example draws
+`tensorboard-profile/`, the tables of a profile of eight training steps of a
+small Keras model.
+
+```{python}
+#| warning: false
+#| fig-alt: Stacked bars of the time each of eight training steps spent in host compute and elsewhere, then bars of the operation types with the most self time
+from pathlib import Path
+
+from maidr.tensorboard.profile import profile_charts
+
+step_time, top_operations = profile_charts(
+    Path("tensorboard-profile/input_pipeline_analyzer.json").read_text(),
+    Path("tensorboard-profile/framework_op_stats.json").read_text(),
+)
+maidr.show(step_time)
+maidr.show(top_operations)
+```
+
+### Hyperparameter Sweep as a Scatter Matrix
+
+`maidr.read_tensorboard_hparams()` reads a sweep logged with the HParams
+plugin's `hp.hparams_config` and `hp.hparams`, as the HParams dashboard shows
+it, and returns two charts. The second is its scatter plot matrix: a row per
+metric and a column per hyperparameter, one point per training session.
+Each cell is a subplot: press <kbd>Enter</kbd> to go into one,
+<kbd>Escape</kbd> to come back out, and the arrow keys between them, in the
+directions they are laid out on the page. The example reads
+`tensorboard-hparams/`, four sessions of a sweep over the learning rate,
+optimizer, units and dropout, measuring accuracy and validation loss.
+
+```{python}
+#| warning: false
+#| fig-alt: Scatter plot matrix of accuracy and validation loss against each of four hyperparameters
+parallel, matrix = maidr.read_tensorboard_hparams("tensorboard-hparams")
+maidr.show(matrix)
+```
+
+### Embedding Projector
+
+`maidr.read_tensorboard_projector()` reads the embeddings TensorBoard's
+Embedding Projector shows, from the log directory's `projector_config.pbtxt`,
+and draws each in two dimensions: its first two principal components, each axis
+named with the share of the variance it explains. Each label from the metadata
+is a layer of its own, so Page Up and Page Down move between classes and you can
+hear which sit apart and which overlap. Pass `coordinates=` to draw a t-SNE or
+UMAP projection computed elsewhere instead. The example reads
+`tensorboard-projector/`, written by PyTorch's `add_embedding`: three labelled
+clusters of eight-dimensional vectors.
+
+```{python}
+#| warning: false
+#| fig-alt: Scatter plot of sixty embedded points on their first two principal components, in three labelled clusters
+(animals,) = maidr.read_tensorboard_projector("tensorboard-projector")
+maidr.show(animals)
+```
+
+A checkpoint written by Keras or TensorFlow is read only with TensorFlow
+installed; PyTorch writes its vectors as text, which needs nothing.
+
+### Distributions as Percentile Bands [experimental] {#distributions}
+
+`maidr.read_tensorboard_distributions()` reads what TensorBoard's
+Distributions dashboard shows: for each step, the minimum, the median, the
+maximum and the six points a normal distribution puts at one, two and three
+standard deviations from the middle. They are drawn as TensorBoard draws them,
+nested bands around the median, and read as one percentile band: you start on
+the median, and each step says the band around it, such as *Middle 68% is
+-1.06 to 0.94*. At a step, up and down move through the nine values in value
+order, which is how wide the distribution is there, outlining the band each
+one bounds; left and right follow one of them through training. Percentile
+bands are an experimental plot type.
+
+```{python}
+#| warning: false
+#| fig-alt: Distribution chart of the activations, nested bands around a median line rising and widening over the steps
+(activations, constant) = maidr.read_tensorboard_distributions("tensorboard-histograms")
+maidr.show(activations)
+```
+
+### PR Curves [experimental] {#pr-curves}
+
+`maidr.read_tensorboard_pr_curves()` reads what TensorBoard's PR Curves
+dashboard shows: per tag, each run's precision against its recall, one point
+per decision threshold, at the run's last step (or `step=`). Right and left
+walk one run's curve, each point read with its threshold and how far its
+precision is above the precision a classifier guessing at random keeps, the
+share of positives; up and down move to the other run's curve at the same
+recall. The chart's description gives each run's average precision against
+that chance level and the threshold with the best F1. The chance level is
+drawn as a dashed line, and the legend names each run with both numbers:
+*good (AP 0.99, chance 0.32)*. A threshold at which nothing was predicted
+positive has no precision and is left out. PR curves are an experimental plot
+type. The example reads `tensorboard-pr-curves/`, written by PyTorch's
+`add_pr_curve` for a good and a poor classifier.
+
+```{python}
+#| warning: false
+#| fig-alt: Precision-recall curves of a good and a poor classifier, with their chance level dashed
+(positive,) = maidr.read_tensorboard_pr_curves("tensorboard-pr-curves")
+maidr.show(positive)
+```
+
+### Histograms as Ridgelines [experimental]
+
+`maidr.read_tensorboard_histograms()` reads what TensorBoard's Histograms
+dashboard shows: one chart per tag and run, with a ridge for each logged step,
+the earliest at the bottom. Left and right move along one step's values; up
+moves to a later step and down to an earlier one, holding the value, so you
+hear how the count at that value changes over training. Every step is counted
+in the same 30 bins, and at most 51 steps are drawn, as TensorBoard draws at
+most 51; `bins=` and `max_steps=` change both.
+
+A ridge's height is its count against the tallest count of any step, as in
+TensorBoard, so one step much taller than the rest flattens the others; its
+count is still read out exactly. These ridgelines are an experimental plot
+type. The example reads
+`tensorboard-histograms/`, a distribution logged with `tf.summary.histogram`
+every four steps, whose center drifts right and whose spread widens.
+
+```{python}
+#| warning: false
+#| fig-alt: Ridgeline chart of the activations histogram, one ridge per step from step 0 at the bottom to step 36 at the top
+(activations, constant) = maidr.read_tensorboard_histograms("tensorboard-histograms")
+maidr.show(activations)
+```
+
+### Hyperparameter Sweep as Parallel Coordinates [experimental]
+
+The first chart `maidr.read_tensorboard_hparams()` returns is the sweep's
+parallel coordinates: one line per session across an axis for each
+hyperparameter and then each metric. Right and left move along one session's
+axes, each value read in its own units; up and down move to another session.
+A hyperparameter that is a word or a yes-or-no is placed by its position among
+the values tried, and its axis says which is which, such as
+*optimizer (0 adam, 1 sgd)*. Parallel coordinates are an experimental plot
+type.
+
+```{python}
+#| warning: false
+#| fig-alt: Parallel coordinates of four sessions across the learning rate, optimizer, units, dropout, accuracy and validation loss
+maidr.show(parallel)
+```
+
+### Model Graph [experimental]
+
+`maidr.read_tensorboard_graph()` reads what TensorBoard's Graphs dashboard
+shows under its *Keras* tag: the model Keras's `TensorBoard` callback logs
+with `write_graph=True`, its default. One chart per run that logged a model,
+drawn as [`maidr.keras.plot_model()`](examples-keras.qmd#model-graph-experimental)
+draws it: one box per layer, top to bottom from the inputs, with an arrow from
+each layer to the layers called on its output. Left and right walk the layers
+in the order data flows through them; the Inputs and Outputs rotor units
+follow the arrows. `expand_nested=True` opens a model used as a layer into a
+scope of its own layers. The example reads `tensorboard-graph/`, a small
+functional model with a residual block and a skip connection around it,
+trained for one epoch.
+
+```{python}
+#| warning: false
+#| fig-alt: Directed graph of a model's six layers, top to bottom, with a residual block framed in the middle and a skip connection around it into an Add layer
+(graph,) = maidr.read_tensorboard_graph("tensorboard-graph", expand_nested=True)
+maidr.show(graph)
+```
+
+Only Keras's own record of the model is read, not the op-level graph
+TensorFlow can log beside it, which lists every operation and runs to
+hundreds of nodes for a few layers. A directed graph is an experimental plot
+type.

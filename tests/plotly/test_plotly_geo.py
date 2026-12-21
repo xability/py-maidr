@@ -29,7 +29,7 @@ import pytest
 
 # `plotly` is an optional extra; guard it the way the rest of this directory
 # does, so a minimal install skips rather than failing at collection.
-plotly = pytest.importorskip("plotly")
+pytest.importorskip("plotly")
 
 import plotly.graph_objects as go  # noqa: E402
 from plotly.subplots import make_subplots  # noqa: E402
@@ -66,7 +66,7 @@ def _placed(layer: dict) -> list[tuple]:
 def test_a_map_of_markers_is_read_rather_than_registering_nothing(trace) -> None:
     """The reproduction, across the three spellings of one chart.
 
-    `scattermapbox` is deprecated in favour of `scattermap`, but plotly still
+    `scattermapbox` is deprecated in favor of `scattermap`, but plotly still
     draws it and figures in the wild still use it, so it is read too.
     """
     (layer,) = _layers(go.Figure([trace]))
@@ -136,8 +136,8 @@ def test_a_density_map_carries_its_magnitude(trace) -> None:
     assert layer["axes"][MaidrKey.Z][MaidrKey.LABEL] == "Density"
 
 
-def test_a_density_map_takes_the_colour_bar_title_for_its_magnitude() -> None:
-    """The one thing the author may have written about what the colour means."""
+def test_a_density_map_takes_the_color_bar_title_for_its_magnitude() -> None:
+    """The one thing the author may have written about what the color means."""
     (layer,) = _layers(
         go.Figure(
             [
@@ -190,7 +190,7 @@ def test_a_trace_that_placed_no_marker_is_declined_rather_than_emitted_empty() -
 def test_a_marker_with_a_non_finite_coordinate_is_dropped_not_announced() -> None:
     """`json.dumps` writes `NaN` as a bare token, which `JSON.parse` rejects.
 
-    One such value stops the chart initialising at all (#427) -- and plotly
+    One such value stops the chart initializing at all (#427) -- and plotly
     draws nothing there either, so announcing it would put a place on the map
     the reader cannot be told anything about.
     """
@@ -206,12 +206,15 @@ def test_a_marker_with_a_non_finite_coordinate_is_dropped_not_announced() -> Non
 
 
 def test_a_map_ships_without_a_selector() -> None:
-    """The limit `PlotlyChoroplethPlot` already documents, for the same reason.
+    """A limit of these traces, no longer one borrowed from the choropleth.
 
-    Plotly fetches a projection's land geometry, and a tiled map's tiles, from
-    the network at render time, so what the markers are drawn as could not be
-    measured here. A highlight that lands on the wrong marker is worse than
-    none; the layer keeps its audio, braille and text (#640).
+    This used to cite `PlotlyChoroplethPlot`, which shipped without a
+    selector because the map could not be measured offline. It can be now,
+    and the choropleth is addressed (#640) -- so what is left is two limits
+    of these traces: the tiled markers paint to a GL base map and put no
+    mark in the SVG at all, and a `scattergeo`'s mark, which is in the SVG,
+    has not been measured. A selector that has never resolved would be a
+    guess, so the layer keeps its audio, braille and text and names nothing.
     """
     (layer,) = _layers(go.Figure([go.Scattergeo(lat=LAT, lon=LON)]))
 

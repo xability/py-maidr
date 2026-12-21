@@ -5,11 +5,44 @@ from maidr.core.enum.plot_type import PlotType
 from maidr.plotly.plotly_plot import PlotlyPlot, paired_axes
 
 
+def trace_bars(prefix: str, group: int | None) -> str:
+    """
+    The ``.trace.bars`` group a one-trace bar layer's selector starts from.
+
+    Plotly draws every bar and histogram trace of a subplot into one
+    ``g.barlayer``, one ``g.trace.bars`` per trace in declaration order
+    (see :func:`~maidr.plotly.candlestick.layer_position`). A selector that
+    names every group's bars then names the other traces' bars too: measured
+    in Chromium, a ``go.Bar`` beside a histogram, and two bars overlaid,
+    resolved to more bars than the layer has points, and maidr.js outlined
+    none of them.
+
+    Parameters
+    ----------
+    prefix : str
+        The subplot's CSS prefix.
+    group : int or None
+        The trace's one-based place among the subplot's ``.trace.bars``
+        groups, or ``None`` where it is the only one.
+
+    Returns
+    -------
+    str
+        The selector of the group, or of every group where it is alone.
+    """
+    base = f"{prefix}.barlayer .trace.bars"
+    return base if group is None else f"{base}:nth-of-type({group})"
+
+
 class PlotlyBarPlot(PlotlyPlot):
     """Extract data from a Plotly bar trace."""
 
     def __init__(self, trace: dict, layout: dict, **kwargs: str) -> None:
         super().__init__(trace, layout, PlotType.BAR, **kwargs)
+        # This trace's one-based place among the subplot's `.trace.bars`
+        # groups, set where another trace draws into the same `barlayer`;
+        # see `trace_bars`.
+        self.trace_group: int | None = None
 
         # Where each drawn bar sits in the trace's own arrays, when
         # ``categoryorder`` puts the two in different orders. Filled by
@@ -43,7 +76,7 @@ class PlotlyBarPlot(PlotlyPlot):
         better of the two failures, and it only arises on a chart that
         declares an order.
         """
-        prefix = f"{self._subplot_css_prefix()}.barlayer .trace.bars"
+        prefix = trace_bars(self._subplot_css_prefix(), self.trace_group)
         if self._drawn is None:
             return f"{prefix} .point > path"
         return [
@@ -51,7 +84,7 @@ class PlotlyBarPlot(PlotlyPlot):
         ]
 
     def render(self) -> dict:
-        """Add ``orientation`` to the base schema.
+        """Add ``orientation`` to the base schema, and keep a length of time one.
 
         `paired_axes` is symmetric, so a horizontal bar's measure already
         arrives in ``x`` -- which is the arrangement the core wants, but only
@@ -65,9 +98,16 @@ class PlotlyBarPlot(PlotlyPlot):
         its trace extends this one in the core.
         """
         schema = super().render()
-        schema[MaidrKey.ORIENTATION] = (
-            "horz" if self._trace.get("orientation") == "h" else "vert"
-        )
+        horizontal = self._trace.get("orientation") == "h"
+        schema[MaidrKey.ORIENTATION] = "horz" if horizontal else "vert"
+        if self._trace.get("base") is not None:
+            # A bar with a base on a date axis runs from the base for its
+            # value, which is then a length of time in milliseconds
+            # (`px.timeline` draws these). A length is not a date, and read
+            # as one six hours came out as a day in 1970.
+            measure = schema[MaidrKey.AXES][MaidrKey.X if horizontal else MaidrKey.Y]
+            if (measure.get(MaidrKey.FORMAT) or {}).get("type") == "date":
+                del measure[MaidrKey.FORMAT]
         return schema
 
     def _extract_plot_data(self) -> list[dict]:

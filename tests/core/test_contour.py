@@ -1,11 +1,11 @@
 """`Axes.contour` draws a scalar field, and it was read as nothing.
 
 A contour is the one chart of its family whose value is a **number rather than
-a colour**. `QuadContourSet.levels` is the data the caller asked for and
+a color**. `QuadContourSet.levels` is the data the caller asked for and
 `get_paths()` returns one path per level, so both halves invert exactly and
 nothing has to be recovered from a fill -- which is precisely what left the
 same chart unread in the Observable adapter (xability/maidr#1084), where a
-contour keeps its magnitude only in a continuous colour.
+contour keeps its magnitude only in a continuous color.
 
 Two things about the drawing had to be decided rather than assumed.
 
@@ -18,8 +18,12 @@ defect xability/maidr#1079 describes for a gappy line.
 **A filled contour is a different chart.** `contourf` draws the bands *between*
 levels: three levels give two paths, and each outline runs along two different
 level curves stitched together. Announcing one as "the 0.2 contour" would be
-right for half of its points, so it is declined -- and so is a filled bivariate
-`kdeplot`, for the same reason.
+right for half of its points, so it is declined.
+
+A filled bivariate `kdeplot` was declined with it, and is read now -- not from
+its bands, which are as unreadable as ever, but from the density grid seaborn
+drew them from, whose level curves are the ones the unfilled spelling draws.
+`tests/core/plot/test_filled_bivariate_kde.py` pins that reading.
 """
 
 from __future__ import annotations
@@ -80,7 +84,7 @@ def test_a_contour_is_read_as_the_field_it_draws():
 
 def test_every_curve_carries_the_level_it_runs_at():
     # The levels are the ones the caller asked for, taken off `.levels` rather
-    # than inverted from a fill colour.
+    # than inverted from a fill color.
     fig, ax = plt.subplots()
 
     ax.contour(*_field(), levels=[0.2, 0.5, 0.8])
@@ -94,7 +98,7 @@ def test_every_curve_carries_the_level_it_runs_at():
 
 
 def test_the_curves_run_where_the_field_reaches_that_value():
-    # A gaussian bump centred on the origin: the 0.5 contour is the circle of
+    # A gaussian bump centered on the origin: the 0.5 contour is the circle of
     # radius sqrt(-ln 0.5), which every point on that curve sits on.
     fig, ax = plt.subplots()
 
@@ -241,12 +245,20 @@ def test_a_bivariate_kdeplot_is_read_as_the_field_it_draws():
     assert len({curve[0]["level"] for curve in _series(fig)}) > 1
 
 
-def test_a_filled_bivariate_kdeplot_is_declined():
+def test_a_filled_bivariate_kdeplot_reads_the_curves_of_the_unfilled_one():
+    # This pinned a decline: `fill=True` draws with `contourf`, whose bands
+    # are not level curves, so the chart registered nothing. The bands are
+    # still not read. seaborn hands `contourf` the density grid and the
+    # levels, and the level curves of that grid are what `fill=False` draws,
+    # so those are read instead (`maidr/patch/filled_density.py`).
     fig, ax = plt.subplots()
-
     sns.kdeplot(data=_joint(), x="a", y="b", fill=True, ax=ax)
 
-    assert _layers(fig) == []
+    lines, line_ax = plt.subplots()
+    sns.kdeplot(data=_joint(), x="a", y="b", ax=line_ax)
+
+    assert [layer.type for layer in _layers(fig)] == [PlotType.CONTOUR]
+    assert _series(fig) == _series(lines)
 
 
 @pytest.mark.parametrize("fill", [False, True])

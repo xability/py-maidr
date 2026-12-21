@@ -1,12 +1,26 @@
 from __future__ import annotations
 
 import math
+from datetime import date
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
+from maidr.plotly.date_bins import (
+    date_bin_assignment,
+    date_bin_edges,
+    date_options,
+    instants,
+    more_dates,
+    placed_unread,
+)
+from maidr.plotly.bar import trace_bars
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list
+
+if TYPE_CHECKING:
+    from maidr.plotly.bin_groups import BinGroups
 
 
 def _plotly_round_up(val: float, array: list[float], reverse: bool = False) -> float:
@@ -35,7 +49,9 @@ def _plotly_round_up(val: float, array: list[float], reverse: bool = False) -> f
     return array[lo]
 
 
-def _plotly_default_size0(arr: np.ndarray, *, is_2d: bool = False) -> float:
+def _plotly_default_size0(
+    arr: np.ndarray, *, is_2d: bool = False, sample_size: int | None = None
+) -> float:
     """Compute the default rough bin size when ``nbinsx`` is not given.
 
     Mirrors the logic in Plotly.js ``axes.autoBin`` (the ``else`` branch
@@ -49,18 +65,26 @@ def _plotly_default_size0(arr: np.ndarray, *, is_2d: bool = False) -> float:
     Parameters
     ----------
     arr : np.ndarray
-        The raw data values.
+        The finite data values.
     is_2d : bool, default False
         Bin an axis of a **two-dimensional** histogram, which plotly bins
         more coarsely: the sample-size exponent is ``0.25`` rather than
         ``0.4``, which is `autoBin`'s own ``is2d`` flag and the only thing
         that differs between the two. Measured against the browser on eight
         axes across four figures -- gaussian, uniform, a six-value sample and
-        a normalised one -- ``0.4`` matched none of them and ``0.25`` matched
+        a normalized one -- ``0.4`` matched none of them and ``0.25`` matched
         all eight.
+    sample_size : int, optional
+        How long the sample was *before* its blanks were dropped, for the
+        exponent alone. That is the one place plotly reads the whole array:
+        ``distinctVals`` sorts the blanks to the end and stops short of them,
+        and ``stdev`` divides by the numeric count, but the ``n`` in
+        ``n ** 0.4`` is ``data.length`` as given. Defaults to the length of
+        *arr*, which is the same number for a sample with no blanks.
     """
     sorted_arr = np.sort(arr)
     n = len(sorted_arr)
+    n_total = sample_size or n
     if n < 2:
         return 1.0
 
@@ -82,7 +106,7 @@ def _plotly_default_size0(arr: np.ndarray, *, is_2d: bool = False) -> float:
 
     # size0 = max(minSize, 2 * stdev / n^(is2d ? 0.25 : 0.4))
     stdev = float(np.std(arr, ddof=0))
-    size0 = max(min_size, 2 * stdev / (n ** (0.25 if is_2d else 0.4)))
+    size0 = max(min_size, 2 * stdev / (n_total ** (0.25 if is_2d else 0.4)))
 
     if not np.isfinite(size0) or size0 <= 0:
         return 1.0
@@ -173,6 +197,12 @@ def _auto_shift_bins(
     start across a spread of samples and widths, which would otherwise be
     rediscovered by hand the next time this function is touched.
 
+    The three counts the branches consume are taken elementwise in numpy
+    rather than by the per-sample loop plotly writes, which cost ~100 ms per
+    50k samples and was most of a histogram's render (#701). The arithmetic
+    is the same IEEE operations the loop performed, in the same order, so the
+    counts -- and the start -- are bit-identical to the loop's.
+
     Parameters
     ----------
     bin_start : float
@@ -186,20 +216,22 @@ def _auto_shift_bins(
     data_max : float
         Maximum data value.
     """
-    edge_count = 0
-    mid_count = 0
-    int_count = 0
-
-    def near_edge(v: float) -> bool:
+    def near_edge(v: float | np.ndarray) -> bool | np.ndarray:
         return (1 + (v - bin_start) * 100 / dtick) % 100 < 2
 
-    for v in data:
-        if v % 1 == 0:
-            int_count += 1
-        if near_edge(v):
-            edge_count += 1
-        if near_edge(v + dtick / 2):
-            mid_count += 1
+    # Plotly's per-sample loop as three elementwise predicates. Iterating an
+    # ndarray already handed the loop `np.float64` scalars, so these are the
+    # operations it performed and the counts must stay bit-identical to its
+    # -- `test_plotly_histogram_bins.py` pins them against a copy of the
+    # loop. `near_edge` stays a closure because the scalar `data_min` and
+    # `data_max` checks below read it too. `invalid` is ignored so a `nan`
+    # sample -- which fails every predicate and still counts in `n`, as it
+    # did in the loop -- does not put a RuntimeWarning on a render.
+    data = np.asarray(data, dtype=float)
+    with np.errstate(invalid="ignore"):
+        int_count = int(np.count_nonzero(data % 1 == 0))
+        edge_count = int(np.count_nonzero(near_edge(data)))
+        mid_count = int(np.count_nonzero(near_edge(data + dtick / 2)))
 
     n = len(data)
     if n == 0:
@@ -310,7 +342,7 @@ def as_numeric(values: list) -> np.ndarray:
     the aggregate. Plotly does not error on that -- it drops them -- so a
     plain ``np.array(..., dtype=float)`` would raise where the chart renders.
 
-    ``nan`` rather than ``0`` because that is the measured behaviour:
+    ``nan`` rather than ``0`` because that is the measured behavior:
     :func:`aggregate_bins` drops them, and a bin holding ``['z', 'w', 8]``
     averages to 8.
     """
@@ -435,7 +467,7 @@ def apply_histnorm(
     widths : np.ndarray
         Per-bin widths, aligned with *values*.
     histnorm : str | None
-        Plotly's ``histnorm``. Anything falsy or unrecognised leaves the
+        Plotly's ``histnorm``. Anything falsy or unrecognized leaves the
         values alone, matching plotly's own handling of an unset attribute.
 
     Returns
@@ -517,6 +549,55 @@ def _occupied_span(counts: np.ndarray) -> tuple[int | None, int | None]:
     return int(occupied[0]), int(occupied[-1])
 
 
+def is_temporal_sample(values: Any, axis_type: Any = None) -> bool:
+    """Whether plotly bins *values* along a date axis.
+
+    An axis the layout declares a date axis is one. An axis whose type is
+    left to plotly is one when the values are dates: a ``datetime64``
+    array, ``date`` or ``datetime`` objects (``pandas.Timestamp`` is one),
+    or strings of which plotly reads more than twice as many as dates as it
+    reads as numbers (its ``moreDates``). An axis declared of another type
+    is not one.
+
+    Read off the trace's array as ``to_dict`` handed it over, rather than
+    after :func:`~maidr.plotly.plotly_plot.as_list` has spelled a
+    ``datetime64`` array as ISO strings.
+
+    Parameters
+    ----------
+    values : Any
+        A trace's binned array: a numpy array, a list, a typed-array spec,
+        or ``None``.
+    axis_type : Any
+        The ``type`` the layout declares for the binned axis, if any.
+
+    Returns
+    -------
+    bool
+        True when plotly draws the sample on a date axis.
+    """
+    if values is None or isinstance(values, (dict, str)):
+        return False
+    if axis_type not in (None, "-", "date"):
+        return False
+    if isinstance(values, np.ndarray):
+        if values.dtype.kind == "M":
+            return True
+        # Only an object or a string array can hold a date; the check per
+        # entry below is not worth walking a numeric one for.
+        if values.dtype.kind not in "OU":
+            return False
+    try:
+        entries = list(values)
+    except TypeError:
+        return False
+    if any(isinstance(value, (date, np.datetime64)) for value in entries):
+        return True
+    if not any(isinstance(value, str) for value in entries):
+        return False
+    return axis_type == "date" or more_dates(entries)
+
+
 def binned_axis(trace: dict) -> str:
     """Return which of ``x``/``y`` plotly bins for *trace*.
 
@@ -542,7 +623,7 @@ def binned_axis(trace: dict) -> str:
 
     So an explicit ``orientation`` wins outright, and only in its absence does
     the presence of the arrays decide. The last row is the one that settles
-    the precedence: plotly honours the attribute and bins the *absent* ``y``,
+    the precedence: plotly honors the attribute and bins the *absent* ``y``,
     drawing an empty trace rather than falling back to ``x``.
 
     Parameters
@@ -566,9 +647,60 @@ def binned_axis(trace: dict) -> str:
 class PlotlyHistogramPlot(PlotlyPlot):
     """Extract data from a Plotly histogram trace."""
 
-    def __init__(self, trace: dict, layout: dict, **kwargs: str) -> None:
+    def __init__(
+        self,
+        trace: dict,
+        layout: dict,
+        *,
+        bin_groups: BinGroups | None = None,
+        **kwargs: str,
+    ) -> None:
+        """
+        Parameters
+        ----------
+        trace : dict
+            A plotly ``histogram`` trace dictionary.
+        layout : dict
+            The figure's layout dictionary.
+        bin_groups : BinGroups, optional
+            The figure's bin groups. A trace that shares one with other
+            traces is binned on the grid plotly works out from all of them;
+            without it, or alone in its group, on its own samples.
+        **kwargs : str
+            The subplot's axis names.
+        """
         super().__init__(trace, layout, PlotType.HIST, **kwargs)
         self._binned = binned_axis(trace)
+        self._bin_groups = bin_groups
+        # This trace's one-based place among the subplot's `.trace.bars`
+        # groups, set where another trace draws into the same `barlayer`;
+        # see `maidr.plotly.bar.trace_bars`.
+        self.trace_group: int | None = None
+        # How the bins of a sample of dates are read back as dates. Set by
+        # `_extract_plot_data`, which `render()` runs before the axes.
+        self._date_options: dict[str, Any] | None = None
+
+    def _is_temporal(self) -> bool:
+        """Whether plotly bins this trace's sample along a date axis."""
+        axis_name = self._yaxis_name if self._horizontal else self._xaxis_name
+        axis = self._layout.get(axis_name)
+        axis_type = axis.get("type") if isinstance(axis, dict) else None
+        return is_temporal_sample(self._trace.get(self._binned), axis_type)
+
+    def _extract_axes_data(self) -> dict:
+        """The axes, the binned one read as dates where the bins are dates.
+
+        A bin edge of a sample of dates is held as epoch milliseconds of the
+        wall-clock time plotly draws it at, so its format reads it in UTC.
+        """
+        axes = super()._extract_axes_data()
+        if self._date_options is not None:
+            binned = MaidrKey.Y if self._horizontal else MaidrKey.X
+            axes[binned][MaidrKey.FORMAT] = {
+                "type": "date",
+                "dateOptions": dict(self._date_options),
+            }
+        return axes
 
     @property
     def _horizontal(self) -> bool:
@@ -587,7 +719,8 @@ class PlotlyHistogramPlot(PlotlyPlot):
         return schema
 
     def _get_selector(self) -> str:
-        return f"{self._subplot_css_prefix()}.barlayer .trace.bars .point > path"
+        group = trace_bars(self._subplot_css_prefix(), self.trace_group)
+        return f"{group} .point > path"
 
     @staticmethod
     def _bin_assignment(arr: np.ndarray, bin_edges: np.ndarray) -> np.ndarray:
@@ -639,18 +772,44 @@ class PlotlyHistogramPlot(PlotlyPlot):
         if values is None:
             return []
 
-        # Detect categorical (string) data — Plotly renders these as
-        # count bar charts.  Mirror how seaborn countplot is handled:
-        # produce type "bar" data with category counts.
-        try:
-            arr = np.array(values, dtype=float)
-        except (ValueError, TypeError):
-            return self._extract_categorical_data(values)
+        if self._is_temporal():
+            arr = instants(values)
+            # A date this does not read the way plotly does -- a two-digit
+            # year, a number, a calendar other than the Gregorian one --
+            # would be left out of a count plotly makes with it, so the layer
+            # is declined rather than miscounted.
+            calendar = self._trace.get(f"{self._binned}calendar")
+            if placed_unread(values, arr) or calendar not in (None, "gregorian"):
+                return []
+            bin_edges = self._shared_edges()
+            if bin_edges is None:
+                bin_edges = date_bin_edges(
+                    arr,
+                    self._trace.get(f"{self._binned}bins", None),
+                    self._trace.get(f"nbins{self._binned}", None),
+                )
+            if len(bin_edges) < 2:
+                return []
+            assignment = date_bin_assignment(arr, bin_edges)
+            self._date_options = date_options(bin_edges)
+        else:
+            # Detect categorical (string) data — Plotly renders these as
+            # count bar charts.  Mirror how seaborn countplot is handled:
+            # produce type "bar" data with category counts.
+            try:
+                arr = np.array(values, dtype=float)
+            except (ValueError, TypeError):
+                return self._extract_categorical_data(values)
 
-        bin_edges = self._compute_bin_edges(arr)
-        if len(bin_edges) < 2:
-            return []
-        counts = self._bin_counts(arr, bin_edges)
+            bin_edges = self._shared_edges()
+            if bin_edges is None:
+                bin_edges = self._compute_bin_edges(arr)
+            if len(bin_edges) < 2:
+                return []
+            assignment = self._bin_assignment(arr, bin_edges)
+        counts = np.bincount(
+            assignment[assignment >= 0], minlength=len(bin_edges) - 1
+        )
 
         # Trimmed on the raw counts rather than the rescaled values, because
         # that is what "a bin nothing landed in" means. Every rescaling below
@@ -668,7 +827,7 @@ class PlotlyHistogramPlot(PlotlyPlot):
             measured = counts.astype(float)
         else:
             measured, present = aggregate_bins(
-                self._bin_assignment(arr, bin_edges),
+                assignment,
                 as_numeric(raw_values),
                 len(counts),
                 histfunc,
@@ -791,6 +950,15 @@ class PlotlyHistogramPlot(PlotlyPlot):
             for cat, value in zip(grouped, measured)
         ]
 
+    def _shared_edges(self) -> np.ndarray | None:
+        """The edges of this trace's bin group, or None when it bins alone.
+
+        See :class:`~maidr.plotly.bin_groups.BinGroups`.
+        """
+        if self._bin_groups is None:
+            return None
+        return self._bin_groups.shared_edges(self._trace, self._binned)
+
     def _compute_bin_edges(self, arr: np.ndarray) -> np.ndarray:
         """This trace's own bin edges. See :func:`compute_bin_edges`."""
         return compute_bin_edges(
@@ -821,36 +989,56 @@ def compute_bin_edges(
     ``go.Histogram(y=v, xbins=dict(size=2))`` autobins to 13 bins of 0.5
     exactly as if no spec were given, and ``go.Histogram(x=v,
     ybins=dict(size=2))`` does the same. Reading ``xbins`` for every trace
-    would have honoured a spec plotly discards and missed the one it uses.
+    would have honored a spec plotly discards and missed the one it uses.
+
+    A blank in the sample -- a ``None`` or a ``NaN``, which plotly draws
+    around -- is no observation, and the grid is worked out from the values
+    that are. ``min``/``max``, ``distinctVals`` and ``stdev`` all skip a blank
+    in plotly.js, and ``autoShiftNumericBins`` **subtracts the blanks from
+    its length** before every threshold it tests: the bundle counts them in
+    the same pass as the integers (``t[c]%1===0?s++:zh(t[c])||l++``), takes
+    ``f=t.length-l``, and reads ``s===f``, ``f*.1`` and ``f*.3`` off that
+    ``f``. So the finite sample is what it is handed here, and the one term
+    that does see the whole length is the automatic width's exponent -- see
+    :func:`_plotly_default_size0`. Read off the whole array instead, the
+    minimum was ``NaN`` and the first ``ceil`` of it raised out of a figure
+    plotly draws (#699). For a sample with no blanks every intermediate is
+    the same number, so its grid is unchanged. A sample of nothing but blanks
+    draws no bars, and comes back as no edges at all.
 
     Parameters
     ----------
     arr : np.ndarray
-        The raw data values.
+        The raw data values, blanks included.
     is_2d : bool, default False
         Bin one axis of a ``histogram2d``, which changes only the sample-size
         exponent of the automatic width -- see :func:`_plotly_default_size0`.
-        An explicit ``size`` or ``nbins`` is honoured identically either way,
+        An explicit ``size`` or ``nbins`` is honored identically either way,
         which is why this reaches no further than that one branch.
 
     Returns
     -------
     np.ndarray
-        Bin edges matching what Plotly renders.
+        Bin edges matching what Plotly renders; empty when it renders none.
     """
     named = bins if isinstance(bins, dict) else {}
-    data_min, data_max = float(arr.min()), float(arr.max())
+    finite = arr[np.isfinite(arr)]
+    if not finite.size:
+        return np.array([])
+    data_min, data_max = float(finite.min()), float(finite.max())
     data_range = data_max - data_min
     # A sample with no spread and nothing said about it: one bin around the
     # single value, which is what plotly draws (measured -- a run of 3s is
     # binned from 2.5 to 3.5). With something said about it there is a spec
-    # to honour, and the width below answers 1 for a zero range anyway.
+    # to honor, and the width below answers 1 for a zero range anyway.
     if data_range == 0 and not named:
         return np.array([data_min - 0.5, data_max + 0.5])
 
     # 1. The width: the author's, the one an `nbins` hint rounds up to, or
     #    the automatic one -- see :func:`_bin_size`.
-    size = _bin_size(arr, named, nbins, data_range, is_2d=is_2d)
+    size = _bin_size(
+        finite, named, nbins, data_range, is_2d=is_2d, sample_size=arr.size
+    )
     if size <= 0:
         # Only a *negative* explicit width reaches here -- a zero one is read
         # as an absence above. Plotly draws something for it rather than
@@ -861,7 +1049,7 @@ def compute_bin_edges(
         # drawing ten, which is the outcome #636 settled against.
         return np.array([])
 
-    # 2. The start. An explicit one is honoured verbatim -- and honoured
+    # 2. The start. An explicit one is honored verbatim -- and honored
     #    *whether or not* a size came with it, which is what #650 was about:
     #    reading it only alongside a size left `xbins={"start": 0.5}` binned
     #    from the automatic -0.5, five bars announced as six and not one of
@@ -875,7 +1063,11 @@ def compute_bin_edges(
         start = float(named["start"])
     else:
         start = _auto_shift_bins(
-            math.ceil(data_min / size) * size - size, arr, size, data_min, data_max
+            math.ceil(data_min / size) * size - size,
+            finite,
+            size,
+            data_min,
+            data_max,
         )
 
     # 3. How many bins. Plotly steps from `start` while the *bin's own*
@@ -910,6 +1102,7 @@ def _bin_size(
     data_range: float,
     *,
     is_2d: bool,
+    sample_size: int | None = None,
 ) -> float:
     """The bin width plotly settles on, before any start or end is applied.
 
@@ -939,5 +1132,6 @@ def _bin_size(
     # differently.
     if nbins is not None and "size" not in named:
         return _plotly_dtick(data_range / max(1, nbins))
-    return _plotly_dtick(_plotly_default_size0(arr, is_2d=is_2d))
-
+    return _plotly_dtick(
+        _plotly_default_size0(arr, is_2d=is_2d, sample_size=sample_size)
+    )

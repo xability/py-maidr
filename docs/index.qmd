@@ -1,12 +1,120 @@
 ---
 title: "py-maidr: Accessible Data Visualization for Python"
-description: "Make matplotlib, seaborn, plotly, and altair charts accessible to blind and low-vision users with sonification, braille, text, and AI chat modalities."
+# Quarto appends the site title ("py-maidr") to <title>, so the browser title
+# is built from this shorter form to avoid "py-maidr ... - py-maidr".
+pagetitle: "Accessible Data Visualization for Python"
+# Social previews should still carry the brand once; Quarto otherwise derives
+# og:title and twitter:title from pagetitle.
+open-graph:
+  title: "py-maidr: Accessible Data Visualization for Python"
+twitter-card:
+  title: "py-maidr: Accessible Data Visualization for Python"
+description: "Make matplotlib, seaborn, Plotly, Bokeh, plotnine, and Altair plots accessible to blind and low-vision users via sonification, braille, text, and AI chat. Python binding of MAIDR."
 jupyter: python3
 # aliases:
   # - ../index.html
 html-table-processing: none
 filters:
   - line-highlight
+# Structured data that only this page may carry, because only this page shows
+# the papers (Cite py-maidr) and the maintainers (Governance). The site-wide
+# graph in _quarto.yml defines the Organization, the software and the WebSite;
+# the software node below merges into it by @id.
+include-in-header:
+  - text: |
+      <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebPage",
+            "@id": "https://py.maidr.ai/#webpage",
+            "url": "https://py.maidr.ai/",
+            "name": "py-maidr: Accessible Data Visualization for Python",
+            "isPartOf": {"@id": "https://py.maidr.ai/#website"},
+            "about": {"@id": "https://py.maidr.ai/#software"},
+            "mainEntity": {"@id": "https://py.maidr.ai/#software"},
+            "relatedLink": ["https://maidr.ai/", "https://r.maidr.ai/"]
+          },
+          {
+            "@type": ["SoftwareSourceCode", "SoftwareApplication"],
+            "@id": "https://py.maidr.ai/#software",
+            "name": "py-maidr",
+            "url": "https://py.maidr.ai/",
+            "maintainer": [
+              {"@id": "https://maidr.ai/#jooyoung-seo"},
+              {"@id": "https://py.maidr.ai/#saairam-venkatesh"}
+            ],
+            "citation": [
+              {"@id": "https://doi.org/10.1145/3613904.3642730"},
+              {"@id": "https://doi.org/10.2312/eved.20241053"}
+            ]
+          },
+          {
+            "@type": "Person",
+            "@id": "https://maidr.ai/#jooyoung-seo",
+            "name": "JooYoung Seo",
+            "url": "https://ischool.illinois.edu/people/jooyoung-seo",
+            "affiliation": {"@id": "https://maidr.ai/#organization"},
+            "sameAs": [
+              "https://github.com/jooyoungseo",
+              "https://scholar.google.com/citations?user=c0x8E5YAAAAJ",
+              "https://www.linkedin.com/in/jooyoungseo"
+            ]
+          },
+          {
+            "@type": "Person",
+            "@id": "https://py.maidr.ai/#saairam-venkatesh",
+            "name": "Saairam Venkatesh",
+            "url": "https://github.com/SaaiVenkat",
+            "sameAs": ["https://github.com/SaaiVenkat"]
+          },
+          {
+            "@type": "ScholarlyArticle",
+            "@id": "https://doi.org/10.1145/3613904.3642730",
+            "name": "MAIDR: Making Statistical Visualizations Accessible with Multimodal Data Representation",
+            "author": [
+              {"@id": "https://maidr.ai/#jooyoung-seo"},
+              {"@type": "Person", "name": "Yilin Xia"},
+              {"@type": "Person", "name": "Bongshin Lee"},
+              {"@type": "Person", "name": "Sean Mccurry"},
+              {"@type": "Person", "name": "Yu Jun Yam"}
+            ],
+            "datePublished": "2024-05",
+            "isPartOf": {
+              "@type": "Book",
+              "name": "Proceedings of the CHI Conference on Human Factors in Computing Systems (CHI '24)",
+              "isbn": "9798400703300"
+            },
+            "publisher": {"@type": "Organization", "name": "Association for Computing Machinery"},
+            "identifier": "10.1145/3613904.3642730",
+            "url": "https://doi.org/10.1145/3613904.3642730"
+          },
+          {
+            "@type": "ScholarlyArticle",
+            "@id": "https://doi.org/10.2312/eved.20241053",
+            "name": "Designing Born-Accessible Courses in Data Science and Visualization: Challenges and Opportunities of a Remote Curriculum Taught by Blind Instructors to Blind Students",
+            "author": [
+              {"@id": "https://maidr.ai/#jooyoung-seo"},
+              {"@type": "Person", "name": "Sile O'Modhrain"},
+              {"@type": "Person", "name": "Yilin Xia"},
+              {"@type": "Person", "name": "Sanchita Kamath"},
+              {"@type": "Person", "name": "Bongshin Lee"},
+              {"@type": "Person", "name": "James M. Coughlan"}
+            ],
+            "datePublished": "2024",
+            "isPartOf": {
+              "@type": "Book",
+              "name": "EuroVis 2024 - Education Papers",
+              "isbn": "978-3-03868-257-8"
+            },
+            "publisher": {"@type": "Organization", "name": "The Eurographics Association"},
+            "identifier": "10.2312/eved.20241053",
+            "url": "https://doi.org/10.2312/eved.20241053"
+          }
+        ]
+      }
+      </script>
 ---
 
 <div align="center">
@@ -19,25 +127,21 @@ filters:
 _maidr: Data Insight for All_
 </div>
 
-Are you eager to uncover new insights from data science but frustrated by visual-only data representations? Do you want to make your data visualizations accessible to everyone, including those who are blind or low-vision? If so, **maidr** is for you!
+**py-maidr** (PyPI package `maidr`, pronounced "mader") is a Python library that makes **matplotlib**, **seaborn**, **Plotly**, **Bokeh**, **plotnine**, and **Altair** charts accessible to blind and low-vision users. After `import maidr`, `plt.show()` renders an interactive chart that can be explored by keyboard and read as _touchable_ (braille), _readable_ (text), _audible_ (sonification), and _conversational_ (AI chat) representations; `maidr.save_html()` exports the same chart as a standalone HTML file. py-maidr is the Python binding of [MAIDR](https://maidr.ai/), the Multimodal Access and Interactive Data Representation engine developed by the [(x)Ability Design Lab](https://xabilitylab.ischool.illinois.edu/) at the University of Illinois Urbana-Champaign; a sibling package, [maidr for R](https://r.maidr.ai/), brings the same accessibility layer to ggplot2 and base R graphics.
 
-**maidr** (pronounced as 'mader') is an accessible framework for multimodal data representation. With maidr, blind and sighted users can easily augment data visualizations into _touchable_ (Braille), _readable_ (text), _audible_ (sonification), and _conversational_ (AI) formats.
-
-To learn more about maidr framework and its scientific background, please visit [the original maidr JavaScript engine repo](https://github.com/xability/maidr).
-
-The following summarizes the key features and design principles of Py maidr:
+The following summarizes the key features and design principles of py-maidr:
 
 1. Accessibility: maidr is designed to be accessible to both blind and sighted users from the ground up. Beyond the passive consumption level, blind users can also independently create, modify, and share data visualizations with others.
 
 2. Inclusivity: maidr does not pursue a special version for blind users. Instead, it provides a unified interface that supports both visual and non-visual data exploration. This way, blind and sighted users can work together on the same data science projects.
 
-3. Integration: maidr seamlessly integrates with the popular and mainstream data science environments  (e.g., Python, pandas, and NumPy) as well as data visualization libraries in Python like **matplotlib** and **seaborn**.
+3. Integration: maidr seamlessly integrates with the popular and mainstream data science environments (e.g., Python, pandas, and NumPy) as well as data visualization libraries in Python such as **matplotlib** and **seaborn**.
 
 4. Unintrusiveness: maidr does not require changes to existing core data visualization code. Without needing to reconstruct an accessible version separately, you can just `import maidr` and call `plt.show()` as usual — maidr's custom backend automatically renders your plots accessibly. Blind and sighted users can use and share the same visualization codebase in their shared data science projects.
 
 5. Synchronization: maidr treats visualization as one of the multimodal data representations and ensures that all representations (e.g., visual, tactile, textual, audible) cursor and braille routing key positions are synchronized across different modalities.
 
-6. Reactivity: maidr supports widely adopted reactive and interactive computing including Jupyter Notebooks, Jupyter Labs, Google Colab, Streamlit dashboard, and Shiny dashboard. maidr also supports interactive computing inside code editors, such as Visual Studio Code.
+6. Reactivity: maidr supports widely adopted reactive and interactive computing including Jupyter Notebook, JupyterLab, Google Colab, Streamlit dashboard, Shiny dashboard, and Gradio app. maidr also supports interactive computing inside code editors, such as Visual Studio Code.
 
 7. Reproducibility: maidr supports the generation of accessible data visualizations as part of the reproducible data science workflow with [Quarto scientific publishing system](https://quarto.org/). You can easily create accessible data representations within your reproducible reports, website blogs, slides, e-books, dashboards, and more.
 
@@ -47,9 +151,14 @@ Our core philosophy is to make data science accessible to everyone, regardless o
 
 ## Supported Data Visualization Libraries
 
-We currently support the following data visualization libraries in Python:, and we are working on adding support for more libraries in the future:
+We currently support the following data visualization libraries in Python, and we are working on adding support for more libraries in the future. A plot
+type marked **[experimental]** below is a prototype that may change without a
+deprecation period; a type with no mark is stable (see
+[Plot Type Stability](stability.qmd)).
 
 ### Matplotlib
+
+#### Stable {#matplotlib-stable}
 
 * One-factor bar plot having one x (categorical) and one y (numerical/count) axis.
 
@@ -61,11 +170,11 @@ We currently support the following data visualization libraries in Python:, and 
 
 * KDE (Kernel Density Estimation) plot having one x (numerical) and one y (density) axis showing probability density curves.
 
-* Single line plot having one x (numerical) and one y (numerical) axis.
+* Single-line plot having one x (numerical) and one y (numerical) axis.
 
 * Multi-line plot having one x (numerical) and one y (numerical) axis with multiple data series on the same axes.
 
-* Step plot having one x (numerical) and one y (numerical or ordinal) axis, for piecewise-constant values that are held over an interval and then jump — e.g. a hypnogram of sleep stage against time. Named y tick labels are announced as level names in place of the numeric level. Recognised from matplotlib's `drawstyle="steps-*"` (including `ax.step()`), Plotly's `line_shape`, and Altair's `interpolate`.
+* Step plot having one x (numerical) and one y (numerical or ordinal) axis, for piecewise-constant values that are held over an interval and then jump — e.g. a hypnogram of sleep stage against time. Named y tick labels are announced as level names in place of the numeric level. Recognized from matplotlib's `drawstyle="steps-*"` (including `ax.step()`), Plotly's `line_shape`, and Altair's `interpolate`.
 
 * Vertical box plot having one x (categorical) and one y (numerical) axis.
 
@@ -77,9 +186,7 @@ We currently support the following data visualization libraries in Python:, and 
 
 * Heatmap having one x (categorical) and one y (categorical) and z (numerical) axis.
 
-* Hexbin plot (`ax.hexbin()`) having one x (numerical) and one y (numerical) axis and a z axis carrying what the fill encodes — each hexagon's count by default, the reduction of `C` when one is given, or the count's interval when `bins` is a number. Read as a lattice of counted cells, one row at a time; because hexagons tessellate by offsetting alternate rows, each bin is announced by its centre rather than by a column index.
-
-* Filled area plot (`ax.stackplot()`, `ax.fill_between()`, `ax.fill_betweenx()`) having one x (numerical) and one y (numerical) axis. A band drawn from the baseline to a curve reads as an area; several stacked bands read as a stacked area, with each band's own value announced alongside the running total. A band drawn *between two curves* is not read as an area, since its content is the gap rather than either edge.
+* Clustered heatmap (`sns.clustermap()`): the heatmap in its clustered order, every row and column named, with the row and column dendrograms each read as a tree [experimental] — a cluster announced by the first and last row or column it spans and the distance it merged at. The color strips `clustermap` can draw are not read.
 
 * Scatter plot having one x (numerical) and one y (numerical) axis.
 
@@ -87,11 +194,23 @@ We currently support the following data visualization libraries in Python:, and 
 
 * Candlestick chart having one x (time/date) and four y (numerical) axes (open, high, low, close) for financial data visualization (using mplfinance).
 
-* Multi-layered plots combining different plot types on the same figure with shared axes.
+* Multi-layer plots combining different plot types on the same figure with shared axes.
 
 * Multi-panel plots (subplots) with multiple charts in a grid layout having independent axes.
 
 * Facet plots showing the same chart type across different data subsets with shared axis scales.
+
+#### Experimental {#matplotlib-experimental}
+
+These may change without a deprecation period; see [Plot Type Stability](stability.qmd).
+
+* Hexbin plot [experimental] (`ax.hexbin()`) having one x (numerical) and one y (numerical) axis and a z axis carrying what the fill encodes — each hexagon's count by default, the reduction of `C` when one is given, or the count's interval when `bins` is a number. Read as a lattice of counted cells, one row at a time; because hexagons tessellate by offsetting alternate rows, each bin is announced by its center rather than by a column index.
+
+* Volcano plot [experimental] and Manhattan plot [experimental]: a scatter (`ax.scatter()`, `sns.scatterplot()`) declared one with `maidr.volcano()` or `maidr.manhattan()`, which take the significance threshold and each point's name (a gene, a SNP) and, for a Manhattan plot, its chromosome. Opens with how many points clear the threshold, and a rotor mode walks just those points.
+
+* Kaplan-Meier survival curve [experimental]: drawn from its times and survival probabilities with `maidr.plot_survival()`, with censoring times and an optional confidence band, or a lifelines `KaplanMeierFitter.plot_survival_function()`. Each censored time is announced and a rotor mode walks just those times; the description gives each arm's median survival.
+
+* Filled area plot [experimental] (`ax.stackplot()`, `ax.fill_between()`, `ax.fill_betweenx()`) having one x (numerical) and one y (numerical) axis. A band drawn from the baseline to a curve reads as an area; several stacked bands read as a stacked area [experimental], with each band's own value announced alongside the running total. A band drawn *between two curves* is not read as an area, since its content is the gap rather than either edge.
 
 
 ### Seaborn
@@ -104,7 +223,7 @@ We currently support the following data visualization libraries in Python:, and 
 
 * `sns.kdeplot()`: KDE (Kernel Density Estimation) plot having one x (numerical) and one y (density) axis showing probability density curves.
 
-* `sns.lineplot()`: Single line plot having one x (numerical) and one y (numerical) axis.
+* `sns.lineplot()`: Single-line plot having one x (numerical) and one y (numerical) axis.
 
 * `sns.boxplot(..., orient="v")`: Vertical box plot having one x (categorical) and one y (numerical) axis.
 
@@ -114,11 +233,196 @@ We currently support the following data visualization libraries in Python:, and 
 
 * `sns.violinplot()`: Violin plot having one x (categorical) and one y (numerical) axis, combining a KDE density curve with embedded box plot statistics. Supports vertical and horizontal orientations.
 
+    * Note: With `inner="quart"`, the three quartile lines are read in place of the inner box: the 25%, 50% and 75% values are the lines' own and each is outlined on its line, and the minimum and maximum are the group's smallest and largest value, which the chart does not mark. The outline on the 25% and 75% lines needs maidr.js 5.0.0 or newer.
+
+    * Note: On a log axis (`log_scale=`, or axes already log-scaled when the violin is drawn), seaborn computes the inner box on the logarithms of the values and draws it back in data units, and the box is read as drawn: the median of an even-sized group is the geometric mean of the middle two values, not their average, and the whiskers reach 1.5 times the interquartile range of the logarithms. The same holds for the lines of `inner="quart"`. A scale set after the call (`ax.set_yscale("log")`) does not change what seaborn drew, and the box is read on the values.
+
+    * Note: With `hue=` and no categorical variable (`sns.violinplot(df, y="y", hue="h")`), each hue level is read as a violin of its own, named by the level, as seaborn draws it.
+
+    * Note: With `inner="point"` or `inner="stick"`, the observations drawn inside each violin are read as a layer of points per violin, after the KDE layer, and there is no box layer.
+
 * `sns.heatmap()`: Heatmap having one x (categorical) and one y (categorical) and z (numerical) axis.
 
 * `sns.scatterplot()`: Scatter plot having one x (numerical) and one y (numerical) axis.
 
 * `sns.regplot()`: Regression plot having one x (numerical) and one y (numerical) axis with scatter points and fitted regression line.
+
+* `sns.residplot()`: Residual plot having one x (numerical) and one y (numerical) axis with the residuals as scatter points. With `lowess=True` the lowess curve is read as a smooth layer, as the fitted line of `sns.regplot()` is. The dotted zero line is not read.
+
+### Plotly
+
+py-maidr ships a [Plotly](https://plotly.com/python/) adapter that builds a
+MAIDR schema from a figure's traces. Use `maidr.show(fig)` (or
+`maidr.save_html(fig, ...)`) to render an accessible version of any supported
+Plotly figure; `plotly.express` and `plotly.graph_objects` both go through the
+same entry point, since both produce the same figure object.
+
+#### Stable {#plotly-stable}
+
+* One-factor bar plot (`go.Bar`, `px.bar`) having one x (categorical) and one y (numerical/count) axis.
+
+* Dodged (grouped) bar plot — several bar traces under `barmode="group"`.
+
+* Stacked bar plot — several bar traces under `barmode="stack"` or `"relative"`. `relative` is Plotly's default, and what `px.bar(color=...)` leaves behind, so a stack is the ordinary way one arrives. Setting `barnorm="percent"` or `"fraction"` makes it the normalized variant [experimental], where each segment is announced as its share of the position rather than as a count.
+
+* Count plot: a bar plot over category frequencies, or `px.histogram` over a categorical column.
+
+* One distribution histogram (`go.Histogram`, `px.histogram`) having one x (numerical) and one y (numerical/frequency) axis.
+
+* A density curve over a histogram reads as two layers: the histogram, and the curve as an ordinary line. Plotly has no KDE trace type, so unlike `sns.kdeplot()` there is nothing here for the adapter to recognize as a density estimate — compute the curve yourself, as the gallery's example does.
+
+* Single line plot and multi-line plot (`go.Scatter` with `mode="lines"` or `mode="lines+markers"`, `px.line`) having one x (numerical) and one y (numerical) axis. A line drawn with a marker on each point is still read as a line.
+
+* Step plot, recognized from Plotly's `line_shape` (`"hv"`, `"vh"`, `"hvh"`, `"vhv"`), with named y tick labels announced as level names.
+
+* Scatter plot (`go.Scatter` with `mode="markers"`, `px.scatter`) having one x (numerical) and one y (numerical) axis.
+
+* Regression plot — a scatter trace overlaid with a fitted trend line, including `px.scatter(..., trendline=...)`.
+
+* Vertical and horizontal box plot (`go.Box`, `px.box`) having one categorical and one numerical axis, single-class or multi-class. The boxes are read in the order they are drawn, following the axis's `categoryorder`; an aggregate sort such as `"median ascending"` is the exception, and keeps the order the traces list them in. Boxes grouped at one category (several traces under `boxmode="group"`, or `px.box(color=...)`) are read category by category, and each is named with its trace as well, such as "Thu, Male".
+
+* Violin plot (`go.Violin`, `px.violin`), read as a density curve plus the embedded box plot statistics.
+
+* Heatmap (`go.Heatmap`) having one x (categorical) and one y (categorical) and z (numerical) axis.
+
+* Two-dimensional histogram (`go.Histogram2d`) read as a lattice of binned cells, and its contour form [experimental] (`go.Histogram2dContour`), read one level curve at a time like a contour plot.
+
+* Pie chart (`go.Pie`, `px.pie`), read wedge by wedge.
+
+* Candlestick and OHLC charts (`go.Candlestick`, `go.Ohlc`) having one x (time/date) and four y (numerical) axes.
+
+* Scatter plot matrix (`go.Splom`), navigated one panel at a time.
+
+* Choropleth map [experimental] (`go.Choropleth`, `px.choropleth`) and geographic scatter and density maps (`go.Scattergeo`, `go.Scattermap`, `go.Densitymap`).
+
+* Multi-panel plots (`make_subplots`) and facet plots, with independent axes per panel.
+
+#### Experimental {#plotly-experimental}
+
+These may change without a deprecation period; see [Plot Type Stability](stability.qmd).
+
+* Filled area [experimental] and stacked area [experimental] plots — a scatter trace carrying `stackgroup`, which is what `px.area` produces. `stackgroup` is the whole signal: `fill="tozeroy"` on its own is read as a line, not an area. `groupnorm="percent"` or `"fraction"` makes it the normalized variant [experimental].
+
+* Contour plot [experimental] (`go.Contour`), read one level curve at a time.
+
+* Funnel chart [experimental] (`go.Funnel`, `px.funnel`), its area form (`go.Funnelarea`), and waterfall chart [experimental] (`go.Waterfall`).
+
+* Gauge [experimental] (`go.Indicator` drawing a dial) announced as a value against its range.
+
+* Gantt chart [experimental] (`px.timeline`: horizontal bars on a date axis, each from its start for a length of time), read task by task with each task's start, end and length.
+
+* Radar chart [experimental] (`go.Scatterpolar`) and polar area chart [experimental] (`go.Barpolar`).
+
+* Hierarchy charts — treemap [experimental], sunburst [experimental] and icicle [experimental] (`go.Treemap`, `go.Sunburst`, `go.Icicle`) — navigated a level at a time.
+
+* Sankey / alluvial diagram [experimental] (`go.Sankey`), read link by link.
+
+* Parallel coordinates [experimental] (`go.Parcoords`) and parallel categories [experimental] (`go.Parcats`).
+
+::: {.callout-note}
+A chart type marked **[experimental]** was added by the plot coverage roadmap
+and has not yet been validated with a blind reader, so its announcements may
+change without a deprecation period; a type with no mark is stable. See
+[Plot Type Stability](stability.qmd) for which plot types carry which promise,
+and the [Plotly gallery](examples-plotly.qmd#sec-plotly-examples) for runnable
+examples.
+:::
+
+### Bokeh [experimental]
+
+py-maidr ships a [Bokeh](https://bokeh.org/) adapter that, like the Plotly
+one, builds a MAIDR schema in Python from the figure's own renderers and data
+sources. Use `maidr.show(p)` (or `maidr.render(p)`, `maidr.save_html(p, ...)`)
+with a `figure`, a `gridplot`, or a `row`/`column` of figures; install it with
+`pip install "maidr[bokeh]"`. Bokeh support as a whole is **experimental**,
+whichever plot type is drawn: see [Plot Type Stability](stability.qmd#bokeh-support).
+
+#### Stable {#bokeh-stable}
+
+* One-factor bar plot (`vbar`, `hbar`), read in the order its `FactorRange` draws the bars.
+
+* Stacked bar plot (`vbar_stack`, `hbar_stack`), each segment announced as its own value.
+
+* Dodged (grouped) bar plot — `vbar` renderers placed with `dodge()`, or one `vbar` on a nested `FactorRange`.
+
+* Histogram (`quad`), vertical or sideways.
+
+* Single line plot and multi-line plot (`line`, `multi_line`): every line on a figure is one series of one layer, named by its legend label.
+
+* Step plot (`step`), with `mode` announced as the step direction.
+
+* Scatter plot (`scatter`, `circle`).
+
+* Heatmap (`rect` coloured through a colour mapper) having one x (categorical) and one y (categorical) and z (numerical) axis, named by its colour bar's title; or an `image` of up to 10,000 cells.
+
+* Pie chart (`wedge`, `annular_wedge`), walked clockwise and announced with the values the angles were computed from.
+
+* Candlestick chart, drawn as Bokeh's OHLC recipe draws it: `segment` wicks with `vbar` bodies on a datetime axis.
+
+* Multi-panel layouts (`gridplot`, `row`, `column`, `GridBox`); a `Tabs` layout is read one panel at a time, the active one.
+
+#### Experimental {#bokeh-experimental}
+
+These may change without a deprecation period; see [Plot Type Stability](stability.qmd).
+
+* Area [experimental] and stacked area [experimental] plots (`varea`, `varea_stack`, `harea`, `harea_stack`).
+
+* Gantt chart [experimental] (`hbar` running from one date to another).
+
+* Hexbin plot [experimental] (`hex_tile`, as `p.hexbin` draws it).
+
+Bokeh draws to a canvas, so the mark being read is highlighted inside the Bokeh
+plot itself: a bar, bin, cell, slice, candle or point is selected, and a line, step or area
+shows a ring on the current point. Other glyphs are left out with a warning
+naming them. BokehJS is loaded from Bokeh's CDN, or inlined from your
+installed `bokeh` with `use_cdn=False` for a page that works offline; `use_cdn`
+decides where `maidr.js` comes from too. See the
+[Bokeh gallery](examples-bokeh.qmd#sec-bokeh-examples) for runnable examples.
+
+### plotnine [experimental]
+
+py-maidr ships a [plotnine](https://plotnine.org/) adapter for charts written
+in ggplot2's grammar of graphics. plotnine draws through matplotlib, but its
+geoms do not call the matplotlib functions `import maidr` patches, so hand the
+`ggplot` itself to `maidr.show(p)` (or `maidr.render(p)`,
+`maidr.save_html(p, ...)`): **maidr** draws it, and reads each layer's data as
+plotnine computed it, after the stat, the position adjustment and the scales.
+Install it with `pip install "maidr[plotnine]"`. plotnine support as a whole is
+**experimental**, whichever plot type is drawn: see
+[Plot Type Stability](stability.qmd#plotnine-support).
+
+#### Stable {#plotnine-stable}
+
+* Bar plot (`geom_bar`, `geom_col`), one bar per category, read left to right.
+
+* Stacked bar plot (`geom_bar`, `geom_col` with the default `position="stack"`), each segment announced as its own value, from the bottom of the stack up.
+
+* Dodged (grouped) bar plot (`position="dodge"`), each series named by the value its `fill` maps.
+
+* Histogram (`geom_histogram`), each bin with its edges.
+
+* Scatter plot (`geom_point`).
+
+* Single line plot and multi-line plot (`geom_line`), one series per group.
+
+* Smooth (`geom_smooth`), with its confidence band.
+
+* Box plot (`geom_boxplot`), with the five numbers and the outliers `stat_boxplot` computed.
+
+* Heatmap (`geom_tile` with a numeric `fill`), announced with the values `fill` maps.
+
+* Multi-panel plots (`facet_wrap`, `facet_grid`), one subplot per panel, titled by its facet.
+
+#### Experimental {#plotnine-experimental}
+
+These may change without a deprecation period; see [Plot Type Stability](stability.qmd).
+
+* Normalized stacked bar plot [experimental] (`position="fill"`), each segment announced as its share of the bar.
+
+Any other geom, a jittered point, or a coordinate system other than
+`coord_cartesian` is left out with a warning naming it. See the
+[plotnine gallery](examples-plotnine.qmd#sec-plotnine-examples) for runnable
+examples.
 
 ### Altair
 
@@ -144,7 +448,7 @@ py-maidr ships an [Altair](https://altair-viz.github.io/) adapter that compiles 
 
 * Scatter plot (`mark_point` / `mark_circle`).
 
-* Multi-layered plots combining `mark_point` + `mark_line` (e.g. line-with-points overlays) on a `LayerChart`.
+* Multi-layer plots combining `mark_point` + `mark_line` (e.g. line-with-points overlays) on a `LayerChart`.
 
 * Regression-style scatter overlaid with a `transform_loess` smoothing line on a `LayerChart`.
 
@@ -152,30 +456,204 @@ py-maidr ships an [Altair](https://altair-viz.github.io/) adapter that compiles 
 Facet, repeat, and concat composite specs (`alt.FacetChart`, `alt.RepeatChart`, `alt.ConcatChart`, `alt.HConcatChart`, `alt.VConcatChart`) are **not** supported by the adapter; only `alt.Chart` and `alt.LayerChart` instances are accepted by `maidr.show()` / `maidr.save_html()`.
 :::
 
+### Excel [experimental]
+
+py-maidr reads the charts of an Excel workbook, without Excel:
+`maidr.read_excel_charts("book.xlsx")` returns one chart per chart in the
+workbook, which `maidr.show()`, `maidr.render()` and `maidr.save_html()` take
+as they take a figure. Each chart is read from the copy of its values Excel
+keeps in the file, and drawn again with matplotlib in the workbook's colors.
+Excel support as a whole is **experimental**, whichever chart type is read: see
+[Plot Type Stability](stability.qmd#excel-support).
+
+#### Stable {#excel-stable}
+
+* Column and bar charts: one series reads as a bar plot, clustered as a dodged bar plot, and stacked or 100% stacked as a stacked bar plot, a 100% stacked segment announced as its share of the category.
+
+* Line charts, one series per line.
+
+* Pie and doughnut charts, walked clockwise from the top; pie-of-pie and bar-of-pie charts as the first pie and, beside it, a pie or a stacked column of the slices it gathers.
+
+* Scatter charts; a scatter chart with lines reads as a line plot. Bubble charts read as points, each bubble's size its z.
+
+* Stock charts, high-low-close and open-high-low-close, as candlesticks; a volume drawn with them is read as a bar layer of its own as well.
+
+* Surface charts, as a heatmap of the series by category.
+
+* Histograms, binned as Excel bins them, and Pareto charts, largest first with the running share as a line.
+
+* Box and whisker charts, with Excel's quartiles.
+
+* Combo charts, one layer per chart type in one chart, including a second value axis.
+
+#### Experimental {#excel-experimental}
+
+These may change without a deprecation period; see [Plot Type Stability](stability.qmd).
+
+* Area [experimental] and stacked area [experimental] charts, plain, stacked and 100% stacked; stacked and 100% stacked line charts read as stacked areas.
+
+* Radar charts [experimental], plain, with markers and filled.
+
+* Waterfall [experimental] and funnel [experimental] charts.
+
+* Treemap [experimental] and sunburst [experimental] charts.
+
+* Maps [experimental], as a list of their regions; the shapes are not drawn.
+
+See the [Excel gallery](examples-excel.qmd#sec-excel-examples) for runnable
+examples.
+
+### PowerPoint and Word [experimental]
+
+py-maidr reads the charts of a PowerPoint presentation and of a Word document,
+without PowerPoint, Word or Excel: `maidr.read_powerpoint_charts("deck.pptx")`
+returns one chart per chart on the slides, in slide show order, and
+`maidr.read_word_charts("report.docx")` one per chart in the document, in
+reading order. A chart there is the chart Excel draws, kept with a workbook of
+its data, so every chart type listed under [Excel](#excel-stable) above
+is read, and read the same way. PowerPoint and Word support as a whole is
+**experimental**: see
+[Plot Type Stability](stability.qmd#powerpoint-and-word-support), and the
+[PowerPoint and Word gallery](examples-office.qmd#sec-office-examples) for
+runnable examples.
+
+### TensorBoard [experimental]
+
+py-maidr reads the charts of a TensorBoard log directory, without TensorFlow
+or TensorBoard: `maidr.read_tensorboard_scalars("logs")` returns one chart per
+scalar tag, `maidr.read_tensorboard_distributions("logs")` and
+`maidr.read_tensorboard_histograms("logs")` one per histogram tag and run,
+and `maidr.read_tensorboard_graph("logs")` one per logged Keras model, which `maidr.show()`, `maidr.render()` and `maidr.save_html()`
+take as they take a figure. TensorBoard support as a whole is
+**experimental**: see [Plot Type Stability](stability.qmd#tensorboard-support).
+
+#### Stable {#tensorboard-stable}
+
+* Scalars, such as a loss or an accuracy, as a line plot with the step along the x axis and one line per run, such as Keras's `train` and `validation`; with smoothing, each run is drawn again smoothed, as TensorBoard draws it.
+
+* A profile's step-time graph as a stacked bar plot, one bar per step split into where its time went, and its top operations as a bar plot of self time (with `xprof` installed).
+
+* A hyperparameter sweep logged with the HParams plugin as a scatter plot matrix, a row per metric and a column per hyperparameter.
+
+* The Embedding Projector's embeddings as a scatter plot of their first two principal components, one layer per label.
+
+#### Experimental {#tensorboard-experimental}
+
+These may change without a deprecation period; see [Plot Type Stability](stability.qmd).
+
+* Distributions, from the same histograms, as a percentile band [experimental] over the steps: the minimum, six percentiles, the median and the maximum, nested around the median.
+
+* PR curves [experimental] of precision against recall, one curve per run, each point read with its threshold against the run's chance level.
+
+* Histograms, such as a layer's weights, as a ridgeline [experimental] with one ridge per step, the earliest at the bottom.
+
+* A hyperparameter sweep as parallel coordinates [experimental], one line per session across its hyperparameters and metrics.
+
+* The Keras model graph the `TensorBoard` callback logs, as a directed graph [experimental] with one node per layer.
+
+With `pip install "maidr[tensorboard]"`, TensorBoard itself shows a
+**maidr** tab listing every one of these charts.
+
+What Keras's `TensorBoard` callback, `tf.summary.scalar`,
+`tf.summary.histogram` and PyTorch's `SummaryWriter` write is read. See the
+[TensorBoard gallery](examples-tensorboard.qmd#sec-tensorboard-examples) for
+runnable examples.
+
+### Keras [experimental]
+
+py-maidr draws the training curves of a Keras model:
+`maidr.keras.plot_history(history)` takes what `model.fit` returns, and
+`maidr.keras.MaidrCallback` keeps an accessible page of the same charts up to
+date while the model trains; `maidr.keras.plot_model(model)` draws its layers.
+Keras support as a whole is **experimental**: see
+[Plot Type Stability](stability.qmd#keras-support).
+
+#### Stable {#keras-stable}
+
+* Each metric, such as the loss or the accuracy, as a line plot with the epoch along the x axis and a training and a validation line.
+
+* A classifier's confusion matrix, from its predictions, as a heatmap of the true class against the predicted class.
+
+#### Experimental {#keras-experimental}
+
+These may change without a deprecation period; see [Plot Type Stability](stability.qmd).
+
+* A binary classifier's PR curve [experimental], from its labels and predictions, precision against recall, each point read with its threshold against the chance level.
+
+* The model's layers, from the model or its config, as a directed graph [experimental] with an arrow from each layer to the layers called on its output.
+
+See the [Keras gallery](examples-keras.qmd#sec-keras-examples) for runnable
+examples.
+
+### Weights & Biases [experimental]
+
+py-maidr reads the training curves of Weights & Biases runs:
+`maidr.read_wandb_history("wandb")` reads the runs in a `wandb/` folder from
+their own files, with no account, no network and no W&B package, and a run's
+path or a run `wandb.Api()` returns is fetched from the server. Each metric is
+one chart, which `maidr.show()`, `maidr.render()` and `maidr.save_html()` take
+as they take a figure. Weights & Biases support as a whole is
+**experimental**, though every chart it draws is a stable line plot: see
+[Plot Type Stability](stability.qmd#weights-biases-support).
+
+* Each metric logged with `wandb.log`, such as the training loss or the learning rate, as a line plot with the step along the x axis and one line per run; with smoothing, each run is drawn again smoothed.
+
+See the [Weights & Biases gallery](examples-wandb.qmd#sec-wandb-examples) for
+runnable examples.
+
+### MLflow [experimental]
+
+py-maidr reads the training curves of MLflow runs:
+`maidr.read_mlflow_metrics(runs)` takes a run id, a run, or what
+`mlflow.search_runs()` returns, from any tracking server MLflow reaches, and
+`maidr.log_mlflow_chart(chart, "charts/loss.html")` stores an accessible
+chart in a run, where the MLflow UI shows it on the Artifacts tab. MLflow
+support as a whole is **experimental**, though every chart it draws is a
+stable line plot: see [Plot Type Stability](stability.qmd#mlflow-support).
+
+* Each metric logged with `mlflow.log_metric`, such as the training loss, as a line plot with the step or the time since the run started along the x axis and one line per run.
+
+See the [MLflow gallery](examples-mlflow.qmd#sec-mlflow-examples) for
+runnable examples.
+
 ### Additional Libraries
 
-* **mplfinance**: Candlestick charts having one x (time/date) and four y (numerical) axes (open, high, low, close) for financial data with support for moving averages and volume data.
+* **mplfinance**: Candlestick charts having one x (time/date) and four y (numerical) axes (open, high, low, close) for financial data with support for moving averages and volume data. Install it with `pip install -U "maidr[mplfinance]"`.
 
 
 ## Installation
 
-[Python 3.x](https://www.python.org/downloads/) is required to use **maidr**. After installing Python, you can install **maidr** using the following commands in your terminal:
+[Python 3.9 or later](https://www.python.org/downloads/) is required to use **maidr**; the package is tested on 3.9 through 3.13. On an older interpreter `pip` reports that no matching distribution was found, rather than installing a version that cannot work. After installing Python, you can install **maidr** using the following commands in your terminal:
 
 ```{.bash}
 # install the latest release from PyPI
 pip install -U maidr
 ```
 
+**seaborn** and **mplfinance** are optional extras, so `pip install maidr` installs neither. Install them with **maidr** to make their charts accessible:
+
+```{.bash}
+# seaborn charts
+pip install -U "maidr[seaborn]"
+
+# mplfinance candlestick charts
+pip install -U "maidr[mplfinance]"
+```
+
+**pandas**, which used to come with seaborn and mplfinance, does not come with `pip install maidr` either. If your own code imports pandas, install it with one of those extras or on its own with `pip install pandas`.
+
 ```{.bash}
 # or install the development version from GitHub
 pip install -U git+https://github.com/xability/py-maidr.git
 ```
 
+Upgrading from **maidr** 2.0 or earlier? 2.1 no longer installs seaborn, mplfinance or pandas, so an environment built from scratch needs them named. See [Upgrading to maidr 2.1](upgrading.qmd).
+
 ## Getting Started
 
 Making accessible data representation with **maidr** is easy and straightforward. If you already have data visualization code using **matplotlib** or **seaborn**, you can make your plots accessible with **maidr** in just a few lines of code.
 
-Simply `import maidr` and call `plt.show()` as usual. **maidr** automatically activates a custom matplotlib backend, so `plt.show()` renders accessible HTML output (with sonification, braille, and tactile support) instead of a static image. You can then interact with the accessible plots using keyboard shortcuts (refer to @tbl-shortcuts).
+Simply `import maidr` and call `plt.show()` as usual. **maidr** automatically activates a custom matplotlib backend, so `plt.show()` renders accessible HTML output (with sonification, braille, and tactile support) instead of a static image. In a notebook, as without maidr, a cell does not need `plt.show()`: the figures it draws are shown as charts when it ends (see [Jupyter Notebooks](#jupyter-notebooks)). You can then interact with the accessible plots using keyboard shortcuts (refer to @tbl-shortcuts).
 
 Check more examples in the [galleries](examples.qmd#sec-examples).
 
@@ -221,7 +699,7 @@ When you `import maidr`, a custom matplotlib backend is automatically activated.
 
 If you want to temporarily use the default matplotlib renderer (e.g. for unsupported plot types or debugging), you can switch the backend:
 
-**In Jupyter notebooks:**
+**In Jupyter Notebook:**
 
 ```python
 maidr.set_backend(use_maidr=False)   # plt.show() now renders static inline images
@@ -245,7 +723,25 @@ If you want to set the backend manually, use `matplotlib.use("module://maidr.bac
 
 #### Unsupported Plot Types
 
-For plot types not yet supported by maidr (e.g. pie charts, contour plots, 3D plots), `plt.show()` will automatically fall back to displaying a static image and emit a warning. No code changes are needed — your plots will always be visible.
+For plot types not yet supported by maidr (e.g. 3D plots; see [Plot Type Stability](stability.qmd) for what is stable and what is experimental), `plt.show()` will automatically fall back to displaying a static image and emit a warning. No code changes are needed: your plots will always be visible. In a notebook, the image is the one the notebook shows without maidr, at the same size.
+
+### Hover Mode
+
+By default, moving the pointer over a chart moves the reader's position to the point under it and highlights it, as the arrow keys do. `show()`, `render()` and `save_html()` accept `hover_mode=` to choose how the chart starts out:
+
+| `hover_mode` | What the pointer does |
+|:---|:---|
+| `None` (default) | Leaves the choice to `maidr.js`, which uses `"pointermove"`. |
+| `"pointermove"` | Moving over a point moves the position there and highlights it. |
+| `"click"` | The position moves only when the reader clicks a point. |
+| `"off"` | The pointer is ignored; the chart is navigated with the keyboard only. |
+
+```python
+maidr.show(bar_plot, hover_mode="click")
+maidr.save_html(bar_plot, "output.html", hover_mode="off")
+```
+
+This is the chart's starting value for the **Hover Mode** setting in maidr's settings dialog (`Ctrl + ,`, `CMD + ,` on Mac), not a lock: a reader who has picked a Hover Mode there keeps their own choice. Any other value raises `ValueError`. The Plotly, Bokeh and plotnine paths take it too, as do the Shiny, Streamlit and Gradio widgets and `maidr.log_mlflow_chart()`. **Altair** charts do not: their schema is built in the browser by the upstream Vega-Lite adapter, which takes no hover mode, so a value other than `None` warns and the chart starts in the default mode. A `maidr.js` older than this setting ignores it.
 
 ## Offline Use and the JavaScript Bundle
 
@@ -263,10 +759,18 @@ No stylesheet accompanies the script. maidr styles its interface at runtime, so
 there is nothing static to link; the one stylesheet it does use — KaTeX, which
 renders LaTeX in AI chat responses — is fetched by `maidr.js` itself, on demand,
 from whichever directory it was loaded from. `save_html(use_cdn=False)` copies
-it into `lib/` alongside `maidr.js` so that keeps working offline, and in
-notebooks `init_notebook()` stashes it in the page for the same reason: an
-iframe rendered from `srcdoc` has no base URL for the runtime to resolve
-against.
+it into `lib/` alongside `maidr.js` so that keeps working offline, a Shiny app
+serves it beside the `maidr.js` it serves, and in notebooks `init_notebook()`
+stashes it in the page for the same reason: an iframe rendered from `srcdoc`
+has no base URL for the runtime to resolve against.
+
+In a notebook only the charts' frames run `maidr.js`. `init_notebook()`, which
+`import maidr` calls for you, puts the bundled copy in the notebook's page as a
+string for the frames to run (under `False` and `"auto"`), and asks the browser
+to prefetch the CDN copy they load (under `True` and `"auto"`). It never runs
+`maidr.js` in the notebook's page itself, so the require.js of a classic
+Notebook or an nbconvert HTML export, and the notebook's own Plotly figures,
+are left alone.
 
 ::: {.callout-note}
 ## Pinning the CDN below maidr 3.75.1
@@ -292,18 +796,108 @@ Resolving the version makes a single outbound HTTPS request, the first time a CD
 
 The trade is that a network hiccup pins that page to the version you installed rather than the current one. That is the quieter failure: the bundled version is a real published release, and it is the same copy py-maidr would serve with `use_cdn=False`.
 
-`import maidr` makes no request, even in a notebook: `init_notebook()` pins its tags to the version bundled in the wheel, which needs no lookup and is still immutable.
+`import maidr` makes no request, even in a notebook: the CDN copy `init_notebook()` has the browser prefetch is pinned to the version bundled in the wheel, which needs no lookup and is still immutable.
 
 `MAIDR_CDN_TIMEOUT` (default 3 seconds) is shared across the lookup rather than applied per attempt, so a fallback endpoint cannot multiply the wait. Treat it as approximate rather than a ceiling: the underlying timeout applies per socket operation — connect, TLS handshake, read — so an endpoint that stalls just under the limit at each step can overrun it by a small multiple.
 
 In sandboxed or egress-blocked environments (CI, air-gapped machines), `MAIDR_CDN_VERSION=bundled` is usually the best setting: zero requests, and still an immutable URL so caching behaves correctly. `MAIDR_USE_CDN=false` skips the CDN altogether, and `MAIDR_CDN_VERSION=latest` keeps the CDN but not the lookup.
 
-**`"auto"` has no offline fallback inside an iframe.** Notebook, Shiny and Flask renders are wrapped in a `srcdoc` iframe, and its fallback is a relative path that only resolves where the host serves the copied bundle — which nobody does for a `srcdoc` document. So on the default setting an air-gapped deployment gets the CDN or nothing. This is how `"auto"` behaves rather than a gap waiting on a fix: inlining the bundle unconditionally is what `use_cdn=False` is for, and doing it in `"auto"` would cost every online reader ~1.9 MB to serve the offline one. What changed is that the failure now says so in the browser console instead of leaving a chart that looks fine and does nothing. **Use `use_cdn=False` for an air-gapped deployment.**
+**Inside an iframe, `"auto"` falls back only where something serves the bundle.** Notebook, Shiny and Flask renders are wrapped in an iframe. In a notebook the fallback is the copy `init_notebook()` puts in the page, and under Shiny it is the copy the app itself serves — the same one `use_cdn=False` loads there (see *Shiny, notebooks and other async servers* below). A Flask render is a `srcdoc` document whose fallback is a relative path nothing serves, so on the default setting an air-gapped Flask deployment gets the CDN or nothing. That is how `"auto"` behaves rather than a gap waiting on a fix: inlining the bundle unconditionally is what `use_cdn=False` is for, and doing it in `"auto"` would cost every online reader ~1.9 MB to serve the offline one. What changed is that the failure now says so in the browser console instead of leaving a chart that looks fine and does nothing. **Use `use_cdn=False` for an air-gapped Flask deployment.**
+
+**A Quarto document carries the bundle once.** Quarto runs a document's cells in a Jupyter kernel, but a render is not a notebook: every cell's output goes into the same page. So under the default `"auto"`, where the copy is only the offline fallback, py-maidr puts the bundle in that page once, with the first chart, rather than with every chart as a notebook needs; with `use_cdn=False`, where it is each chart's only source, every chart still carries one. That one copy travels in the first chart's output, so hiding that output (`output: false`) leaves the other charts without an offline fallback, though they still load from the CDN. A render also resolves the CDN version, as a script does. The one copy is about 2 MB. A document that will only be read online can leave it out with `MAIDR_USE_CDN=true` in the project's `_environment`, as this site does.
 
 One exception is worth knowing about: **Altair** charts always load `maidr.js` from the CDN. That adapter has no bundled/offline path — `use_cdn` and `MAIDR_USE_CDN` are not plumbed through it — so `MAIDR_USE_CDN=false` will not make an Altair chart self-contained. `MAIDR_CDN_VERSION=bundled` does still remove the version lookup for Altair, which is why it is the better setting when any part of your work is air-gapped.
 
+### Languages other than English
+
+`maidr.js` speaks English on its own and every other language from a locale
+pack, `locale-<code>.js`, which it fetches when a reader's language is chosen
+or detected from the browser. The CDN copy finds the packs beside itself. The
+copy bundled in py-maidr does not carry them, so a document that runs it —
+`use_cdn=False`, and the fallback of `"auto"` — tells it where the packs of the
+bundled version are on jsDelivr, as `window.maidrLocaleBaseUrl`, in the page
+or frame it runs in and ahead of it. A page that already sets that global
+keeps its own value.
+
+English needs nothing from the network. A reader whose language is Korean,
+say, fetches `locale-ko.js` (about 100 KB) the first time it is needed when
+they are online, and hears English, as before, when they are not.
+
+To make that one request impossible as well — strictly no network, English
+only — turn it off:
+
+```python
+import maidr
+maidr.set_locale_base_url(False)   # or: MAIDR_LOCALE_BASE_URL=""
+```
+
+To serve the packs yourself — copy `dist/locale-*.js` of the matching
+`maidr` npm release to a host your readers can reach — name that directory
+instead, and every document py-maidr produces declares it, the CDN ones
+included:
+
+```python
+maidr.set_locale_base_url("https://intranet.example/maidr/")
+maidr.set_locale_base_url(None)   # back to the default
+```
+
+`maidr.get_locale_base_url()` returns the directory a document running the
+bundled copy is told, or `None` when it is told nothing.
+
+### A tactile display, offline
+
+One thing an offline document still fetches: the SDK that drives a [DotPad
+tactile display](https://maidr.ai/docs/TACTILE_DISPLAY.html). `maidr.js` does
+not bundle the SDK. It loads the pinned copy from jsDelivr the first time a
+DotPad is connected, so pages that do not use a tactile display need not carry
+the SDK and its braille assets. Rendering, sonification and braille work
+offline regardless; only connecting the device reaches out.
+
+To keep that offline too, download the pinned copy once and py-maidr carries
+it with every `use_cdn=False` document:
+
+```python
+import maidr
+
+maidr.download_dotpad_sdk()          # once, into a per-user cache
+maidr.save_html(fig, "chart.html", use_cdn=False)
+```
+
+The SDK is written to `lib/dotpad-sdk-<version>/` beside the file, next to the
+`lib/maidr-<version>/` folder. The document declares its location before loading
+`maidr.js`. Ship the HTML with its `lib/` folder. Every downloaded file is
+verified against the size and SHA-256 recorded for the pinned commit. The copy
+includes the liblouis and MorphoBR license notices and the build manifest along
+with the engine and tables. `MAIDR_DOTPAD_SDK_DIR` moves the cache somewhere else,
+for instance a directory shared by a whole machine.
+
+The pins themselves — the SDK version, the repository and commit it is served
+from, and the digest of every file — come from `maidr/static/dotpad-sdk.json`,
+the manifest `maidr.js` ships and reads its own pins from. It is refreshed
+together with the bundled `maidr.js`, so `maidr.DOTPAD_SDK_VERSION` always
+names the release the bundle would load from the CDN.
+
+A page served from somewhere else — an intranet host, or a notebook, where the
+chart lives in a `srcdoc` iframe with no base URL for a relative path to
+resolve against — names its copy by URL instead, and every document py-maidr
+produces then declares it:
+
+```python
+maidr.set_dotpad_sdk(
+    f"https://intranet.example/dotpad/DotPadSDK-{maidr.DOTPAD_SDK_VERSION}.js",
+    "https://intranet.example/dotpad/lib/",
+)
+# or: MAIDR_DOTPAD_SDK_URL=... MAIDR_DOTPAD_ASSET_BASE_URL=...
+```
+
+A configured URL wins over a downloaded copy. The second value names the
+directory holding the braille engine and is needed only when it is not the
+`lib/` folder beside the module. `maidr.dotpad_sdk_path()` reports whether a
+complete copy is on disk, and `maidr.get_dotpad_sdk()` what documents are
+being told.
+
 ::: {.callout-note}
-## Shiny and other async servers
+## Shiny, notebooks and other async servers
 
 **No lookup happens on an event loop.** `render_maidr` calls into the synchronous render path, so the one-time lookup used to land on the loop and block it — every concurrent session queued behind one slow request. py-maidr now answers from the bundled version instead whenever a lookup would have to be made from a thread running a loop, which needs no request and is still an immutable URL.
 
@@ -311,6 +905,11 @@ You give up picking up a release newer than your wheel, automatically, in an asy
 
 - `maidr.set_cdn_version("3.74.0")` at startup, if you know which version you want.
 - Call `maidr.get_cdn_version()` once from synchronous code at startup. That resolves and caches, and every async render then uses the resolved version — the request is paid for once, by your startup, not by a render.
+
+**The same applies to every Jupyter/IPython kernel**, where each cell executes on the kernel's event loop: a notebook on the default setting serves the bundled version for the life of the kernel and never arms the staleness warning. (A Quarto render is the exception: it runs the cells in a kernel too, but nothing waits on it, so it resolves as a script does.) A notebook has no synchronous startup code, so the way off the bundled version there is:
+
+- `MAIDR_CDN_VERSION` in the kernel's environment, or `maidr.set_cdn_version("3.74.0")` in a cell, if you know which version you want.
+- One explicit `maidr.bundle_status()` call in a cell. It resolves regardless of the loop and caches the answer, so every later render in that kernel uses the resolved version.
 
 The same caching means this is not "async gets a different answer forever": after any resolution anywhere in the process, the loop and the main thread agree. It also means `warn_if_bundle_is_stale()` stays quiet in an app that never resolves, since it reads only an already-completed lookup.
 
@@ -326,13 +925,33 @@ Measured through the renderer on a 50-bar chart, longest gap between successive 
 
 Same throughput either way — the work did not get cheaper, it stopped being in everyone else's way.
 
-Two things this does not do. Renders of the **same figure** are serialised, because `savefig` writes `fig.dpi` for its duration and two concurrent writes leave one chart drawn at the other's scale; distinct figures, which is the usual per-session shape, run in parallel. That lock is held by the render path itself rather than by this integration, so a figure is rendered one at a time however it is reached — through Shiny, through Streamlit, or from a thread of your own. And the chart still travels over the websocket on every flush — roughly 25 KB, or a couple of megabytes with `use_cdn=False`; that part is tracked in [#534](https://github.com/xability/py-maidr/issues/534).
+One thing this does not do. Renders of the **same figure** are serialized, because `savefig` writes `fig.dpi` for its duration and two concurrent writes leave one chart drawn at the other's scale; distinct figures, which is the usual per-session shape, run in parallel. That lock is held by the render path itself rather than by this integration, so a figure is rendered one at a time however it is reached — through Shiny, through Streamlit, or from a thread of your own.
 
-**What the lock cannot do is stop your app.** It serialises renders against each other; it does not stop a render function drawing into a figure another session is in the middle of rendering. That produces a chart whose SVG and announced data disagree — visible to a sighted reader, invisible to a screen-reader one — so maidr says so, naming the figure:
+**The chart does not travel over the websocket.** A Shiny output payload used to carry the whole chart document on every reactive flush — roughly 25 KB on the default `use_cdn`, or ~2 MB with `use_cdn=False`, when the bundle was inlined into it — on the one channel every input and output shares, and a reader moving a slider paid it again per tick. `render_maidr` now keeps the document server-side and registers a session-scoped URL for it with `session.dynamic_route`; the payload is the frame pointing at that URL, and the browser fetches the chart over HTTP, off the websocket. Measured on a 50-bar chart, per flush:
+
+| | over the websocket, before | over the websocket, now | fetched out of band |
+|---|---|---|---|
+| `use_cdn=True` / `"auto"` | 28 KB | **3 KB** | 51 KB |
+| `use_cdn=False` | 2.2 MB | **3 KB** | 51 KB, and the bundle once per app |
+
+Read the table across, not only down: on the CDN settings the bytes per flush go *up* — a smaller payload plus a separate fetch of the document. With `use_cdn=False` they fall, but that is the bundle leaving the document (below), not the move off the websocket. What falls in every case is what the websocket carries, which is the channel every input and output on the page waits on.
+
+Every render gets a new version in the URL and the document is served `no-store`, so nothing between the reader and the app hands back an earlier chart, and a chart that may carry one reader's data is never written to the browser's disk cache. The URL is guarded by the session id in its path, as Shiny's own downloads are, and by nothing more. Each output holds its latest document in memory per session, tens of KB, until the session ends.
+
+**The bundle is served once, not carried by every chart.** Because the document comes from the app's own origin, it no longer needs `maidr.js` inside it. `render_maidr` registers the bundled files with the app as an ordinary web dependency, at `lib/maidr-bundle-<version>/`, and the document loads `maidr.js` from there by URL — so with `use_cdn=False` the browser fetches the ~1.9 MB bundle once per app and version and keeps it, rather than inside every chart document on every render. The same copy is what `"auto"` falls back to when the CDN is unreachable, which gives the default setting a working offline fallback under Shiny. The URL is relative to the chart's own, so it resolves under whatever prefix the app is served from — Posit Connect, shinyapps.io, a reverse proxy. Measured with two `use_cdn=False` charts and one re-render of both:
+
+| | chart documents fetched | `maidr.js` fetched |
+|---|---|---|
+| before (bundle inline) | 8.9 MB (4 × ~2.2 MB) | — |
+| now | **78 KB** (4 × ~20 KB) | **1.85 MB, once** |
+
+The chart is still rendered in an iframe: that is what keeps the app's own keyboard shortcuts from acting on the keys a reader presses in the chart, and a host stylesheet — a `*:focus { outline: none }` rule, say — from stripping the chart's focus ring. A page Quarto renders has its charts written into it instead (see *Quarto Documents*), because the shortcuts such a page has are known and can be held off one by one; an app's are whatever its author wrote. Only where its runtime comes from changed. Shiny serves the files without a `Cache-Control` header, so the browser keeps them by its own heuristics and revalidates with a bodiless `304` once those lapse. BokehJS is not part of this: a Bokeh chart with `use_cdn=False` still carries Bokeh's own library inline.
+
+**What the lock cannot do is stop your app.** It serializes renders against each other; it does not stop a render function drawing into a figure another session is in the middle of rendering. That produces a chart whose SVG and announced data disagree — visible to a sighted reader, invisible to a screen-reader one — so maidr says so, naming the figure:
 
 > maidr: figure 2 was drawn into while it was being rendered, so the chart's SVG and the data maidr announces for it may not match. Finish plotting before rendering, or render a figure no other thread is using.
 
-It notices artists appearing, disappearing or being relabelled, **not** a value changed in place on an existing artist — so hearing nothing is not a guarantee that a render was clean. Silence a `maidr.MaidrRenderRaceWarning` if you have decided a figure is deliberately shared.
+It notices artists appearing, disappearing or being relabeled, **not** a value changed in place on an existing artist — so hearing nothing is not a guarantee that a render was clean. Silence a `maidr.MaidrRenderRaceWarning` if you have decided a figure is deliberately shared.
 
 `uv run pytest tests/core/test_render_is_synchronous.py --run-benchmark` re-measures the underlying `maidr.render()`, which is still synchronous and still blocks its caller — that is what makes moving it off the loop necessary rather than optional.
 :::
@@ -350,11 +969,11 @@ maidr.set_cdn_version(None)       # back to resolving automatically
 ```
 
 ::: {.callout-note}
-## A mistyped pin warns; a mistyped environment variable does not
+## A mistyped pin raises; a mistyped environment variable does not
 
-`maidr.set_cdn_version("3.74")` — a missing patch component — raises a `FutureWarning` and is then ignored, so URLs resolve as if no pin had been set. A future major release will raise `ValueError` there instead.
+`maidr.set_cdn_version("3.74")` — a missing patch component — raises `ValueError`, naming the value and the forms it accepts, and leaves any earlier pin in place. Older releases warned with a `FutureWarning` here and ignored the pin.
 
-`MAIDR_CDN_VERSION=3.74` stays quiet apart from a log line. The asymmetry is deliberate: an explicit function call with a bad argument is the caller's mistake and worth interrupting them over, while an environment variable is ambient configuration that a CI image or a container base may have set without them, and crashing on it would be hostile.
+`MAIDR_CDN_VERSION=3.74` stays quiet apart from a log line: the value is ignored, so URLs resolve as if no pin had been set. The asymmetry is deliberate: an explicit function call with a bad argument is the caller's mistake and worth interrupting them over, while an environment variable is ambient configuration that a CI image or a container base may have set without them, and crashing on it would be hostile.
 :::
 
 ::: {.callout-warning}
@@ -419,6 +1038,10 @@ The resolved version is looked up once per process, and the staleness warning fi
 | `MAIDR_CDN_VERSION` | Pin the CDN version — `bundled` is the recommended setting for restricted networks (does not affect `bundle_status()`, which always resolves unless passed `resolve=False`): a version such as `3.74.0`, `bundled`, or `latest` to skip resolution. If `bundled` is set but the installed `VERSION` file is missing or unreadable, py-maidr warns and falls back to `latest` without making a network request. |
 | `MAIDR_CDN_TIMEOUT` | Seconds allowed for the version lookup, shared across attempts (default `3`). Values of `0` or less fall back to the default, and anything above `30` is clamped to it with a warning — the units are seconds, so a value like `3000` is treated as a mistake rather than a request to wait fifty minutes. |
 | `MAIDR_BUNDLE_STALE_WARNING` | Set to `0` to silence the stale-bundle warning. |
+| `MAIDR_LOCALE_BASE_URL` | Directory the bundled `maidr.js` fetches its non-English locale packs from (default: the bundled version's on jsDelivr), declared in every document when set; empty or `false` declares nothing, so every reader of a bundled copy gets English. `maidr.set_locale_base_url()` is the same setting from Python. |
+| `MAIDR_DOTPAD_SDK_URL` | URL of a copy of the DotPad SDK module every document should load instead of the vendor's on jsDelivr; `maidr.set_dotpad_sdk()` is the same setting from Python. |
+| `MAIDR_DOTPAD_ASSET_BASE_URL` | URL of the directory holding that SDK's braille engine, when it is not the `lib/` folder beside the module. |
+| `MAIDR_DOTPAD_SDK_DIR` | Where `maidr.download_dotpad_sdk()` writes the SDK and where `save_html(use_cdn=False)` looks for it; defaults to a per-user cache. |
 
 ## Keyboard Shortcuts and Controls
 
@@ -441,11 +1064,11 @@ Below is a detailed list of keyboard shortcuts for various functions:
 | Toggle Review Mode | r | r |
 | Move around plot | Arrow keys | Arrow keys |
 | Go to the very left right up down | Ctrl + Arrow key | CMD + Arrow key |
-| Select the first element | Ctrl + Home | CMD + Home |
-| Select the last element | Ctrl + End | CMD + End |
+| Jump to the lowest value | Open bracket ([) | Open bracket ([) |
+| Jump to the highest value | Close bracket (]) | Close bracket (]) |
 | Repeat current sound | Space | Space |
 | Auto-play outward in direction of arrow | Ctrl + Shift + Arrow key | CMD + Shift + Arrow key |
-| Stop Auto-play | Ctrl | Ctrl |
+| Stop Auto-play | Ctrl | CMD |
 | Auto-play speed up | Period (.) | Period (.) |
 | Auto-play speed down | Comma (,) | Comma (,) |
 | Auto-play speed reset | Slash (/) | Slash (/) |
@@ -458,11 +1081,441 @@ Below is a detailed list of keyboard shortcuts for various functions:
 | Move around subplot list | Arrow keys | Arrow keys |
 | Activate selected subplot in the list | Enter | Enter |
 | Escape from current subplot to return to the subplot list | ESC | ESC |
-| Open settings | Ctrl + comma (,) | CMD + comma (,) |
-| Open Chat View | Question (?) | Question (?) |
-| Open keyboard help | Ctrl + Slash (/) | CMD + Slash (/) |
+| Open settings, including AI providers and API keys | Ctrl + Comma (,) | CMD + Comma (,) |
+| Open the AI chat | Shift + Slash (?) | Shift + Slash (?) |
+| Open the keyboard help | Ctrl + Slash (/) | CMD + Slash (/) |
+| Close the settings, chat or help dialog | ESC | ESC |
 
 Table: Keyboard Shortcuts {#tbl-shortcuts}
+
+Three surfaces are easy to confuse, so to be explicit about what each key
+opens:
+
+* **Keyboard help** (`Ctrl + /`, `CMD + /` on Mac) lists these shortcuts. It is
+  the only help dialog; there is no separate "Help menu", and no `H` shortcut.
+* **Settings** (`Ctrl + ,`, `CMD + ,` on Mac) is where preferences live,
+  including the **AI** tab that holds the AI providers, their API keys and the
+  model each one uses.
+* **AI chat** (`?`, that is `Shift + /`) opens the conversation about the
+  current plot.
+
+All three are closed with **Esc**, not by pressing the key that opened them
+again: while a dialog is up, the chart's shortcuts are deliberately out of
+scope so they cannot fire underneath it, and the opening chord is not rebound
+inside that scope.
+
+@tbl-shortcuts is the canonical list. Where another section of this page
+mentions a key, it refers back to this table rather than restating the binding.
+
+## Jupyter Notebooks
+
+In a notebook — JupyterLab, Notebook 7, VS Code and Colab, and the HTML
+`nbconvert` exports of them — `plt.show()`, `maidr.show()` and `maidr.render()`
+show a chart in an iframe of its own, which keeps the notebook's shortcuts off
+the keys a reader presses in it.
+
+### When a chart is shown
+
+A chart is shown where and when the notebook shows the figure without maidr,
+as an image:
+
+* **At the end of a cell.** A cell does not need `plt.show()`. When it ends,
+  every figure it drew through pyplot (`plt.subplots()`, seaborn, pandas'
+  `.plot()`) is shown as a chart, and closed, so the next cell starts with a
+  figure of its own.
+* **As a cell's value**, or passed to `display()`: `fig` on a cell's last
+  line, or a function that returns one, shows its chart there. A figure
+  shown again in a later cell is still its chart, with what was drawn on it
+  since.
+* **Once.** A figure the cell has already shown, through `plt.show()`,
+  `maidr.show()`, `maidr.render()` or as its value, is not shown again when
+  it ends. Without maidr the image is shown a second time.
+
+The inline backend's own settings work as they do without maidr. As
+matplotlib_inline does when it loads, `import maidr` in a notebook turns on
+matplotlib's interactive mode, which is what lets a figure be shown when its
+cell ends:
+
+* `plt.ioff()`, or a figure made inside `with plt.ioff():`, is not shown at
+  the end of the cell, and stays open for `plt.show()` to show.
+* `%config InlineBackend.close_figures = False` leaves figures open: each
+  cell shows the figures it made, and a later cell can draw on them and show
+  them again.
+* `maidr.set_backend(use_maidr=False)`, or `%matplotlib inline`, shows images
+  again, and `maidr.set_backend(use_maidr=True)` charts.
+
+A figure maidr has no chart of, such as a 3D plot, is shown as the notebook's
+own image, with a warning. A figure saved with `maidr.save_html()` or logged
+with `maidr.log_mlflow_chart()` is still shown at the end of the cell, as a
+plain figure saved with `savefig` is.
+
+### Size and placement
+
+A matplotlib or seaborn chart has the size and shape of the image the notebook
+shows when the same cell runs without maidr (matplotlib_inline's). This was
+measured in JupyterLab and Notebook 7; VS Code and Colab run the same kernel
+code, but their own frontends were not measured:
+
+* **Cut to what is drawn**, through `InlineBackend.print_figure_kwargs`
+  (`bbox_inches="tight"` unless you set it otherwise, padded by `pad_inches`
+  or `savefig.pad_inches`), so an axis label below a small figure, a legend
+  placed beside or below the axes and long rotated tick labels are shown, and
+  the margins matplotlib leaves around the axes are not. With
+  `bbox_inches=None` the chart is the whole canvas, and with a `Bbox` of your
+  own that box. `savefig.bbox: tight`, in `rcParams` or a `matplotlibrc`, cuts
+  it the same way.
+* **Sized by the figure's dpi** (`figure.dpi`, `plt.subplots(dpi=...)`) with
+  `InlineBackend.figure_formats` `png` (the default), `retina` and `jpeg`, at
+  that many pixels to the inch, and at 96 pixels to the inch with `svg` and
+  `pdf`, as the image is. A `dpi` in `print_figure_kwargs` wins, and
+  `savefig.dpi` counts for neither.
+* **Sized by the figure's size in inches**: `figsize`,
+  `rcParams["figure.figsize"]`, `fig.set_size_inches()`, a seaborn figure's
+  `height` and `aspect`.
+* **Laid out as you laid it out.** A violin or regression chart keeps the
+  figure's own layout, or the layout engine it was given.
+
+`%config InlineBackend.figure_formats = [...]`,
+`%config InlineBackend.print_figure_kwargs = {...}` and
+`set_matplotlib_formats(...)` all count, in any cell, before `import maidr`
+or after it.
+maidr's backend replaces the inline one, so `import maidr` lists the inline
+backend's settings with the kernel for `%config` to reach, and registers the
+image a figure maidr has no chart of is shown as, as the inline backend does.
+
+**In a narrow output area** the chart shrinks to its width, keeping its shape,
+as the image does, rather than the output area scrolling sideways. That is
+the area's whole width: the 20px JupyterLab and Notebook 7 keep to the right
+of an HTML output, and not of an image, are the chart's too. maidr's
+text, braille and review fields keep to the same width.
+
+**While one of maidr's dialogs is open** — help, settings, the chat — the
+frame is as tall as the part of the notebook you see (the area JupyterLab and
+Notebook 7 scroll the notebook in, or the window of an exported page), and
+as wide as the dialog where the chart is narrower, and it is scrolled to the
+middle of that part, so that the dialog is shown whole. A chart taller than
+that keeps its height, and the dialog keeps to the part you see. The frame
+goes back to the chart's size when the dialog closes.
+
+Where a chart differs from the plain one:
+
+* **An `svg` image is not shrunk** by JupyterLab in a narrow output area, and
+  scrolls; the chart shrinks.
+* **plotnine** shows a plot itself, not through the inline backend: the whole
+  figure, `figure_size` at the theme's `dpi`, not cut to what is drawn. A
+  plotnine chart is sized so too.
+* **Plotly**: a figure with no height of its own is as tall as the notebook's
+  plotly renderer draws it — 360px with `plotly_mimetype`, JupyterLab's,
+  Notebook 7's and VS Code's, the default there, and 525px with plotly's HTML
+  renderers (`notebook`, `notebook_connected`, `colab` and the like). A
+  figure of a fixed width wider than the output area scrolls sideways, as the
+  plain figure does, though moving the focus into the chart scrolls the
+  output area back to its left edge, where maidr.js keeps the element that
+  takes the focus. A figure without a width of its own is as wide as the
+  output area when it is drawn, and keeps that width when the area later
+  narrows or widens.
+* **Bokeh**: a `sizing_mode` that stretches or scales the width fills the
+  output area. A plot of a fixed width wider than the output area scrolls
+  sideways, as the plain plot does.
+* **Altair**: a chart of `width="container"` fills the output area. A chart
+  of a fixed width wider than the output area scrolls sideways, where
+  JupyterLab's own Vega renderer shrinks it.
+
+## Shiny Apps
+
+`output_maidr()` places a chart in a Shiny app's UI and `@render_maidr` fills
+it, from a function that returns a matplotlib, seaborn, plotnine, Plotly,
+Bokeh or Altair chart. Under Shiny Express, `@render_maidr` places its own
+output.
+
+```python
+import matplotlib.pyplot as plt
+from shiny import App, ui
+from maidr.widget.shiny import output_maidr, render_maidr
+
+app_ui = ui.page_fillable(
+    ui.card(ui.card_header("Sales"), output_maidr("bars"), full_screen=True)
+)
+
+def server(input, output, session):
+    @render_maidr
+    def bars():
+        fig, ax = plt.subplots()
+        ax.bar(["North", "South", "East"], [3, 7, 2])
+        return ax
+
+app = App(app_ui, server)
+```
+
+The chart is shown in an iframe of its own, which keeps the app's shortcuts
+off the keys a reader presses in it and its stylesheet off the chart's focus
+ring.
+
+### Size and placement {#shiny-size-and-placement}
+
+The chart takes the size of its output, as a plot from `render.plot` does:
+
+* **`output_maidr(id, width="100%", height="auto", fill=True)`.** A width
+  or height is a CSS length, a number of pixels (`height=400`), or `None`
+  for none. The output is never wider than the container it is in.
+* **With the default `height="auto"`** the output is as tall as the chart.
+  A matplotlib, seaborn or plotnine chart has the size and shape of the
+  image a notebook shows of the same figure: the figure's size in inches at
+  its dpi, cut to what is drawn (`bbox_inches="tight"`). In a narrower
+  output it shrinks to the output's width, keeping its shape, rather than
+  the page scrolling sideways; it is never wider than that size.
+* **With a height of its own** — `height="300px"`, `height="50vh"` — the
+  chart is fitted inside the output as `object-fit: contain` fits an image:
+  as large as the output allows, larger or smaller than its own size,
+  keeping its shape, centred, with a line kept below it for maidr's text.
+* **In a fillable container** — a `ui.card()`, `ui.page_fillable()`, a
+  sidebar layout's main area — the output fills it (`fill=True`, as
+  `output_plot()` does) and the chart is fitted to it. It follows the card
+  into full screen and back, and the window as it is resized, at once and
+  without the server drawing it again. `fill=False` keeps the output to its
+  own height.
+* **`@render_maidr(width=500, height=300)`** gives the chart a 500 by 300
+  pixel box at the top left of its output, fitted the same way, as
+  `@render.plot(width=500, height=300)` gives the image that size; it is
+  never wider than the output. That holds in a fillable card too, where the
+  output fills the card around the box, and under Shiny Express, where the
+  output Express places takes the renderer's `fill`, and its size only
+  from `@output_args(...)`. A size you leave unset, or `None`, follows the
+  output.
+
+Below a matplotlib, seaborn or plotnine chart, the room kept for maidr's
+text grows to the lines it takes — what maidr says as the chart takes the
+focus is two or three lines on a phone — so the chart and its focus ring
+stay in view with it; it keeps the most it has taken, so the chart is not
+resized with every announcement. A Plotly, Bokeh or Altair chart that fills
+the output's height keeps one line: drawing it again as the text grows
+throws in plotly.js, so on a phone the output scrolls a little to show the
+rest of that first announcement. What the output
+still does not have room for, it scrolls to rather than cutting off: maidr's
+braille field, which opens below the chart, and a text longer than half the
+output, which is scrolled into it as it changes (the output alone; the page
+stays where it is). A scrollbar the output takes narrows the chart with it
+rather than covering its edge.
+
+**While one of maidr's dialogs is open** — help, settings, the chat — the
+chart is not fitted to its output: the output and the box round the chart
+are set aside, as Shiny sets aside an output that has content, and the
+chart's frame is laid out as a notebook's is (see *Jupyter Notebooks*). A
+matplotlib, seaborn or plotnine chart is at its own size, or as wide as the
+page allows where that is less; a Plotly, Bokeh or Altair chart keeps its
+height, is never made wider, and narrows with a narrower window. The frame
+is as tall as the part of the page you see — the window below any header
+fixed or sticky at its top (a `page_navbar(position="fixed-top")`'s
+navbar), or a container of a height of its own that scrolls, or that cuts
+off what it holds without scrolling (`overflow: hidden`) — and as wide as
+the dialog where the chart is narrower, and it is scrolled to the middle of
+that part, so that the dialog is shown whole: opening a dialog can scroll
+the page. A chart taller than that keeps its height, and the dialog is kept
+to a band as tall as that part, where the chart meets it: the page is not
+scrolled, unless the chart's top or bottom is in view, and then only as far
+as it takes to show the band whole, so that what you were reading of the
+chart, its highlight among it, stays in view. Nothing about where the page
+is scrolled is remembered as the dialog opens.
+
+**When the dialog closes**, the chart is fitted to its output again and
+has the focus back, and the page is left where it is: it is not scrolled
+back to where it was before the dialog opened, nor to the element of the
+chart given the focus, so that whatever scrolled the page while the dialog
+was open — you, the app, content above the chart that grew — is kept. One
+case is scrolled: when none of the chart shows, in the window, below a
+header fixed at its top, or in a container round it that cuts off what it
+holds, the chart is scrolled into view there, the nearest way. A chart
+drawn again, or an output emptied, while the dialog is open is fitted to
+its output the same way. maidr scrolls nothing for it, but the browser,
+which keeps what the window shows in place as the output changes height,
+can move the page.
+
+**When a chart is drawn again** — an input it reads changed, or new data
+came in — its output keeps the height it had until the new chart is in, and
+nothing scrolls the page: a reader moving a slider below a chart whose top
+is above the window keeps the page where it was, and the slider on screen,
+however quickly the values come. A new chart taller or shorter than the old
+one moves what is below it by the difference.
+
+Where a chart differs from `render.plot`'s:
+
+* **It is scaled, not drawn again at the output's size, and its text is
+  scaled with it.** `render.plot` draws the figure again whenever its
+  output changes size, at that size, so its text stays the same size. A
+  maidr chart is drawn once, at the figure's size, and scaled to fit, so
+  every label in it grows and shrinks with the chart: larger in a large
+  card, smaller in a short output or on a phone (a default figure's tick
+  labels are about 7px in a 300px-tall output). To keep the text large,
+  give the figure a size near the output's, less the line kept for maidr's
+  text — `plt.subplots(figsize=(5, 2.5))` for a 300px-tall output, 250
+  pixels at matplotlib's 100 dpi — or a larger font
+  (`plt.rcParams["font.size"]`); the chart is then scaled little, or not at
+  all.
+* **Plotly**: a figure with no height of its own is as tall as an output
+  with a height of its own less a line for maidr's text — in a card, it
+  follows the card into full screen — and 450px, plotly.js's default, in
+  one with none; it is as wide as the output, less, in an output with a
+  height of its own, the room of its scrollbar where scrollbars take room
+  (Windows'), which is kept whether it scrolls or not, so that the chart
+  is not drawn again as maidr's fields come and go. A figure with
+  `autosize=False`, or a fixed width, keeps its width, and one wider than
+  the output is reached by scrolling the output sideways.
+* **Bokeh**: a `sizing_mode` that stretches or scales the width fills the
+  output's width, and one that stretches or scales the height
+  (`stretch_both`, `stretch_height`, `scale_height`) its height less a line
+  for maidr's text, or is 450px tall in an output with no height of its
+  own. `scale_both` keeps the plot's shape within both: it is as large as
+  the output's width and that height allow, and centred. A plot of a fixed
+  width wider than the output is reached by scrolling the output sideways.
+* **Altair**: a chart of `width="container"` fills the output's width, and
+  one of `height="container"` its height less a line for maidr's text, or
+  is 450px tall in an output with no height of its own.
+
+The script that sizes a chart's frame is served by the app once, as a web
+dependency (`lib/maidr-shiny-frame-<version>/`), rather than sent with every
+reactive flush of a `render_maidr` output. A chart rendered any other way in
+a Shiny app — `maidr.render(fig)` returned from `render.ui`, or turned into
+a string, `ui.HTML(str(maidr.render(fig)))` — carries the script itself, as
+every chart's frame did before it was served: its own kind's part of it,
+compacted, about 23 KB (25–27 KB as it is written into the page's HTML,
+with its stylesheet), as plain text that every browser runs. So it is
+sized as `render_maidr`'s is wherever its page is shown: in a later
+session, in another process, or in a file a download handler writes. A
+string frame in a card is not fitted to the card, as `render_maidr`'s is: it
+has no box of its own. To give a reader a chart as a file of its own, write
+it with `maidr.save_html()`.
+
+## Quarto Documents
+
+When Quarto renders a document to a web page — an `html` document, a website
+or book, a `dashboard`, or a `revealjs` deck — a matplotlib or seaborn chart is
+written into the page itself, as an `<svg>` the size of the figure Quarto
+shows without maidr (see *Size and placement* below), and the page loads
+`maidr.js` once for all of its charts. (In a notebook each chart
+has an iframe of its own; see below.) It needs Quarto 1.8 or newer, which tells
+the kernel what it is rendering to. With an older Quarto, and for any format
+that is not a web page, a chart keeps the iframe it had before. Plotly, Altair
+and Bokeh charts keep theirs in every format. In a render, a cell's
+`#| fig-alt:` names a chart's iframe, as it names a chart in the page (see
+*Its name* below).
+
+Quarto keeps a kernel running between renders when you render from a terminal,
+RStudio or VS Code, and under `quarto preview`, and it tells that kernel what
+it renders to only when it starts it. In a later render the kernel tells
+formats apart by the figure format (`fig-format`) each one sets up, so a
+document rendered to `html` and `ipynb` in one go keeps its iframes in the
+notebook. If two of those formats share one `fig-format`, render each in its
+own `quarto render` with `--no-execute-daemon`.
+
+What a cell outputs for a web page is also what Quarto keeps in the notebooks
+it writes beside one: the `.quarto_ipynb` that `keep-ipynb: true` keeps, and a
+manuscript's notebook download. JupyterLab and Notebook 7 keep their own
+shortcuts off a chart there, but other notebook frontends may not. With
+`execute: cache: true`, outputs are reused across formats, so a render to a
+web page and to a format that is not one should not share a cache.
+
+A chart in the page still has what its iframe gave it:
+
+* **Its keys.** While the focus is in a chart, the keys it reads are kept from
+  the page: reveal.js does not change slides, and a website's search does not
+  open on **f**, **s** or **/**. Everywhere else on the page they work as
+  usual. **Escape** in a chart on a dashboard card shown full screen closes
+  the chart's own mode, not the card.
+* **Its focus ring**, drawn inside the chart so that a slide, a card or a
+  cell's output box does not clip it, and kept when a theme removes focus
+  outlines.
+* **Its name.** A cell's `#| fig-alt:` names the chart until maidr.js has
+  loaded, and then describes it first, as `fig.alt` does in R Markdown; a
+  cell drawing several charts can give a list, one for each. Then come the
+  chart's title, which named its iframe, unless maidr.js already names the
+  chart by it, and the caption of a figure (`#| fig-cap:`) when it has one.
+  Alt text that is the figure's caption word for word is left to the
+  caption, so it is read once, as in R Markdown.
+* **Its own colours** in high contrast mode: the chart is painted, not the
+  rest of the page.
+
+Each chart's ids are made its own, so two charts drawn with the same `gid`
+each highlight their own marks.
+
+From maidr.js 4.15.0, maidr.js does the keys, the focus ring and the colours
+itself for a chart that shares a page, finds each chart's marks inside that
+chart, and runs on a page with require.js. A chart is written without
+py-maidr's own copies of the keys, the ring, the colours and the require.js
+handling of `maidr.js` itself when every `maidr.js` its render may load is
+4.15.0 or newer: under `use_cdn=False` the bundled one, and otherwise the
+version in the CDN URL and the bundled one the page falls back to. Its
+selectors are kept to its own SVG whatever the version, so a page that mixes
+charts rendered under different pins still highlights each chart's own marks.
+A chart whose render loads an older `maidr.js` — a pin such as
+`MAIDR_CDN_VERSION=4.14.0` or `maidr.set_cdn_version("4.14.0")` — carries
+the copies, and so does one pinned to `latest`, whose version py-maidr cannot
+know when it renders. Every chart keeps the part of the require.js handling
+that runs locale packs, about 1 KB, whatever version of `maidr.js` it loads:
+the packs a reader's language comes from may be older than 4.15.0 — named by
+`maidr.set_locale_base_url()`, `MAIDR_LOCALE_BASE_URL` or the page's own
+`window.maidrLocaleBaseUrl` — and would not run under require.js, leaving the
+reader in English.
+
+A chart whose SVG holds something that cannot be kept to it on a page — a
+`<script>`, a `<foreignObject>`, or a stylesheet with an at-rule — is shown in
+an iframe instead, with a warning.
+
+### Size and placement
+
+A chart has the size and shape of the figure Quarto shows when the same cell
+runs without maidr:
+
+* **Cut to what is drawn**, as Quarto cuts its figure (through the kernel's
+  `InlineBackend.print_figure_kwargs`, `bbox_inches="tight"` unless you set
+  it otherwise), so an axis label below a small figure or a legend placed
+  beside the axes is shown, and the margins matplotlib leaves around the
+  axes are not. `savefig.bbox: tight`, in `rcParams` or a `matplotlibrc`,
+  cuts it the same way.
+* **Sized by `fig-dpi`** with `fig-format: retina` (the default), `png` or
+  `jpeg`, at that many pixels to the inch, and at 96 pixels to the inch with
+  `svg`, as Quarto's figure is.
+* **Sized by `fig-width` and `fig-height`** in the document's or project's
+  options. In a cell, set the size with `plt.subplots(figsize=(w, h))`:
+  Quarto's Jupyter engine does not apply a cell's `fig-width` and
+  `fig-height` to any figure, with maidr or without.
+* **Laid out as you laid it out.** A violin or regression chart keeps the
+  figure's own layout, or the layout engine it was given (`layout="constrained"`),
+  as it does in a notebook (see *Jupyter Notebooks*). Anywhere else —
+  `save_html`, `show` outside a notebook — the chart is the figure's canvas,
+  and such a figure without a layout engine is laid out tight, so that its
+  axis labels fit on it.
+
+Where a chart differs from Quarto's figure, on purpose or not:
+
+* **A chart shrinks to a narrow column**, a phone's included, keeping its
+  shape, where Quarto's retina figure keeps its size and its column scrolls
+  sideways. It does so with `fig-responsive: false` too, so that a reader on
+  a phone or with the page magnified sees all of it at once.
+* **`fig-align` has no effect on a chart.** Quarto applies it to image
+  outputs only, and leaves a captioned chart (a `fig-` label with `fig-cap`)
+  centred whatever it says. For a chart without a caption,
+  `#| classes: quarto-figure-center` or `quarto-figure-right` on the cell
+  centres or right-aligns it. A `fig-cap` without a `fig-` label is set as a
+  paragraph below the chart, not as a figure caption.
+* **In a dashboard card**, a chart is as large as the card allows, keeping
+  its shape and centred in it, as Quarto's figure is, but with a line left
+  below it for maidr's text; a card shown full screen takes its chart with
+  it. A card that holds more than the chart — two charts from one cell, or
+  printed text before one — shares its height among them as it does among
+  plain figures. The card scrolls to the braille and review fields when they
+  open, and to maidr's text when a value runs past its line, as a long one
+  does in a narrow card. The instructions maidr shows as the chart takes the
+  focus can run past it in a small card too, and are left there, so that
+  the chart stays where the reader found it; a screen reader reads them
+  out. A dashboard also shows the value of every line of a cell, and Quarto
+  drops matplotlib's (`<BarContainer ...>`, `Text(0.5, 0, 'x')`) only beside
+  an image: beside a chart they stay in its card. Draw the chart in a
+  function, or assign those values (`_ = ax.set_xlabel("x")`).
+* **On a reveal.js slide**, a chart is kept to 95% of the width it is given,
+  as reveal.js keeps an image. A chart that fills the rest of a slide below
+  a heading and text leaves no room for maidr's braille and review fields,
+  which open below it, partly past the slide's bottom edge; a smaller
+  `figsize` leaves them room.
 
 ## Quarto reveal.js Slides
 
@@ -477,16 +1530,17 @@ of the tab order — reveal's own inline style overrides the attribute. On a
 deck with a chart on every slide, a single **Tab** can therefore land on an
 off-screen slide's chart rather than the one in front of the reader. This is
 [hakimel/reveal.js#1587](https://github.com/hakimel/reveal.js/issues/1587),
-open since 2016.
+reported in 2016.
 
 ::: {.callout-note}
 ## The workaround below is temporary
 
-The fix is now on reveal.js `master`, which marks every slide but the current
-one `inert`. It has not reached a published release yet, and Quarto carries its
-own copy of reveal.js — Quarto 1.10 ships 5.1.0 — so it will arrive in a Quarto
-release some time after reveal.js cuts one. Nothing will need to change in your
-deck when it does.
+reveal.js 6.0.2 fixes it by marking every slide but the current one `inert`.
+Quarto carries its own copy of reveal.js, though, and Quarto 1.10 still ships
+5.1.0, so a Quarto deck keeps the problem until Quarto moves to 6.0.2 or applies
+the same rule itself, which
+[quarto-dev/quarto-cli#14795](https://github.com/quarto-dev/quarto-cli/issues/14795)
+tracks. Nothing will need to change in your deck when it does.
 :::
 
 Until then,
@@ -516,35 +1570,35 @@ left the chart on the *current* slide unreachable as well.
 
 With the extension enabled, each slide gives one **Tab** to its own chart and
 **Shift+Tab** back out. The extension also adds a skip link ahead of the
-slides, so Shift+Tab lands there rather than on the slide element itself;
+slides, so **Shift+Tab** lands there rather than on the slide element itself;
 either way **Space** still moves to the next slide.
 
 ## Braille Generation
 
-maidr incorporates a Braille mode that represents the plot using Braille symbols. This allows users with visual impairments to explore and interact with the plot using a refreshable Braille display. To achieve this, our system translates the plot's visual elements and data points into a corresponding tactile representation using Braille patterns. For different plot types, such as barplot, boxplot, heatmap, and scatterplot, maidr employs unique encoding strategies tailored to effectively convey the data distribution, patterns, and trends. These tactile encodings range from using distinct Braille characters to represent value ranges, to employing characters that visually resemble the corresponding sections of a plot. By providing a comprehensive Braille representation for various plot types, maidr enables users with visual impairments to gain a deeper understanding of the underlying data and its insights.
+maidr incorporates a Braille mode that represents the plot using braille symbols. This allows users with visual impairments to explore and interact with the plot using a refreshable braille display. To achieve this, our system translates the plot's visual elements and data points into a corresponding tactile representation using braille patterns. For different plot types, such as bar plot, box plot, heatmap, and scatter plot, maidr employs unique encoding strategies tailored to effectively convey the data distribution, patterns, and trends. These tactile encodings range from using distinct braille characters to represent value ranges, to employing characters that visually resemble the corresponding sections of a plot. By providing a comprehensive braille representation for various plot types, maidr enables users with visual impairments to gain a deeper understanding of the underlying data and its insights.
 
 ### Bar Plot
 
-In the Braille representation of a barplot, data values are encoded as Braille characters based on their relative magnitude within the plot. Low values are denoted by Braille characters that have dots only along the bottom, while high values are indicated by characters that have dots along the top. Given the four height levels of Braille, the encoding is as follows:
+In the braille representation of a bar plot, data values are encoded as braille characters based on their relative magnitude within the plot. Low values are denoted by braille characters that have dots only along the bottom, while high values are indicated by characters that have dots along the top. Given the four height levels of braille, the encoding is as follows:
 
 - ⣀ represents values 0 to 25%
 - ⠤ represents the 25% to 50%
 - ⠒ represents the 50% to 75%
 - ⠉ represents the 75% to 100%
 
-This tactile encoding allows users to easily differentiate between the various value ranges in the barplot, facilitating their understanding of the data distribution and its underlying trends.
+This tactile encoding allows users to easily differentiate between the various value ranges in the bar plot, facilitating their understanding of the data distribution and its underlying trends.
 
 ### Histogram
 
-The braille representation of a histogram is the same as that of a barplot.
+The braille representation of a histogram is the same as that of a bar plot.
 
 ### Line Plot
 
-In the Braille representation of a lineplot, braille is nearly identical to the above barplot: data values are encoded as Braille characters based on their relative magnitude within the plot. Low values are denoted by Braille characters that have dots only along the bottom, while high values are indicated by characters that have dots higher up.
+In the braille representation of a line plot, braille is nearly identical to the above bar plot: data values are encoded as braille characters based on their relative magnitude within the plot. Low values are denoted by braille characters that have dots only along the bottom, while high values are indicated by characters that have dots higher up.
 
 ### Heatmap
 
-In the Braille representation of a heatmap, values are depicted based on their relative magnitude within the plot, much like the approach used for barplots and scatterplots. Low values are denoted by Braille characters with dots only along the bottom, high values are represented by characters filled with dots, and blank or null values are indicated by empty spaces. With three height levels of Braille, the encoding is as follows:
+In the braille representation of a heatmap, values are depicted based on their relative magnitude within the plot, much like the approach used for bar plots and scatter plots. Low values are denoted by braille characters with dots only along the bottom, high values are represented by characters filled with dots, and blank or null values are indicated by empty spaces. With three height levels of braille, the encoding is as follows:
 
 - ⠤ represents values from 0% to 33%
 - ⠒ represents values from 33% to 66%
@@ -554,7 +1608,7 @@ In the Braille representation of a heatmap, values are depicted based on their r
 
 ### Box Plot
 
-The Braille representation of a boxplot employs Braille characters that visually resemble the corresponding sections of the boxplot. An example of such braille may look like ⠂ ⠒⠒⠒⠒⠒⠒⠿⠸⠿⠒ . The size of each section is denoted by the number of Braille characters used. The sections are encoded as follows:
+The braille representation of a box plot employs braille characters that visually resemble the corresponding sections of the box plot. An example of such braille may look like ⠂ ⠒⠒⠒⠒⠒⠒⠿⠸⠿⠒ . The size of each section is denoted by the number of braille characters used. The sections are encoded as follows:
 
 - ⠂ represents lower outlier and upper outlier(s)
 - ⠒ represents the left or right whiskers
@@ -568,7 +1622,7 @@ We also impose some overarching rules:
 2. Differences or equalities in whiskers and quartiles must be upheld. That is, if the min and max whisker are of equal length, they must have the same number of braille characters, or if they're different, the number of characters must be different.
 3. Zero length sections, such as outliers and the median, are always represented by a set character. ⠂ in the case of outliers, ⠸⠇ in the case of the median.
 
-This tactile encoding enables users to discern the various components of the boxplot, allowing them to comprehend the data distribution, detect outliers, and identify central tendencies and dispersion within the dataset.
+This tactile encoding enables users to discern the various components of the box plot, allowing them to comprehend the data distribution, detect outliers, and identify central tendencies and dispersion within the dataset.
 
 To generate the braille, we use an algorithm that generates a distribution of characters based on a given proportional distribution and a specified total number of characters in the user's braille display. This can be described mathematically as follows:
 
@@ -589,20 +1643,20 @@ Where
 
 The process is as follows in the code:
 
-1. We first convert our data set for a particular boxplot to an array of lengths.
+1. We first convert our dataset for a particular box plot to an array of lengths.
 2. We then assign the single required character to each section.
 3. We also note connected sections, such as min and max.
 4. We then normalize and allocate all remaining characters according to their proportional distribution, making sure to add extra characters where needed to keep differences or equalities.
 
-As an example, consider a boxplot with the following distribution: [10, 0, 20, 40, 30, 0, 30, 60, 50, 30, 0, 10, 0], with types [blank space, outlier, larger blank space, large min whisker, moderate sized lower quartile, the median, moderate sized upper quartile, another larger max whisker, a large blank space, an outlier, a small blank space, then another outlier], and a braille display length of 33. We would produce braille that looks like so:
+As an example, consider a box plot with the following distribution: [10, 0, 20, 40, 30, 0, 30, 60, 50, 30, 0, 10, 0], with types [blank space, outlier, larger blank space, large min whisker, moderate-sized lower quartile, the median, moderate-sized upper quartile, another larger max whisker, a large blank space, an outlier, a small blank space, then another outlier], and a braille display length of 33. We would produce braille that looks like so:
 
 ⠂ ⠒⠒⠒⠒⠿⠿⠿⠸⠇⠿⠿⠿⠒⠒⠒⠒⠒⠒ ⠂ ⠂
 
 ### Scatter Plot
 
-* Note: The line layer in py maidr has not been implemented yet. The following is a placeholder for the future implementation.
+* Note: The line layer in py-maidr has not been implemented yet. The following is a placeholder for the future implementation.
 
-In the Braille representation of a scatterplot, the encoding is performed only for the line layer (layer 2). The method is similar to that used for barplots, wherein data values are represented as Braille characters based on their relative magnitude within the plot. Low values are denoted by dots along the bottom, while high values are indicated by dots along the top. With four height levels of Braille, the encoding is as follows:
+In the braille representation of a scatter plot, the encoding is performed only for the line layer (layer 2). The method is similar to that used for bar plots, wherein data values are represented as braille characters based on their relative magnitude within the plot. Low values are denoted by dots along the bottom, while high values are indicated by dots along the top. With four height levels of braille, the encoding is as follows:
 
 - ⣀ represents values from 0% to 25%
 - ⠤ represents values from 25% to 50%
@@ -611,79 +1665,102 @@ In the Braille representation of a scatterplot, the encoding is performed only f
 
 ### Segmented Bar Plots
 
-* Note: The segmented bar plot in py maidr has not been implemented yet. The following is a placeholder for the future implementation.
+* Note: The segmented bar plot in py-maidr has not been implemented yet. The following is a placeholder for the future implementation.
 
 Stacked bar, dodged bar, and normalized stacked bar all share the same system:
 
 In the braille representation of segmented bar plots, braille depends on where you are. There are typically multiple levels to a segmented bar plot, and as you move (Up and Down arrow keys) between levels, the braille changes to represent your current level. At the top, there is also a Summary pseudo level of all levels added together, and a Combined pseudo level of each level separately.
 
-- Regular level: Braille appears similar to a bar plot, with braille values corresponding to the magnitude of the level's value for this point.
+- Regular level: the braille appears similar to a bar plot, with braille values corresponding to the magnitude of the level's value for this point.
 - Summary level: Same as regular level, but values now reflect the combined magnitude of all levels' values for this point.
 - Combined level: Similar to heatmap, where there are groups of magnitudes for each point separated by a ⢳ character. The first group has braille characters for each level for the first point, then a separator, then the second group has braille characters for each level in the second point, then a separator, and so on.
 
-## Getting Refreshable Braille Display Loaner
+## Getting a Refreshable Braille Display Loaner
 
-If you are a blind user and do not have a refreshable Braille display, you can request a loaner from the National Library Service (NLS) for the Blind and Print Disabled. Please follow our instruction on [how to request an NLS eReader Braille Display](https://xabilitylab.ischool.illinois.edu/braille-display).
+If you are a blind user and do not have a refreshable braille display, you can request a loaner from the National Library Service (NLS) for the Blind and Print Disabled. Please follow our instructions on [how to request an NLS eReader Braille Display](https://xabilitylab.ischool.illinois.edu/braille-display).
 
 
-## Instruction on How to Verify and Use the AI Feature in py-maidr
+## Using the AI Chat {#sec-ai-chat}
 
-We provide AI API keys only to alpha testers who have shared their email addresses through our survey form. If you are not an alpha tester, you can still use the AI feature by manually providing your own AI API keys in the Help menu.
+Press `?` from the plot to open a conversation about the chart you are reading
+(see @tbl-shortcuts). The chat answers from the same data maidr sonifies and
+brailles, so you can ask about trends, outliers or a specific point without
+leaving the keyboard. **Esc** closes it and returns focus to the plot.
 
-### For Alpha Testers
+The chat runs against a provider you supply, so it needs to be configured once
+before the first question:
 
-1. Activate the maidr plot by pressing the **Tab** key or clicking on the plot area.
+1. Activate the plot by pressing **Tab** or clicking on the plot area.
+2. Open **Settings** (`Ctrl + ,`, `CMD + ,` on Mac) and go to the **AI** tab.
+3. Enable one or more providers and enter each one's API key. maidr supports
+   **OpenAI**, **Anthropic Claude** and **Google Gemini**, and it can also talk
+   to a local [Ollama](https://ollama.com/) server, which takes a server URL in
+   place of a key and keeps the conversation on your own machine.
+4. Choose a model for each enabled provider. The dropdown is filled from that
+   provider's own models API using the key you entered, so it offers whatever
+   is available to your account today — including models released after this
+   page was written. maidr ships a small curated list as a fallback for when a
+   provider cannot be reached; it is not a limit on what you can pick.
+5. Close the dialog and press `?` to start chatting.
 
-2. In the interactive plot area, press **H** to open the Help menu.
+Enabling more than one provider is supported: a question goes to all of them at
+once, and you can compare the answers.
 
-3. Locate the text field labeled **"Enter your email address"**.
+::: {.callout-note}
+## Your API keys are stored in your browser
 
-4. Type your email address in the text field.
-   *Note: The email address must match the one you provided in the survey form.*
+maidr saves its settings, API keys included, in the browser's `localStorage`
+under the origin serving the page, and calls the provider directly from the
+browser with the key you entered. Nothing you type into the settings dialog
+reaches your Python process, and no key is written into the file
+`maidr.save_html()` produces.
 
-5. Press **Enter** to submit your email address.
+Because `localStorage` persists, a key stays in that browser between visits.
+On a shared or public machine, use **Reset** in the settings dialog when you
+are done.
+:::
 
-6. Wait for the confirmation message to appear on the screen.
+## Related projects
 
-7. Press **Enter** to close the confirmation message.
+py-maidr is one of three packages that share the MAIDR engine. Each is maintained by the (x)Ability Design Lab and documented on its own site:
 
-8. Select up to two AI models from the checkboxes. Supported models include:
-   - OpenAI GPT-4o
-   - Google Gemini 2.0 Flash Experimental
-   - Anthropic Claude 3.5 Sonnet
+- [MAIDR JavaScript core](https://maidr.ai/): the TypeScript engine that provides the keyboard model, sonification, braille, text and AI chat, published on npm as `maidr`. py-maidr bundles it and loads it from the CDN.
+- [py-maidr for Python](https://py.maidr.ai/): this package, for matplotlib, seaborn, Plotly, Bokeh, plotnine, and Altair (PyPI package `maidr`, source on [GitHub](https://github.com/xability/py-maidr)).
+- [maidr for R](https://r.maidr.ai/): the R package for ggplot2 and base graphics, published on CRAN as `maidr`.
 
-* **Note**: All provided models are the latest versions.
+## Cite py-maidr
 
-9. Click the **Save and Close** button.
+If you use py-maidr or MAIDR in research, please cite the MAIDR paper:
 
-10. Check your email inbox for a verification email from `maidr.ai`.
+Seo, J., Xia, Y., Lee, B., Mccurry, S., & Yam, Y. J. (2024). MAIDR: Making Statistical Visualizations Accessible with Multimodal Data Representation. In Proceedings of the CHI Conference on Human Factors in Computing Systems (CHI '24). ACM. [https://doi.org/10.1145/3613904.3642730](https://doi.org/10.1145/3613904.3642730)
 
-11. Open the verification email and click on the verification link.
+For the teaching context in which MAIDR was developed, cite:
 
-12. Once verified, return to the interactive plot area and press **Ctrl+Shift+/** (forward slash) or **Alt+Shift+/** (on Mac) to open the AI modal. You can now chat with the selected AI models about your plot.
+Seo, J., O'Modhrain, S., Xia, Y., Kamath, S., Lee, B., & Coughlan, J. M. (2024). Designing Born-Accessible Courses in Data Science and Visualization: Challenges and Opportunities of a Remote Curriculum Taught by Blind Instructors to Blind Students. In EuroVis 2024 - Education Papers. The Eurographics Association. [https://doi.org/10.2312/eved.20241053](https://doi.org/10.2312/eved.20241053)
 
-* **Note**: The AI Chat modal is togglable. Use the same key combination to switch between the plot and the AI Chat modal.
+::: {.callout-note collapse="true"}
+## BibTeX
 
-### For All Other Users
+```bibtex
+@inproceedings{seo2024maidr,
+  title     = {MAIDR: Making Statistical Visualizations Accessible with Multimodal Data Representation},
+  author    = {Seo, JooYoung and Xia, Yilin and Lee, Bongshin and Mccurry, Sean and Yam, Yu Jun},
+  booktitle = {Proceedings of the CHI Conference on Human Factors in Computing Systems (CHI '24)},
+  year      = {2024},
+  publisher = {Association for Computing Machinery},
+  doi       = {10.1145/3613904.3642730}
+}
 
-You can manually provide your own AI API keys in the Help menu. These keys are not saved and are only used for the current session. This means you will need to re-enter your API keys each time you open the app.
-
-1. Activate the maidr plot by pressing the **Tab** key or clicking on the plot area.
-
-2. In the interactive plot area, press **H** to open the Help menu.
-
-3. Select up to two AI models from the checkboxes. Supported models include:
-   - OpenAI GPT-4o
-   - Google Gemini 2.0 Flash Experimental
-   - Anthropic Claude 3.5 Sonnet
-* **Note**: All provided models are the latest versions.
-
-4. Enter your API keys in the respective text fields.
-
-5. Click the **Save and Close** button.
-
-6. Return to the interactive plot area and press **Ctrl+Shift+/** (forward slash) or **Alt+Shift+/** (on Mac) to open the AI modal. You can now chat with the selected AI models about your plot.
-* **Note**: The AI Chat modal is togglable. Use the same key combination to switch between the plot and the AI Chat modal.
+@inproceedings{seo2024bornaccessible,
+  title     = {Designing Born-Accessible Courses in Data Science and Visualization: Challenges and Opportunities of a Remote Curriculum Taught by Blind Instructors to Blind Students},
+  author    = {Seo, JooYoung and O'Modhrain, Sile and Xia, Yilin and Kamath, Sanchita and Lee, Bongshin and Coughlan, James M.},
+  booktitle = {EuroVis 2024 - Education Papers},
+  year      = {2024},
+  publisher = {The Eurographics Association},
+  doi       = {10.2312/eved.20241053}
+}
+```
+:::
 
 ## Bug Report
 
@@ -693,13 +1770,13 @@ If you encounter a bug, have usage questions, or want to share ideas to make thi
 
 Please note that the **maidr** project is released with a [contributor code of conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct/).<br>By participating in this project you agree to abide by its terms.
 
-## 📄 License
+## License
 
-**maidr** is licensed under the GPL3 license.
+**maidr** is licensed under the [MIT License](https://github.com/xability/py-maidr/blob/main/LICENSE).
 
-© [(x)Ability Design Lab](https://xability.github.io/).
+© [(x)Ability Design Lab](https://xabilitylab.ischool.illinois.edu/), University of Illinois Urbana-Champaign.
 
-## 🏛️ Governance
+## Governance
 
 This project is primarily maintained by [JooYoung Seo](https://ischool.illinois.edu/people/jooyoung-seo) and [Saairam Venkatesh](https://github.com/SaaiVenkat).
 Other authors may occasionally assist with some of these duties.

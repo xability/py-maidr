@@ -1,6 +1,18 @@
 project:
   type: website
   output-dir: _site
+  # Files Quarto would not otherwise copy to _site (it only copies files that
+  # pages reference, plus robots.txt / CNAME / 404.html).
+  resources:
+    - llms.txt
+  # Runs before every render, after CI's `quartodoc build`: gives the
+  # generated api/*.qmd pages a <title> and a meta description.
+  pre-render: _scripts/api_front_matter.py
+  # Runs after every render: adds the Dublin Core block reference managers
+  # read. It is a post-render step rather than `include-in-header` because
+  # that key injects identical text into every page, and the title,
+  # identifier and date differ per page.
+  post-render: _scripts/dublin_core.py
 
 
 metadata-files:
@@ -9,15 +21,15 @@ metadata-files:
 
 website:
   title: "py-maidr"
-  description: "A Python library that makes matplotlib, seaborn, plotly, and altair visualizations accessible through sonification, braille, text, and AI-powered multimodal data representation."
+  description: "Python library that makes matplotlib, seaborn, Plotly, Bokeh, plotnine and Altair charts accessible to blind and low-vision users with sonification, braille, text and AI."
+  # Social preview image (shared with maidr.ai). A local file lets Quarto
+  # emit og:image:width/height; a remote URL does not.
+  image: "/media/logo.jpg"
+  image-alt: "MAIDR logo - Data Insight for All"
   open-graph:
-    image: "https://raw.githubusercontent.com/xability/maidr/refs/heads/main/media/logo.jpg"
     locale: en_US
-    site-name: "py-maidr Documentation"
   twitter-card:
-    card-style: summary
-    image: "https://raw.githubusercontent.com/xability/maidr/refs/heads/main/media/logo.jpg"
-    image-alt: "MAIDR logo - Data Insight for All"
+    card-style: summary_large_image
   # GA4 for traffic analytics
   google-analytics: "G-TL8SVL5VRE"
   # Cookie consent banner (GDPR compliance) — gates GA4 and Clarity
@@ -26,7 +38,9 @@ website:
     style: simple
     palette: light
 
-  site-url: https://py.maidr.ai/
+  # No trailing slash: Quarto joins site-url and resource paths verbatim, so a
+  # trailing slash yields double-slash image URLs.
+  site-url: https://py.maidr.ai
   repo-url: https://github.com/xability/py-maidr
   issue-url: https://github.com/xability/py-maidr/issues/new/choose
   repo-actions: [issue]
@@ -46,14 +60,66 @@ website:
         text: "Welcome"
       - text: "Examples"
         menu:
-          - text: "Matplotlib / Seaborn"
+          - text: "Matplotlib / Seaborn (overview)"
             href: examples.qmd
+          - text: "Bar, Count, Stacked and Dodged Bar Charts"
+            href: examples/bar.qmd
+          - text: "Pie Charts and Word Clouds [experimental]"
+            href: examples/pie-wordcloud.qmd
+          - text: "Histograms and KDE Plots"
+            href: examples/histogram-kde.qmd
+          - text: "Line and Step Plots"
+            href: examples/line-step.qmd
+          - text: "Heatmaps, Hexbin [experimental] and Contour Plots [experimental]"
+            href: examples/heatmap-hexbin-contour.qmd
+          - text: "Box, Boxen [experimental] and Violin Plots"
+            href: examples/box-boxen-violin.qmd
+          - text: "Scatter and Regression Plots"
+            href: examples/scatter-regression.qmd
+          - text: "Multi-Layer, Multi-Panel and Facet Plots"
+            href: examples/multi-layer-panel-facet.qmd
+          - text: "Candlestick and Gantt Charts [experimental]"
+            href: examples/candlestick-gantt.qmd
+          - text: "Shiny, Streamlit and Gradio Dashboards"
+            href: examples/dashboards.qmd
+          - text: "---"
+          - text: "Experimental"
+          - text: "Area [experimental], Error Bar [experimental], Point [experimental] and Lollipop Plots [experimental]"
+            href: examples/area-errorbar-point-lollipop.qmd
+          - text: "ROC Curves [experimental]"
+            href: examples/roc.qmd
+          - text: "Precision-Recall Curves [experimental]"
+            href: examples/pr-curve.qmd
+          - text: "Kaplan-Meier Survival Curves [experimental]"
+            href: examples/survival.qmd
+          - text: "Directed Graphs [experimental]"
+            href: examples/network-graph.qmd
+          - text: "---"
+          - text: "Other libraries"
           - text: "Plotly"
             href: examples-plotly.qmd
+          - text: "Bokeh [experimental]"
+            href: examples-bokeh.qmd
+          - text: "plotnine [experimental]"
+            href: examples-plotnine.qmd
           - text: "Altair"
             href: examples-altair.qmd
+          - text: "Excel [experimental]"
+            href: examples-excel.qmd
+          - text: "PowerPoint and Word [experimental]"
+            href: examples-office.qmd
+          - text: "TensorBoard [experimental]"
+            href: examples-tensorboard.qmd
+          - text: "Keras [experimental]"
+            href: examples-keras.qmd
+          - text: "Weights & Biases [experimental]"
+            href: examples-wandb.qmd
+          - text: "MLflow [experimental]"
+            href: examples-mlflow.qmd
       - file: stability.qmd
         text: "Plot Type Stability"
+      - file: upgrading.qmd
+        text: "Upgrading to 2.1"
       - text: "API Reference"
         href: api/
     right:
@@ -61,11 +127,89 @@ website:
         href: https://github.com/xability/py-maidr
         aria-label: GitHub
 
+  sidebar:
+    - id: examples
+      title: "Matplotlib / Seaborn Examples"
+      style: docked
+      collapse-level: 1
+      contents:
+        - text: "Overview"
+          href: examples.qmd
+        - section: "Plot families"
+          contents:
+            - text: "Bar, Count, Stacked and Dodged Bar Charts"
+              href: examples/bar.qmd
+            - text: "Pie Charts and Word Clouds [experimental]"
+              href: examples/pie-wordcloud.qmd
+            - text: "Histograms and KDE Plots"
+              href: examples/histogram-kde.qmd
+            - text: "Line and Step Plots"
+              href: examples/line-step.qmd
+            - text: "Heatmaps, Hexbin [experimental] and Contour Plots [experimental]"
+              href: examples/heatmap-hexbin-contour.qmd
+            - text: "Box, Boxen [experimental] and Violin Plots"
+              href: examples/box-boxen-violin.qmd
+            - text: "Scatter and Regression Plots"
+              href: examples/scatter-regression.qmd
+            - text: "Multi-Layer, Multi-Panel and Facet Plots"
+              href: examples/multi-layer-panel-facet.qmd
+            - text: "Candlestick and Gantt Charts [experimental]"
+              href: examples/candlestick-gantt.qmd
+        - section: "Experimental plot families"
+          contents:
+            - text: "Area [experimental], Error Bar [experimental], Point [experimental] and Lollipop Plots [experimental]"
+              href: examples/area-errorbar-point-lollipop.qmd
+            - text: "ROC Curves [experimental]"
+              href: examples/roc.qmd
+            - text: "Precision-Recall Curves [experimental]"
+              href: examples/pr-curve.qmd
+            - text: "Kaplan-Meier Survival Curves [experimental]"
+              href: examples/survival.qmd
+            - text: "Directed Graphs [experimental]"
+              href: examples/network-graph.qmd
+        - examples/dashboards.qmd
+        - section: "Other libraries"
+          contents:
+            - examples-plotly.qmd
+            - text: "Bokeh [experimental]"
+              href: examples-bokeh.qmd
+            - text: "plotnine [experimental]"
+              href: examples-plotnine.qmd
+            - examples-altair.qmd
+            - text: "Excel [experimental]"
+              href: examples-excel.qmd
+            - text: "PowerPoint and Word [experimental]"
+              href: examples-office.qmd
+            - text: "TensorBoard [experimental]"
+              href: examples-tensorboard.qmd
+            - text: "Keras [experimental]"
+              href: examples-keras.qmd
+            - text: "Weights & Biases [experimental]"
+              href: examples-wandb.qmd
+            - text: "MLflow [experimental]"
+              href: examples-mlflow.qmd
+
+  page-footer:
+    left: "© (x)Ability Design Lab, University of Illinois Urbana-Champaign"
+    center: "[maidr.ai](https://maidr.ai/) | [r.maidr.ai](https://r.maidr.ai/) | [PyPI](https://pypi.org/project/maidr/)"
+    right: "[GitHub](https://github.com/xability/py-maidr)"
+
 format:
   html:
     theme: cosmo
     css: styles.css
     toc: true
+    # Fold each example's code under a "Show the code" toggle, so a page
+    # reads as a gallery of charts; the code opens with one click, and
+    # the </> menu at the top of the page shows or hides all of it.
+    code-fold: true
+    code-summary: "Show the code"
+    code-tools:
+      source: false
+      toggle: true
+    lang: en
+    canonical-url: true
+    author-meta: "(x)Ability Design Lab, University of Illinois Urbana-Champaign"
     link-external-icon: true
     link-external-newwindow: true
     link-external-filter: '^(?:http:|https:)'
@@ -79,123 +223,82 @@ format:
               y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
             })(window, document, "clarity", "script", "vwqybbep0i");
           </script>
-      # JSON-LD structured data — update softwareVersion on each release
+      # JSON-LD structured data, shared by every page. The @id values are the
+      # same ones maidr.ai and r.maidr.ai use, so the three sites describe one
+      # lab and one software family. softwareVersion is stamped by
+      # python-semantic-release (pyproject.toml version_variables); keep the key
+      # on one line, double-quoted, and do not edit it by hand. Home-only nodes
+      # (WebPage, the papers, maintainers) live in index.qmd.
       - text: |
           <script type="application/ld+json">
           {
             "@context": "https://schema.org",
-            "@type": "SoftwareSourceCode",
-            "name": "py-maidr",
-            "alternateName": "maidr",
-            "description": "A Python library that makes matplotlib, seaborn, and plotly visualizations accessible to blind and low-vision users through sonification, braille, text, and AI modalities.",
-            "url": "https://py.maidr.ai/",
-            "codeRepository": "https://github.com/xability/py-maidr",
-            "downloadUrl": "https://pypi.org/project/maidr/",
-            "installUrl": "https://pypi.org/project/maidr/",
-            "license": "https://opensource.org/license/gpl-3-0",
-            "programmingLanguage": {
-              "@type": "ComputerLanguage",
-              "name": "Python"
-            },
-            "runtimePlatform": "Python 3.9+",
-            "softwareVersion": "1.13.0",
-            "operatingSystem": "Cross-platform",
-            "keywords": ["accessibility", "data visualization", "sonification", "braille", "blind", "low vision", "matplotlib", "seaborn", "plotly"],
-            "sameAs": [
-              "https://github.com/xability/py-maidr",
-              "https://pypi.org/project/maidr/"
-            ],
-            "author": {
-              "@type": "Organization",
-              "name": "(x)Ability Design Lab",
-              "url": "https://xabilitylab.ischool.illinois.edu/",
-              "sameAs": [
-                "https://github.com/xability",
-                "https://xabilitylab.ischool.illinois.edu/"
-              ],
-              "parentOrganization": {
-                "@type": "CollegeOrUniversity",
-                "name": "University of Illinois Urbana-Champaign",
-                "url": "https://illinois.edu/",
-                "department": {
-                  "@type": "Organization",
-                  "name": "School of Information Sciences",
-                  "url": "https://ischool.illinois.edu/"
-                }
-              }
-            },
-            "contributor": [
+            "@graph": [
               {
-                "@type": "Person",
-                "name": "JooYoung Seo",
-                "url": "https://jooyoungseo.github.io",
-                "jobTitle": "Assistant Professor",
-                "affiliation": {
-                  "@type": "Organization",
-                  "name": "School of Information Sciences, University of Illinois Urbana-Champaign"
-                },
+                "@type": "Organization",
+                "@id": "https://maidr.ai/#organization",
+                "name": "(x)Ability Design Lab",
+                "url": "https://xabilitylab.ischool.illinois.edu/",
                 "sameAs": [
-                  "https://scholar.google.com/citations?user=c0x8E5YAAAAJ&hl=en",
-                  "https://www.linkedin.com/in/jooyoungseo",
-                  "https://github.com/jooyoungseo",
-                  "https://ischool.illinois.edu/people/jooyoung-seo"
-                ]
+                  "https://github.com/xability",
+                  "https://xability.github.io/"
+                ],
+                "parentOrganization": {
+                  "@type": "CollegeOrUniversity",
+                  "name": "University of Illinois Urbana-Champaign",
+                  "url": "https://illinois.edu/"
+                }
               },
               {
-                "@type": "Person",
-                "name": "Saairam Venkatesh",
-                "url": "https://github.com/SaaiVenkat",
+                "@type": ["SoftwareSourceCode", "SoftwareApplication"],
+                "@id": "https://maidr.ai/#software",
+                "name": "MAIDR",
+                "url": "https://maidr.ai/",
+                "sameAs": ["https://github.com/xability/maidr"]
+              },
+              {
+                "@type": ["SoftwareSourceCode", "SoftwareApplication"],
+                "@id": "https://py.maidr.ai/#software",
+                "name": "py-maidr",
+                "alternateName": ["maidr (PyPI)"],
+                "description": "Python library that makes matplotlib, seaborn, Plotly, Bokeh, plotnine and Altair charts accessible to blind and low-vision users with sonification, braille, text and AI.",
+                "url": "https://py.maidr.ai/",
+                "codeRepository": "https://github.com/xability/py-maidr",
+                "downloadUrl": "https://pypi.org/project/maidr/",
+                "installUrl": "https://pypi.org/project/maidr/",
+                "applicationCategory": "DeveloperApplication",
+                "license": "https://opensource.org/license/mit",
+                "isAccessibleForFree": true,
+                "offers": {
+                  "@type": "Offer",
+                  "price": "0",
+                  "priceCurrency": "USD"
+                },
+                "programmingLanguage": "Python",
+                "runtimePlatform": "Python",
+                "softwareRequirements": ["Python >= 3.9", "matplotlib"],
+                "softwareVersion": "2.0.0",
+                "operatingSystem": "Cross-platform",
+                "keywords": ["accessibility", "data visualization", "sonification", "braille", "blind", "low vision", "matplotlib", "seaborn", "plotly", "bokeh", "plotnine", "altair"],
                 "sameAs": [
-                  "https://github.com/SaaiVenkat"
-                ]
+                  "https://github.com/xability/py-maidr",
+                  "https://pypi.org/project/maidr/"
+                ],
+                "author": {"@id": "https://maidr.ai/#organization"},
+                "isBasedOn": {"@id": "https://maidr.ai/#software"}
+              },
+              {
+                "@type": "WebSite",
+                "@id": "https://py.maidr.ai/#website",
+                "name": "py-maidr",
+                "url": "https://py.maidr.ai/",
+                "inLanguage": "en",
+                "publisher": {"@id": "https://maidr.ai/#organization"},
+                "about": {"@id": "https://py.maidr.ai/#software"}
               }
             ]
           }
           </script>
-          <script type="application/ld+json">
-          {
-            "@context": "https://schema.org",
-            "@type": "WebSite",
-            "name": "py-maidr Documentation",
-            "url": "https://py.maidr.ai/",
-            "description": "Documentation for py-maidr, a Python library for accessible data visualization with sonification, braille, text, and AI modalities.",
-            "inLanguage": "en",
-            "publisher": {
-              "@type": "Organization",
-              "name": "(x)Ability Design Lab",
-              "url": "https://xabilitylab.ischool.illinois.edu/"
-            }
-          }
-          </script>
-
-
-# quartodoc:
-#   package: maidr
-#   dir: api
-#   sidebar: _sidebar.yml
-#   style: pkgdown
-#   title: "PyMAIDR"
-#   renderer:
-#     style: markdown
-# #  sections:
-# #    - title: Plot API
-# #      desc: ""
-# #      contents:
-# #        - bar
-# #        - box
-# #        - count
-# #        - heat
-# #        - hist
-# #        - line
-# #        - scatter
-# #
-#    - title: Maidr API
-# #      desc: ""
-# #      package: maidr.core
-# #      contents:
-# #        - Maidr.render
-# #        - Maidr.show
-# #        - Maidr.save_html
 
 
 filters:
@@ -221,18 +324,186 @@ quartodoc:
   sections:
     - title: Displaying an accessible and interactive plot with multimodal formats
       desc: >
-        Plots genereated by **Matplotlib** or **Seaborn** can be displayed in MAIDR format in default browser.
-        Input plot object as an argument in `maidr.show()`.
+        Plots generated by **matplotlib**, **seaborn**, **Plotly**, **Bokeh**,
+        **plotnine** or **Altair** can be displayed in MAIDR format. Pass the plot object to `maidr.show()`,
+        or call `plt.show()` after `import maidr` and let the custom backend do it.
       contents:
+        - show
+        - render
         - Maidr.show
     - title: Saving a maidr plot as an HTML file
       desc: >
-        Save a plot as an HTML file with `maidr.save_html()`.
+        Save a plot as a standalone HTML file with `maidr.save_html()`.
       contents:
+        - save_html
         - Maidr.save_html
+    - title: Reading the charts of an Excel workbook
+      desc: >
+        Read every chart of an `.xlsx` workbook with
+        `maidr.read_excel_charts()`, and pass a chart it returns to
+        `maidr.show()`, `maidr.render()` or `maidr.save_html()`. Experimental.
+      contents:
+        - read_excel_charts
+        - excel.ExcelChart
+    - title: Reading the charts of a PowerPoint presentation or a Word document
+      desc: >
+        Read every chart of a `.pptx` presentation with
+        `maidr.read_powerpoint_charts()`, or of a `.docx` document with
+        `maidr.read_word_charts()`, and pass a chart either returns to
+        `maidr.show()`, `maidr.render()` or `maidr.save_html()`. Experimental.
+      contents:
+        - read_powerpoint_charts
+        - office.PowerPointChart
+        - read_word_charts
+        - office.WordChart
+    - title: Reading the charts of a TensorBoard log directory
+      desc: >
+        Read the scalars Keras, TensorFlow and PyTorch log with
+        `maidr.read_tensorboard_scalars()`, one chart per tag, and their
+        histograms with `maidr.read_tensorboard_distributions()` and
+        `maidr.read_tensorboard_histograms()`, one chart per tag and run,
+        a hyperparameter sweep with `maidr.read_tensorboard_hparams()`, and
+        the Embedding Projector with `maidr.read_tensorboard_projector()`,
+        PR curves with `maidr.read_tensorboard_pr_curves()`, a profile's
+        step-time graph and top operations with `maidr.read_tensorboard_profile()`,
+        the Keras model graph with `maidr.read_tensorboard_graph()`, and pass
+        a chart any of them returns to `maidr.show()`,
+        `maidr.render()` or `maidr.save_html()`; or read the values
+        themselves with `maidr.tensorboard.load_scalars()` and
+        `maidr.tensorboard.load_histograms()`. Experimental.
+      contents:
+        - read_tensorboard_scalars
+        - tensorboard.TensorBoardChart
+        - tensorboard.load_scalars
+        - tensorboard.ScalarSeries
+        - tensorboard.smooth
+        - read_tensorboard_distributions
+        - read_tensorboard_histograms
+        - tensorboard.load_histograms
+        - tensorboard.HistogramSeries
+        - read_tensorboard_hparams
+        - tensorboard.load_hparams
+        - tensorboard.Session
+        - read_tensorboard_projector
+        - read_tensorboard_pr_curves
+        - tensorboard.load_pr_curves
+        - tensorboard.PRCurveSeries
+        - read_tensorboard_profile
+        - tensorboard.profile.find_profiles
+        - tensorboard.profile.profile_charts
+        - tensorboard.load_embeddings
+        - tensorboard.Embedding
+        - read_tensorboard_graph
+    - title: Drawing a Kaplan-Meier survival curve
+      desc: >
+        Draw a survival curve from its times, probabilities, censoring times
+        and confidence band with `maidr.plot_survival()`, read as a survival
+        curve rather than as a step plot. lifelines'
+        `KaplanMeierFitter.plot_survival_function()` is read the same way.
+        Experimental.
+      contents:
+        - plot_survival
+    - title: Drawing the training curves and graph of a Keras model
+      desc: >
+        Draw what `model.fit` returns with `maidr.keras.plot_history()` and a
+        classifier's confusion matrix with
+        `maidr.keras.plot_confusion_matrix()`, a binary classifier's
+        precision-recall curve with `maidr.keras.plot_pr_curve()`, its layers with
+        `maidr.keras.plot_model()`, or
+        keep an accessible page up to date while the model trains with
+        `maidr.keras.MaidrCallback`. Import `maidr.keras` to use them.
+        Experimental.
+      # `import maidr` does not import `maidr.keras`, so the module is named
+      # as the package rather than reached as an attribute of `maidr`.
+      package: maidr.keras
+      contents:
+        - plot_history
+        - plot_confusion_matrix
+        - plot_pr_curve
+        - plot_model
+        - MaidrCallback
+    - title: Reading the training curves of Weights & Biases runs
+      desc: >
+        Read the metrics W&B runs logged with `maidr.read_wandb_history()`,
+        one chart per metric with a line per run, from the runs' own files or
+        from the W&B server, and pass a chart it returns to `maidr.show()`,
+        `maidr.render()` or `maidr.save_html()`; or read the values
+        themselves with `maidr.wandb.load_wandb_history()`. Experimental.
+      contents:
+        - read_wandb_history
+        - wandb.load_wandb_history
+        - wandb.MetricChart
+        - wandb.MetricSeries
+    - title: Reading the training curves of MLflow runs
+      desc: >
+        Read the metrics MLflow runs logged with `maidr.read_mlflow_metrics()`,
+        one chart per metric with a line per run, and store an accessible
+        chart in a run, where the MLflow UI shows it, with
+        `maidr.log_mlflow_chart()`; or read the values themselves with
+        `maidr.mlflow.load_mlflow_metrics()`. Requires MLflow:
+        `pip install "maidr[mlflow]"`. Experimental.
+      contents:
+        - read_mlflow_metrics
+        - log_mlflow_chart
+        - mlflow.load_mlflow_metrics
+    - title: Registering and releasing figures
+      desc: >
+        Mark a bar container as a stacked bar plot with `maidr.stacked()`,
+        declare a scatter a volcano or a Manhattan plot with `maidr.volcano()`
+        or `maidr.manhattan()` (experimental), and release the figures maidr
+        tracks with `maidr.close()`.
+      contents:
+        - stacked
+        - volcano
+        - manhattan
+        - close
     - title: Switching the matplotlib backend
       desc: >
         Control whether `plt.show()` uses the maidr accessible backend or the
         platform default with `maidr.set_backend()`.
       contents:
         - set_backend
+    - title: Where the maidr.js runtime comes from
+      desc: >
+        Choose between the jsDelivr CDN and the copy bundled in the wheel with
+        `maidr.set_use_cdn()`, name where the bundled copy finds its
+        non-English locale packs with `maidr.set_locale_base_url()`, and emit
+        the notebook loader by hand with `maidr.init_notebook()`.
+      contents:
+        - set_use_cdn
+        - get_use_cdn
+        - set_locale_base_url
+        - get_locale_base_url
+        - init_notebook
+    - title: Shiny for Python
+      desc: >
+        Pair `output_maidr()` in the UI with `@render_maidr` in the server.
+        Requires the `shiny` extra: `pip install "maidr[shiny]"`.
+      package: maidr.widget
+      contents:
+        - name: shiny.output_maidr
+          dynamic: false
+        - name: shiny.render_maidr
+          dynamic: false
+    - title: Streamlit
+      desc: >
+        Place an accessible chart in a Streamlit app with `render_maidr()`, or
+        get the HTML string to cache with `maidr_html()`.
+        Requires the `streamlit` extra: `pip install "maidr[streamlit]"`.
+      package: maidr.widget
+      contents:
+        - name: streamlit.render_maidr
+          dynamic: false
+        - name: streamlit.maidr_html
+          dynamic: false
+    - title: Gradio
+      desc: >
+        Place an accessible chart in a Gradio app with `output_maidr()`, and
+        return `render_maidr()` from an event handler to replace it.
+        Requires the `gradio` extra: `pip install "maidr[gradio]"`.
+      package: maidr.widget
+      contents:
+        - name: gradio.output_maidr
+          dynamic: false
+        - name: gradio.render_maidr
+          dynamic: false

@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import uuid
@@ -49,7 +50,11 @@ from maidr.util.cdn import (
     cdn_url,
 )
 from maidr.util.environment import Environment
-from maidr.util.iframe_utils import wrap_in_iframe_plotly
+from maidr.util.iframe_utils import with_chart_title, wrap_in_iframe_plotly
+from maidr.util.inline_chart import in_quarto_render
+from maidr.util.notebook_figure import in_notebook_frame, in_shiny_frame
+from maidr.util.pyodide_display import show_in_page
+from maidr.util.quarto_cell import fig_alt as quarto_fig_alt
 
 
 # ---------------------------------------------------------------------------
@@ -60,13 +65,62 @@ from maidr.util.iframe_utils import wrap_in_iframe_plotly
 # stale ``@latest`` response. Pin with ``MAIDR_CDN_VERSION`` when a specific
 # version is needed.
 # ---------------------------------------------------------------------------
-_VEGA_CDN = "https://cdn.jsdelivr.net/npm/vega@5"
-_VEGA_LITE_CDN = "https://cdn.jsdelivr.net/npm/vega-lite@5"
-_VEGA_EMBED_CDN = "https://cdn.jsdelivr.net/npm/vega-embed@6"
+#: The Vega, Vega-Lite and Vega-Embed scripts that run a spec, by the major
+#: version of Vega-Lite its ``$schema`` names. Altair 5 writes Vega-Lite 5
+#: specs and Altair 6 writes Vega-Lite 6 ones; Vega-Lite 6 needs Vega 6, and
+#: Vega-Embed 7 is the release made for them. Each URL is a major version
+#: alone, so jsDelivr serves that major's newest release.
+_VEGA_STACKS: dict[int, tuple[str, str, str]] = {
+    5: (
+        "https://cdn.jsdelivr.net/npm/vega@5",
+        "https://cdn.jsdelivr.net/npm/vega-lite@5",
+        "https://cdn.jsdelivr.net/npm/vega-embed@6",
+    ),
+    6: (
+        "https://cdn.jsdelivr.net/npm/vega@6",
+        "https://cdn.jsdelivr.net/npm/vega-lite@6",
+        "https://cdn.jsdelivr.net/npm/vega-embed@7",
+    ),
+}
+
+#: The Vega-Lite major a spec that names none is run with.
+_DEFAULT_VEGA_LITE_MAJOR = 5
+
+
+def _vega_scripts(spec: dict) -> tuple[str, str, str]:
+    """Return the Vega, Vega-Lite and Vega-Embed scripts that run ``spec``.
+
+    A spec is run with the major version of Vega-Lite its ``$schema`` names:
+    run with another, vega-embed warns that the spec "uses Vega-Lite v6.4.1,
+    but the current version of Vega-Lite is v5.23.0", which every Altair 6
+    page said in its console when only Vega-Lite 5 was loaded. A major
+    newer than any listed in :data:`_VEGA_STACKS` is run with the newest,
+    an older one with the oldest, and a spec naming none with
+    :data:`_DEFAULT_VEGA_LITE_MAJOR`.
+
+    Parameters
+    ----------
+    spec : dict
+        The Vega-Lite spec, as ``chart.to_dict()`` writes it.
+
+    Returns
+    -------
+    tuple of str
+        The URLs of Vega, Vega-Lite and Vega-Embed, in the order they load.
+    """
+    found = re.search(r"/vega-lite/v(\d+)", str(spec.get("$schema", "")))
+    major = int(found.group(1)) if found else _DEFAULT_VEGA_LITE_MAJOR
+    major = min(max(major, min(_VEGA_STACKS)), max(_VEGA_STACKS))
+    return _VEGA_STACKS[major]
+
+#: How tall a chart of ``height="container"`` is in a Shiny output with no
+#: height of its own, as a Plotly figure with none is
+#: (:data:`maidr.plotly.plotly_maidr.SHINY_DEFAULT_HEIGHT`).
+_SHINY_FILL_HEIGHT = 450
 
 
 def _spec_to_safe_json(spec: dict) -> str:
-    """Serialise a Vega-Lite spec for safe embedding in an HTML ``<script>``.
+    """Serialize a Vega-Lite spec for safe embedding in an HTML ``<script>``.
 
     Escapes ``</`` so the spec string cannot terminate the surrounding
     ``<script>`` tag, and escapes the line/paragraph separators U+2028 and
@@ -161,6 +215,9 @@ class AltairMaidr:
         else:
             _renderer = renderer
 
+        if Environment.is_pyodide_page():
+            return show_in_page(html)
+
         if _renderer == "browser" and not Environment.is_notebook():
             return self._open_in_browser()
 
@@ -174,13 +231,25 @@ class AltairMaidr:
         """Build the HTML tree for an embedded Vega-Lite spec."""
         base_html = self._build_inner_html()
 
+        # Recorded for Streamlit, which builds the frame itself; see
+        # :func:`maidr.util.iframe_utils.with_chart_title`.
+        title = self._spec_title()
         if use_iframe and (
             Environment.is_flask()
             or Environment.is_notebook()
             or Environment.is_shiny()
+            or Environment.is_pyodide_page()
         ):
-            return self._wrap_in_iframe(base_html)
-        return base_html
+            # A Quarto cell's ``fig-alt`` names the frame.
+            alt = quarto_fig_alt() if in_quarto_render(use_iframe) else None
+            frame = self._wrap_in_iframe(
+                base_html,
+                alt,
+                in_notebook=in_notebook_frame(use_iframe),
+                in_shiny=in_shiny_frame(use_iframe),
+            )
+            return with_chart_title(frame, title)
+        return with_chart_title(base_html, title)
 
     def _create_html_doc(self, use_iframe: bool = True) -> HTMLDocument:
         return HTMLDocument(self._create_html_tag(use_iframe), lang="en")
@@ -260,16 +329,21 @@ class AltairMaidr:
         """
 
         children: list[Any] = [
-            tags.script(src=_VEGA_CDN),
-            tags.script(src=_VEGA_LITE_CDN),
-            tags.script(src=_VEGA_EMBED_CDN),
+            *(tags.script(src=url) for url in _vega_scripts(self._spec)),
             tags.script(src=cdn_url(MAIDR_VEGALITE_FILENAME)),
             tags.div(id=self._container_id),
             tags.script(HTML(bootstrap), type="text/javascript"),
         ]
         return tags.div(*children)
 
-    def _wrap_in_iframe(self, inner: Tag) -> Tag:
+    def _wrap_in_iframe(
+        self,
+        inner: Tag,
+        alt: str | None = None,
+        *,
+        in_notebook: bool = False,
+        in_shiny: bool = False,
+    ) -> Tag:
         """Wrap ``inner`` in an auto-resizing iframe (notebook / Shiny / Flask).
 
         Delegates to :func:`maidr.util.iframe_utils.wrap_in_iframe_plotly`
@@ -283,9 +357,48 @@ class AltairMaidr:
         The frame's accessible name comes from the Vega-Lite spec rather than
         from a MAIDR schema, because this renderer builds none -- the JS
         adapter reads the spec directly. Without a name the frame is
-        announced as an unnamed frame (#453).
+        announced as an unnamed frame (#453). The alt text of the Quarto
+        cell the chart is drawn in, when there is one, names it instead.
+
+        A chart whose width is its container's (``width="container"``) is
+        as wide as a notebook's or a Shiny app's frame; see
+        :meth:`_fills_width`. One whose height is its container's
+        (``height="container"``) is, in a Shiny app, as tall as a box with a
+        height of its own less a line for maidr's text, or
+        :data:`_SHINY_FILL_HEIGHT` in one with none; see
+        :meth:`_fills_height`.
         """
-        return wrap_in_iframe_plotly(inner, self._spec_title())
+        return wrap_in_iframe_plotly(
+            inner,
+            self._spec_title(),
+            alt,
+            in_notebook=in_notebook,
+            keep_padding=True,
+            fill_width=self._fills_width(),
+            in_shiny=in_shiny,
+            fill_height=(
+                _SHINY_FILL_HEIGHT if in_shiny and self._fills_height() else 0
+            ),
+        )
+
+    def _fills_width(self) -> bool:
+        """Whether the chart takes the width of its container.
+
+        A Vega-Lite ``width`` of ``"container"``: vega-embed then sizes the
+        chart to the element it is embedded in, which maidr.js makes as wide
+        as what it holds, and the chart grew without end in it.
+        """
+        return self._spec.get("width") == "container"
+
+    def _fills_height(self) -> bool:
+        """Whether the chart takes the height of its container.
+
+        A Vega-Lite ``height`` of ``"container"``. Vega then reads the
+        height of the element it is embedded in, which in a Shiny app's
+        frame had none of its own: the chart was drawn 0px tall in a 16px
+        frame, and grew without end once maidr's text came.
+        """
+        return self._spec.get("height") == "container"
 
     def _spec_title(self) -> str:
         """

@@ -1,0 +1,56 @@
+{
+  "version": "3.0.5",
+  "repository": "https://github.com/xability/dotpad-sdk-guide",
+  "commit": "8275311fe0fe3b1c3ffe12fa5cc84f1ecb9485f3",
+  "baseUrl": "https://cdn.jsdelivr.net/gh/xability/dotpad-sdk-guide@8275311fe0fe3b1c3ffe12fa5cc84f1ecb9485f3/Web/3.0.5/",
+  "upstream": {
+    "repository": "https://github.com/dotincorp/dotpad-sdk-guide",
+    "commit": "d1394f0df6609e1b79ad3635f4e66e68f4368c72",
+    "archive": "Web/3.0.5/download/web-sdk-3.0.5.zip",
+    "sha256": "224460375c64b928d5bfdb26de83fa6015a36de3ad343780f02b4116501b3096"
+  },
+  "module": "DotPadSDK-3.0.5.js",
+  "assetDir": "lib/",
+  "files": {
+    "DotPadSDK-3.0.5.js": {
+      "bytes": 45028,
+      "sha256": "ab54be28721396332d54153035e67a1b84dadd0bcd7e5c2d73a2e3dfa250f606",
+      "md5": "fed775517d0edd50b5fddd066d49d05f"
+    },
+    "lib/LIBLOUIS-COPYING.LESSER": {
+      "bytes": 26530,
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551",
+      "md5": "4fbd65380cdd255951079008b364516c"
+    },
+    "lib/MORPHOBR-NOTICE.txt": {
+      "bytes": 12266,
+      "sha256": "81a7cc04bd81b4705bd161e61f5a6f3a31f549f489765401fe1a69320604e2a5",
+      "md5": "628f33a726fa4aafe60a8f27ad601d32"
+    },
+    "lib/build-manifest.json": {
+      "bytes": 15789,
+      "sha256": "eeb63058a417c75878288b0f9846793f5896a2aa0f520904fb23d37087c52c70",
+      "md5": "98520bcde57ae4f5d5ea00aac6cb8303"
+    },
+    "lib/liblouis-tables.data": {
+      "bytes": 9503140,
+      "sha256": "07821069447e1d606a6136f46a30512cba0d646bc09b7607e3b53a573ddec8aa",
+      "md5": "d538e508ffd7d218ddd6c0f906f5dd0d"
+    },
+    "lib/liblouis.wasm": {
+      "bytes": 145801,
+      "sha256": "d3e5c49166109b895f0681ace5162fe9d34d6d43316aa18c7d19d41675a45aac",
+      "md5": "e2eb5a321401c6becdf07ec01947c8f9"
+    },
+    "lib/ttb-engine.mjs": {
+      "bytes": 90607,
+      "sha256": "220c9f0054b3e4bfb27da6391a0838c1395a396a5c277e9ec7ff8a78ac3efa26",
+      "md5": "23f36b03e62396bed510065108701e5f"
+    },
+    "lib/ttb-engine.wasm": {
+      "bytes": 4873524,
+      "sha256": "49c282c30f71a3401ff4bb258f726c47c305757044ff3445d23e3dd2b99b00db",
+      "md5": "00c58dd6665953a9b46bf8e0ee42924f"
+    }
+  }
+}

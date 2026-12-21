@@ -14,21 +14,28 @@ rather than how the caller happened to spell it; see
 
 from __future__ import annotations
 
+import functools
 import uuid
-from typing import Any, Callable, Collection
+from typing import TYPE_CHECKING, Any, Callable, Collection
 
 import numpy as np
-import pandas as pd
 import wrapt
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
 from matplotlib.lines import Line2D
+from matplotlib.transforms import Transform
 
 from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.figure_manager import FigureManager
+from maidr.core.plot.violin_quartile_plot import (
+    ViolinQuartilePlot,
+    is_quartile_inner,
+    read_quartile_violins,
+)
 from maidr.core.plot.violinplot import ViolinDataExtractor
+from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import (
     _argument,
     _draw_quietly,
@@ -37,7 +44,14 @@ from maidr.patch.common import (
     resolve_orientation,
     wrap_seaborn,
 )
+from maidr.patch.violin_body_names import body_names, drawn_bodies
+from maidr.patch.violin_box_lines import box_lines_in_draw_order
+from maidr.patch.violin_observations import register_inner_observations
+from maidr.patch.violin_observations import _restates
 from maidr.util.mixin.extractor_mixin import LevelExtractorMixin
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 # ======================================================================
@@ -67,7 +81,7 @@ def patch_violinplot(
     Nothing here sets the internal context, and that is deliberate: the
     context is what makes a patch decline, so setting it here would silence
     the plotter patch below. The two things it used to suppress are covered
-    elsewhere -- ``maidr/patch/seaborn_probe.py`` handles the colour probe
+    elsewhere -- ``maidr/patch/seaborn_probe.py`` handles the color probe
     seaborn runs before it draws (#373), and everything drawn *inside*
     ``plot_violins`` is inside the context that patch sets.
 
@@ -86,10 +100,6 @@ def patch_violinplot(
         Whatever seaborn returned.
     """
     return _draw_quietly(wrapped, args, kwargs)
-
-
-# Patch seaborn function.
-wrap_seaborn("violinplot", patch_violinplot)
 
 
 def _levels(declared: Any, column: pd.Series) -> list:
@@ -119,6 +129,11 @@ def _levels(declared: Any, column: pd.Series) -> list:
     """
     if declared is not None and len(declared):
         return list(declared)
+
+    # Imported here rather than at module level, so that `import maidr` does
+    # not load pandas; only seaborn reaches this, and seaborn has loaded it.
+    import pandas as pd
+
     return list(pd.unique(column.dropna()))
 
 
@@ -126,7 +141,7 @@ def _panel_groups(
     panel: pd.DataFrame, plotter: Any
 ) -> tuple[list[str], list[np.ndarray]]:
     """
-    The named groups one panel summarises, read from seaborn's own frame.
+    The named groups one panel summarizes, read from seaborn's own frame.
 
     ``plot_data`` holds the values in *resolved* roles: seaborn has already
     decided which variable is the category and which is the measurement, and
@@ -138,9 +153,11 @@ def _panel_groups(
     strings (#449).
 
     Group labels follow the axes-level convention exactly, including the
-    ``"Violin"`` placeholder for a single ungrouped distribution and the
+    ``"Violin"`` placeholder for a single ungrouped distribution, the hue
+    level for a violin with a hue and no category (:func:`_hue_level_groups`)
+    and the
     ``f"{category}_{hue}"`` join -- collapsed to the category alone when the
-    hue *is* the category, which is seaborn's own idiom for colouring a plain
+    hue *is* the category, which is seaborn's own idiom for coloring a plain
     violin and would otherwise announce "a_a".
 
     An empty combination is skipped rather than announced as a group with no
@@ -178,12 +195,14 @@ def _panel_groups(
     # `sns.violinplot(x=values)` has no categorical variable at all, and
     # seaborn does not leave the column out: `scale_categorical` invents the
     # axis and fills it with the empty string, so the frame looks grouped and
-    # the group is called "". Recognised by both halves together -- an unnamed
+    # the group is called "". Recognized by both halves together -- an unnamed
     # variable *and* nothing but the placeholder in it -- because an unnamed
     # variable on its own is just a bare list of real categories,
     # `sns.violinplot(x=["a", "b", ...], y=[...])`, which does have groups to
     # name. "Violin" is the placeholder the axes-level path has always used.
     invented = variables.get(category_column) is None and categories == [""]
+    if (category_column not in columns or invented) and "hue" in columns:
+        return _hue_level_groups(panel, levels.get("hue"), value_column)
     if category_column not in columns or invented:
         return ["Violin"], [panel[value_column].dropna().to_numpy()]
 
@@ -203,11 +222,20 @@ def _panel_groups(
         # apart -- which is the defect this file is about, reintroduced one
         # spelling along. An unnamed variable is not the same variable as
         # another unnamed one, so `None` on either side answers False.
+        #
+        # The names alone miss the case where seaborn fills both roles itself.
+        # Wide-form data (`sns.violinplot(data=df_wide)`) leaves every entry
+        # of `variables` None and puts the column names in both the category
+        # and the hue column, so the groups were announced "y_y" and "z_z"
+        # for the columns "y" and "z". `_restates` compares the two columns
+        # row by row, as the point layers of `inner="point"`/`"stick"` already
+        # do, which also covers a hue column that copies the category under
+        # another name. Two unnamed variables with different values still
+        # differ row by row, so the case above keeps its joined names.
         hue_variable = variables.get("hue")
         hue_is_category = (
-            hue_variable is not None
-            and hue_variable == variables.get(category_column)
-        )
+            hue_variable is not None and hue_variable == variables.get(category_column)
+        ) or _restates(panel["hue"], panel[category_column])
         # Hoisted rather than evaluated inside the comprehension, where it
         # would be recomputed -- `pd.unique` and all -- once per category.
         hue_levels = _levels(levels.get("hue"), panel["hue"])
@@ -225,6 +253,45 @@ def _panel_groups(
         groups.append(
             str(name) if hue is None or hue_is_category else f"{name}_{hue}"
         )
+        values.append(measured.to_numpy())
+    return groups, values
+
+
+def _hue_level_groups(
+    panel: pd.DataFrame, declared: Any, value_column: str
+) -> tuple[list[str], list[np.ndarray]]:
+    """
+    One group per hue level, for a violin drawn with a hue and no category.
+
+    ``sns.violinplot(df, y="y", hue="h")`` draws one body per hue level, in
+    the hue order. Measured on seaborn 0.13.2 before this was read: the box
+    layer pooled every level into one ``"Violin"`` and the density layer
+    named the bodies ``Group 1``, ``Group 2``. Each level is now a group of
+    its own, named by the level, as ``violin_observations._violins`` already
+    names the observations ``inner="point"`` draws for it. A level with no
+    measurement is skipped: seaborn draws nothing for it.
+
+    Parameters
+    ----------
+    panel : pandas.DataFrame
+        One panel's rows of ``plot_data``.
+    declared : Any
+        ``plotter.var_levels["hue"]``, or None.
+    value_column : str
+        ``"x"`` or ``"y"``, whichever holds the measurement.
+
+    Returns
+    -------
+    tuple[list[str], list[numpy.ndarray]]
+        ``(groups, values)`` in the order seaborn drew the violins.
+    """
+    groups: list[str] = []
+    values: list[np.ndarray] = []
+    for hue in _levels(declared, panel["hue"]):
+        measured = panel.loc[panel["hue"] == hue, value_column].dropna()
+        if measured.empty:
+            continue
+        groups.append(str(hue))
         values.append(measured.to_numpy())
     return groups, values
 
@@ -315,6 +382,12 @@ def sns_categorical_violins(
                 for line in panel_ax.lines
                 if line not in before.get(id(panel_ax), set())
             ]
+            # In draw order when every line fits its group, which holds two
+            # violins at one position apart (split, `dodge=False`); by
+            # position otherwise, as before. See `violin_box_lines`.
+            box_lines = box_lines_in_draw_order(panel_ax, added, values, orientation)
+            if box_lines is None:
+                box_lines = _classify_sns_box_lines(added, orientation)
             _register_box_layer(
                 panel_ax,
                 groups,
@@ -322,30 +395,79 @@ def sns_categorical_violins(
                 orientation,
                 use_full_range=False,
                 violin_options=None,
-                sns_box_lines=_classify_sns_box_lines(added, orientation),
+                sns_box_lines=box_lines,
+                value_transform=_drawn_value_transform(panel_ax, orientation),
+            )
+        elif is_quartile_inner(inner):
+            _register_quartile_layer(
+                panel_ax,
+                groups,
+                values,
+                orientation,
+                [
+                    line
+                    for line in panel_ax.lines
+                    if line not in before.get(id(panel_ax), set())
+                ],
+                [
+                    collection
+                    for collection in panel_ax.collections
+                    if collection not in before_polys.get(id(panel_ax), set())
+                ],
             )
 
         _register_kde_layer(
             panel_ax,
             orientation,
+            # A body with no extent along the value axis is drawn as a flat
+            # line, and read as one; see `violin_body_names.drawn_bodies`.
+            drawn_bodies(
+                [
+                    collection
+                    for collection in panel_ax.collections
+                    if collection not in before_polys.get(id(panel_ax), set())
+                ],
+                orientation,
+            ),
+            # Each body named after the group it was drawn for, rather than
+            # after the category axis; see `violin_body_names`.
+            names=functools.partial(body_names, panel_ax, panel, instance),
+        )
+
+        # The observations `inner="point"` and `inner="stick"` draw inside
+        # each violin, registered after the density so they follow it in the
+        # schema. A no-op for every other `inner`.
+        register_inner_observations(
+            panel_ax,
+            panel,
+            instance,
+            inner,
             [
                 collection
                 for collection in panel_ax.collections
                 if collection not in before_polys.get(id(panel_ax), set())
             ],
+            split=bool(_argument("split", wrapped, args, kwargs)),
         )
 
     return drawn
 
 
-# And the plotter method beneath `seaborn.violinplot`, which is the only thing
-# `catplot` drives. Wrapped by module path rather than by importing the private
-# class, matching how `maidr/patch/boxplot.py` reaches `_CategoricalPlotter`.
-wrapt.wrap_function_wrapper(
-    "seaborn.categorical",
-    "_CategoricalPlotter.plot_violins",
-    sns_categorical_violins,
-)
+@when_seaborn_imported
+def _patch_seaborn(_seaborn: Any) -> None:
+    """Patch seaborn once it is imported; see ``maidr/patch/__init__.py``."""
+    # Patch seaborn function.
+    wrap_seaborn("violinplot", patch_violinplot)
+
+    # And the plotter method beneath `seaborn.violinplot`, which is the only
+    # thing `catplot` drives. Wrapped by module path rather than by importing
+    # the private class, matching how `maidr/patch/boxplot.py` reaches
+    # `_CategoricalPlotter`.
+    wrapt.wrap_function_wrapper(
+        "seaborn.categorical",
+        "_CategoricalPlotter.plot_violins",
+        sns_categorical_violins,
+    )
 
 
 # ======================================================================
@@ -401,7 +523,10 @@ def mpl_violinplot(wrapped: Callable, instance: Axes, args: tuple, kwargs: dict)
 # Layer registration helpers
 # ======================================================================
 def _register_kde_layer(
-    plot_ax: Axes, orientation: str, drawn: Collection[Any]
+    plot_ax: Axes,
+    orientation: str,
+    drawn: Collection[Any],
+    names: Callable[[list[Any]], list[str] | None] | None = None,
 ) -> None:
     """
     Register the density curves *this call* drew as a VIOLIN_KDE layer.
@@ -433,6 +558,10 @@ def _register_kde_layer(
         ``"vert"`` or ``"horz"``.
     drawn : Collection
         The collections this call added, by identity.
+    names : Callable, optional
+        Given the bodies the layer reads, in order, returns one name per
+        body, or ``None`` to leave the layer naming them from the category
+        axis. Only the seaborn path passes one.
     """
     own = {id(collection) for collection in drawn}
     kde_polys = [
@@ -445,11 +574,13 @@ def _register_kde_layer(
 
     kde_lines: list[Line2D] = []
     poly_gids: list[str] = []
+    read: list[Any] = []
 
     for poly in kde_polys:
         paths = poly.get_paths()
         if not paths:
             continue
+        read.append(poly)
         boundary = np.asarray(paths[0].vertices)
         line = Line2D(boundary[:, 0], boundary[:, 1])
         line.axes = plot_ax
@@ -475,6 +606,7 @@ def _register_kde_layer(
         poly_gids=poly_gids,
         x_levels=x_levels,
         orientation=orientation,
+        group_names=names(read) if names is not None else None,
     )
 
 
@@ -488,6 +620,7 @@ def _register_box_layer(
     violin_options: dict | None,
     mpl_artists: dict | None = None,
     sns_box_lines: list[dict] | None = None,
+    value_transform: Transform | None = None,
 ) -> None:
     """
     Register a VIOLIN_BOX layer from already-extracted groups and values.
@@ -511,7 +644,79 @@ def _register_box_layer(
         use_full_range=use_full_range,
         mpl_artists=mpl_artists,
         sns_box_lines=sns_box_lines,
+        value_transform=value_transform,
     )
+
+
+def _drawn_value_transform(plot_ax: Axes, orientation: str) -> Transform | None:
+    """
+    The measurement axis' scale transform as seaborn just drew with it.
+
+    Seaborn computes the inner box on the scaled axis -- ``comp_data`` passes
+    the values through the axis' transform, the logarithm on a log axis,
+    whether ``log_scale=`` set it or the axes already had it -- and draws the
+    inverse. Taken here, right after seaborn drew, because a scale set after
+    the call (``ax.set_yscale("log")``) changes the axis but not what seaborn
+    computed: the box is then the linear one, and so is the reading.
+
+    Parameters
+    ----------
+    plot_ax : Axes
+        The panel the violins were drawn on.
+    orientation : str
+        ``"vert"`` or ``"horz"``.
+
+    Returns
+    -------
+    matplotlib.transforms.Transform or None
+        The transform, or None on a linear axis, where the statistics are
+        taken on the values as before.
+    """
+    axis = plot_ax.yaxis if orientation == "vert" else plot_ax.xaxis
+    if axis.get_scale() == "linear":
+        return None
+    return axis.get_transform()
+
+
+def _register_quartile_layer(
+    plot_ax: Axes,
+    groups: list[str],
+    values: list[np.ndarray],
+    orientation: str,
+    lines: Collection[Line2D],
+    bodies: Collection[Any],
+) -> None:
+    """
+    Register the quartile lines of ``inner="quart"`` as a VIOLIN_BOX layer.
+
+    Measured before this existed: ``sns.violinplot(df, x="g", y="y",
+    inner="quart")`` emitted ``violin_kde`` alone, while seaborn had drawn
+    three lines per violin at the group's 25th, 50th and 75th percentile.
+
+    The layer is registered before the density layer, as the default
+    violin's box layer is. It is not registered when
+    :func:`read_quartile_violins` cannot pair every drawn trio with its
+    group; the chart then reads as it did, density only.
+
+    Parameters
+    ----------
+    plot_ax : Axes
+        The panel the violins were drawn on.
+    groups : list[str]
+        Group names from :func:`_panel_groups`.
+    values : list[numpy.ndarray]
+        Each group's observations, from the same call.
+    orientation : str
+        ``"vert"`` or ``"horz"``.
+    lines : Collection[Line2D]
+        The lines this call added to the panel.
+    bodies : Collection
+        The collections this call added to the panel.
+    """
+    violins = read_quartile_violins(plot_ax, groups, values, orientation, lines, bodies)
+    if not violins:
+        return
+    FigureManager.add_plot(ViolinQuartilePlot(plot_ax, violins, orientation))
 
 
 # ======================================================================

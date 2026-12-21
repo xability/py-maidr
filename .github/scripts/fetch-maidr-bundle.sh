@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 #
-# Resolve, download, and verify the bundled ``maidr.js``, ``maidr.css`` and
-# ``maidr-math.css`` assets.  Shared by the release workflow
-# (``release.yml``, release-time refresh) and the manual refresh workflow
-# (``update-maidr-js.yml``) so the
+# Resolve, download, and verify the bundled ``maidr.js`` and
+# ``maidr-math.css`` assets, plus the ``dotpad-sdk.json`` manifest when the
+# release ships one.  The tarball's ``maidr.css`` is left behind on purpose:
+# since maidr 3.75.1 it is a placeholder with no rules in it, and py-maidr
+# stopped shipping it when ``bundled_css_path()`` was removed (#333).
+#
+# Shared by the release workflow (``release.yml``, release-time refresh) and
+# the manual refresh workflow (``update-maidr-js.yml``) so the
 # download + integrity-check logic lives in exactly one place and cannot
 # drift between the two.
 #
@@ -18,8 +22,8 @@
 #
 #   VERSION   maidr npm version to fetch.  Resolves the latest published
 #             version on npm when empty or omitted.
-#   DEST_DIR  directory to write the assets and ``VERSION``
-#             into.  Defaults to ``maidr/static``.
+#   DEST_DIR  directory to write the assets, ``VERSION`` and
+#             ``dotpad-sdk.json`` into.  Defaults to ``maidr/static``.
 #
 # The resolved version is written to ``<DEST_DIR>/VERSION`` and printed as the
 # final line of stdout so callers can capture it, e.g.
@@ -30,7 +34,22 @@ set -euo pipefail
 VERSION="${1:-}"
 DEST_DIR="${2:-maidr/static}"
 
-REGISTRY="https://registry.npmjs.org/maidr"
+# Overridable so a test can stand in for the registry; nothing in CI sets it.
+REGISTRY="${MAIDR_NPM_REGISTRY:-https://registry.npmjs.org/maidr}"
+
+# How long to wait for a version that was just published to show up.
+#
+# The registry's per-version document lags ``npm publish`` by minutes: maidr
+# 4.9.0 was published at 15:16 UTC and ``maidr/4.9.0`` still answered 404 at
+# 15:16:18, when the dispatch that publish sent had already started this
+# script; the document appeared around 15:26. So a requested version that
+# the registry does not know yet is retried, at ``RETRY_DELAY`` seconds
+# apart for up to ``MAX_ATTEMPTS`` attempts -- fifteen minutes by default,
+# comfortably past the lag seen -- rather than failing the refresh and
+# leaving ``main`` on the previous bundle until somebody re-runs it.
+# Both overridable so a test can exercise the loop without waiting.
+MAX_ATTEMPTS="${MAIDR_FETCH_MAX_ATTEMPTS:-30}"
+RETRY_DELAY="${MAIDR_FETCH_RETRY_DELAY:-30}"
 
 if [ -z "$VERSION" ]; then
   VERSION=$(curl -sSfL "$REGISTRY/latest" | jq -r '.version')
@@ -78,8 +97,22 @@ fi
 echo "Fetching bundled maidr.js v${VERSION} into ${DEST_DIR}" >&2
 
 # Fetch the registry metadata for this exact version to get the tarball URL
-# and its published integrity hash.
-META=$(curl -sSfL "$REGISTRY/$VERSION")
+# and its published integrity hash, waiting out the publish lag described
+# at ``MAX_ATTEMPTS``.  Every failure is retried, not only a 404: the same
+# window has answered with a 5xx from a replica that has not caught up, and
+# a version that genuinely does not exist costs the same fifteen minutes
+# either way, which is cheaper than a refresh missed for a day.
+attempt=0
+while ! META=$(curl -sSfL "$REGISTRY/$VERSION"); do
+  attempt=$((attempt + 1))
+  if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+    echo "maidr@$VERSION is not on the registry after $attempt attempts; giving up" >&2
+    exit 1
+  fi
+  echo "maidr@$VERSION is not on the registry yet (attempt $attempt of $MAX_ATTEMPTS);" \
+    "retrying in ${RETRY_DELAY}s" >&2
+  sleep "$RETRY_DELAY"
+done
 TARBALL=$(printf '%s' "$META" | jq -r '.dist.tarball // empty')
 INTEGRITY=$(printf '%s' "$META" | jq -r '.dist.integrity // empty')
 SHASUM=$(printf '%s' "$META" | jq -r '.dist.shasum // empty')
@@ -143,21 +176,65 @@ if ! grep -qx 'package/dist/maidr-math.css' <<<"$TARBALL_FILES"; then
 fi
 
 tar -xzf "$TGZ" -C "$WORK" \
-  package/dist/maidr.js package/dist/maidr.css package/dist/maidr-math.css
+  package/dist/maidr.js package/dist/maidr-math.css
 mkdir -p "$DEST_DIR"
 cp "$WORK/package/dist/maidr.js" "$DEST_DIR/maidr.js"
-cp "$WORK/package/dist/maidr.css" "$DEST_DIR/maidr.css"
 cp "$WORK/package/dist/maidr-math.css" "$DEST_DIR/maidr-math.css"
 printf "%s\n" "$VERSION" > "$DEST_DIR/VERSION"
+
+# ``dotpad-sdk.json`` names the DotPad tactile-display SDK ``maidr.js`` is
+# pinned to -- version, mirror repository, commit, and the size and digest
+# of every file -- and is the single source ``maidr/util/dotpad.py`` reads
+# its pins from, so a bundle refresh moves the Python side along with the
+# JavaScript one.  Releases before it shipped have no manifest to copy;
+# the one already in ``DEST_DIR`` then stays as it is, and the log says so.
+if grep -qx 'package/dist/dotpad-sdk.json' <<<"$TARBALL_FILES"; then
+  tar -xzf "$TGZ" -C "$WORK" package/dist/dotpad-sdk.json
+  cp "$WORK/package/dist/dotpad-sdk.json" "$DEST_DIR/dotpad-sdk.json"
+  test -s "$DEST_DIR/dotpad-sdk.json"
+  # Everything ``maidr/util/dotpad.py`` reads, down to the shape of each
+  # file entry, so a manifest that changed shape upstream fails here
+  # rather than reaching an install.  This workflow commits to ``main``
+  # and CI does not run on that push, so this check is the gate.
+  if ! jq -e '
+        def nonempty: type == "string" and length > 0;
+        (.version | nonempty)
+        and (.repository | nonempty)
+        and (.commit | nonempty)
+        and (.baseUrl | nonempty)
+        and (.module | nonempty)
+        and (.assetDir | nonempty)
+        and (.files | type == "object")
+        and ((.files | length) > 0)
+        and (.files | all(.bytes | type == "number" and . > 0))
+        and (.files | all(.sha256 | test("^[0-9a-f]{64}$")))
+        and (.files | keys | all(
+              (test("\\\\") | not)
+              and (test("^([/~]|[A-Za-z]:)") | not)
+              and (split("/") | all(. != "" and . != "." and . != ".."))
+            ))
+        and (.files | all(if has("md5")
+                          then (.md5 | test("^[0-9a-f]{32}$"))
+                          else true end))
+      ' \
+      "$DEST_DIR/dotpad-sdk.json" >/dev/null; then
+    echo "dist/dotpad-sdk.json in maidr@$VERSION is not a DotPad SDK manifest" >&2
+    exit 1
+  fi
+  SDK_VERSION=$(jq -r '.version' "$DEST_DIR/dotpad-sdk.json")
+  echo "Copied dist/dotpad-sdk.json (DotPad SDK ${SDK_VERSION})" >&2
+else
+  echo "maidr@$VERSION ships no dist/dotpad-sdk.json;" \
+    "leaving ${DEST_DIR}/dotpad-sdk.json as it is" >&2
+fi
 
 # Defense-in-depth sanity checks: non-empty, and not an HTML error page
 # masquerading as JS / CSS.  The check is a positive match: fail when the
 # payload *starts* with an HTML marker.
 test -s "$DEST_DIR/maidr.js"
-test -s "$DEST_DIR/maidr.css"
 test -s "$DEST_DIR/maidr-math.css"
 test -s "$DEST_DIR/VERSION"
-for asset in maidr.js maidr.css maidr-math.css; do
+for asset in maidr.js maidr-math.css; do
   if head -c 128 "$DEST_DIR/${asset}" | grep -qiE "^[[:space:]]*<!DOCTYPE|^[[:space:]]*<html"; then
     echo "${asset} looks like an HTML error page" >&2
     exit 1

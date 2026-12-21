@@ -60,7 +60,7 @@ def _layer_type(fig) -> PlotType:
 
 @pytest.mark.parametrize("dodge", [None, True, False])
 def test_a_hued_barplot_is_grouped_however_dodge_was_left(dodge: bool | None) -> None:
-    """The bug: only `dodge=True` was recognised, and it is not the default.
+    """The bug: only `dodge=True` was recognized, and it is not the default.
 
     `dodge` defaults to `"auto"`, so the common call — hue and nothing else —
     was bound as a plain bar layer and raised while extracting. `dodge=False`
@@ -149,7 +149,7 @@ def test_a_single_category_split_by_hue_is_still_grouped() -> None:
 def test_a_hue_that_repeats_the_category_stays_a_plain_bar_layer() -> None:
     """Seaborn draws this one container per bar, and does not group it.
 
-    It is only colouring the bars it would have drawn anyway, so reading it
+    It is only coloring the bars it would have drawn anyway, so reading it
     as groups would report one group per bar. The bars are counted against
     the tick labels to tell the two apart.
     """
@@ -168,15 +168,18 @@ def test_a_hue_that_repeats_the_category_stays_a_plain_bar_layer() -> None:
     ]
 
 
-def test_hue_groups_that_do_not_cover_every_category_stay_a_plain_bar_layer() -> None:
-    """The length check, reached with two containers rather than one.
+def test_hue_groups_that_do_not_cover_every_category_are_still_grouped() -> None:
+    """Ragged containers are a grouped layer with a gap, not a plain one.
 
     Seaborn draws no bar at all for a category and hue level that never
     occur together, so the containers come out ragged. `GroupedBarPlot`
-    cannot read those — it pairs bars with labels by position — so the
-    classification refuses to call them grouped. The layer does not render
-    either way; what is pinned here is that the guard is what turns it back,
-    not the container count.
+    used to pair bars with labels by position alone and could not read
+    those, so the classification turned the layer back to a plain bar --
+    whose labels were then the bars' fractional positions, "-0.2" for "a",
+    in place of the category and hue names a reader hears on the chart
+    (#752). The bars that were drawn still sit against their category's
+    tick, so the layer is placed against the ticks instead and the missing
+    bar is the same `null` gap a `NaN` height emits.
     """
     ragged = DATA[~((DATA["cat"] == "b") & (DATA["grp"] == "y"))]
     fig, ax = plt.subplots()
@@ -184,7 +187,17 @@ def test_hue_groups_that_do_not_cover_every_category_stay_a_plain_bar_layer() ->
         sns.barplot(data=ragged, x="cat", y="val", hue="grp", ax=ax)
         # The premise: seaborn dropped the bar rather than drawing a gap.
         assert [len(c.patches) for c in ax.containers] == [3, 2]
-        assert _layer_type(fig) is PlotType.BAR
+        schema = _schema(fig)
+
+        assert _layer_type(fig) is PlotType.DODGED
+        assert schema["data"] == [
+            GROUPED[0],
+            [
+                {"x": "a", "z": "y", "y": 2.0},
+                {"x": "b", "z": "y", "y": None},
+                {"x": "c", "z": "y", "y": 6.0},
+            ],
+        ]
     finally:
         plt.close(fig)
 
