@@ -1,6 +1,297 @@
 # CHANGELOG
 
 
+## v2.0.0 (2026-12-14)
+
+### Bug Fixes
+
+- **bokeh**: Read a rect heatmap on a flipped range the way it is drawn
+  ([#1015](https://github.com/xability/py-maidr/pull/1015),
+  [`e29bc13`](https://github.com/xability/py-maidr/commit/e29bc13a5a5506cd22ddc0d934191e49f3dbda9a))
+
+- **candlestick**: Count a gapped chart's drawn paths, not maidr.js's copies
+  ([#1022](https://github.com/xability/py-maidr/pull/1022),
+  [`83ecc30`](https://github.com/xability/py-maidr/commit/83ecc3067e567ecce51882af3c36129c9c4ecbda))
+
+- **heatmap**: Name an uneven pcolorfast's cells at the centres drawn
+  ([#996](https://github.com/xability/py-maidr/pull/996),
+  [`8add20e`](https://github.com/xability/py-maidr/commit/8add20e6ee5833726e11adf8f0eb01852eafcf59))
+
+- **heatmap**: Read a heat layer top row first as it is drawn
+  ([#987](https://github.com/xability/py-maidr/pull/987),
+  [`3bf1227`](https://github.com/xability/py-maidr/commit/3bf1227ac7f830e401ebe669869858878967c9bb))
+
+- **heatmap**: Read a heat layer's columns left to right as drawn
+  ([#992](https://github.com/xability/py-maidr/pull/992),
+  [`87f96fb`](https://github.com/xability/py-maidr/commit/87f96fb240d9e043579fb6e948cbacbfb1194d95))
+
+- **heatmap**: Read a pcolorfast image's order from its extent's ends
+  ([#1019](https://github.com/xability/py-maidr/pull/1019),
+  [`723562f`](https://github.com/xability/py-maidr/commit/723562fa1f6fba0824ee58e3956ff234de48b599))
+
+- **histogram**: Read only the density curves the call drew
+  ([#995](https://github.com/xability/py-maidr/pull/995),
+  [`6ffefb6`](https://github.com/xability/py-maidr/commit/6ffefb69416e791b165bba3e9d8ce89f55c0c3ee))
+
+- **iframe**: Let a chart frame reach a tactile display on a page opened from disk
+  ([#1055](https://github.com/xability/py-maidr/pull/1055),
+  [`ec05179`](https://github.com/xability/py-maidr/commit/ec0517991e512e24277efbff5460914a5c048518))
+
+- **line**: Name a marked line's stroke, not its marker template
+  ([#1020](https://github.com/xability/py-maidr/pull/1020),
+  [`da89785`](https://github.com/xability/py-maidr/commit/da8978571905dcb28458f1222a0052866e481da6))
+
+- **lineplot**: Mark the bands seaborn.lineplot draws as owned
+  ([#1046](https://github.com/xability/py-maidr/pull/1046),
+  [`3a9fe7e`](https://github.com/xability/py-maidr/commit/3a9fe7e3757bd33877fb5e3c1822eef0c4a65db1))
+
+- **lineplot**: Read seaborn error bars as each line's interval
+  ([#976](https://github.com/xability/py-maidr/pull/976),
+  [`f3665d4`](https://github.com/xability/py-maidr/commit/f3665d4927bc016903639b4851b956c1ac065e9a))
+
+- **plotly**: Bin a histogram over dates where plotly bins it
+  ([#990](https://github.com/xability/py-maidr/pull/990),
+  [`8c267e9`](https://github.com/xability/py-maidr/commit/8c267e94bbb920658e1dbccd1c4ff61df2c5be87))
+
+- **plotly**: Bin a histogram2d axis from its own values, blank partners included
+  ([#1008](https://github.com/xability/py-maidr/pull/1008),
+  [`bf53206`](https://github.com/xability/py-maidr/commit/bf53206067a6891a81366ceb1ef0236700da78ab))
+
+- **plotly**: Bin histograms that share a plotly bin group on the group's grid
+  ([#1032](https://github.com/xability/py-maidr/pull/1032),
+  [`8d122a7`](https://github.com/xability/py-maidr/commit/8d122a7d92b47dd6495cc651e103a6b23fa3dd3a))
+
+- **plotly**: Bin stacked, grouped and 2-D histograms over dates as plotly does
+  ([#1004](https://github.com/xability/py-maidr/pull/1004),
+  [`91d8a56`](https://github.com/xability/py-maidr/commit/91d8a566f59de2b7866c8346f82ca323cf570f95))
+
+- **plotly**: Draw a box's hidden parts again when plotly redraws
+  ([#1041](https://github.com/xability/py-maidr/pull/1041),
+  [`f0e751e`](https://github.com/xability/py-maidr/commit/f0e751e944606d2075bd603c3daa49bbe43f5d18))
+
+- **plotly**: Drop a box whose samples are not numbers instead of raising
+  ([#967](https://github.com/xability/py-maidr/pull/967),
+  [`9e9e2f0`](https://github.com/xability/py-maidr/commit/9e9e2f0f00a835c8c3148fb633c16e0a665ffa83))
+
+- **plotly**: Give binned bars and histogram2d cells their edges
+  ([#1050](https://github.com/xability/py-maidr/pull/1050),
+  [`95e28a9`](https://github.com/xability/py-maidr/commit/95e28a91b8ae1c609f9a598308b182912a686739))
+
+- **plotly**: Keep every trace of a stacked histogram at the same bins
+  ([#1009](https://github.com/xability/py-maidr/pull/1009),
+  [`0178ef4`](https://github.com/xability/py-maidr/commit/0178ef4b114a16d942f223b0570bc06466f53ca7))
+
+- **plotly**: Mark a violin on both edges, and move its marks when plotly redraws
+  ([#1039](https://github.com/xability/py-maidr/pull/1039),
+  [`9f5d7eb`](https://github.com/xability/py-maidr/commit/9f5d7eb8ad0d94d5b9401c3fd745c041237b2fd5))
+
+- **plotly**: Mark a violin's density curve on the outline plotly drew
+  ([#1002](https://github.com/xability/py-maidr/pull/1002),
+  [`479bc69`](https://github.com/xability/py-maidr/commit/479bc6958f33b0cf6fbb97a636d0b12dcdb8dfeb))
+
+- **plotly**: Name a histogram2d's bins as "0 through 2"
+  ([#1026](https://github.com/xability/py-maidr/pull/1026),
+  [`b5e2bee`](https://github.com/xability/py-maidr/commit/b5e2bee9e1f92d854720ad4db1079e3328457572))
+
+- **plotly**: Name a stacked histogram's bar by its bin's range
+  ([#1023](https://github.com/xability/py-maidr/pull/1023),
+  [`1bd39f6`](https://github.com/xability/py-maidr/commit/1bd39f65e91412dbe1c76aa025b635c710773418))
+
+- **plotly**: Name an unlabelled heatmap's cells so maidr.js can open it
+  ([#1014](https://github.com/xability/py-maidr/pull/1014),
+  [`fbb0dd2`](https://github.com/xability/py-maidr/commit/fbb0dd2608183f5d1c3990e741cd835ca8f3874c))
+
+- **plotly**: Outline a lone bar or histogram on its own trace's bars
+  ([#1034](https://github.com/xability/py-maidr/pull/1034),
+  [`176aabc`](https://github.com/xability/py-maidr/commit/176aabc214f8cdc7871022a88f125e19dcbc988f))
+
+- **plotly**: Read a box whose quartiles are given as dates
+  ([#1003](https://github.com/xability/py-maidr/pull/1003),
+  [`20eca8f`](https://github.com/xability/py-maidr/commit/20eca8fd7ca706606aac4aea747512c2aed65fdb))
+
+- **plotly**: Read a date axis's tickformat as a time format, and its time of day
+  ([#964](https://github.com/xability/py-maidr/pull/964),
+  [`ce2097e`](https://github.com/xability/py-maidr/commit/ce2097e0c68cfccf2f523b0101d15afc133af1d4))
+
+- **plotly**: Read a heatmap's rows and columns in the order plotly draws them
+  ([#1013](https://github.com/xability/py-maidr/pull/1013),
+  [`d772aec`](https://github.com/xability/py-maidr/commit/d772aecf6020f498a0d39c8db64b0c22e6c52171))
+
+- **plotly**: Read a timeline start that names a time zone where plotly draws it
+  ([#986](https://github.com/xability/py-maidr/pull/986),
+  [`43e85a8`](https://github.com/xability/py-maidr/commit/43e85a8002a36846f7c2c6f01a351d6131bed4ba))
+
+- **plotly**: Read a violin's own bandwidth and span as plotly does
+  ([#1036](https://github.com/xability/py-maidr/pull/1036),
+  [`b4e2e84`](https://github.com/xability/py-maidr/commit/b4e2e84dcc633d6b91acbb6dd3502cff470b6544))
+
+- **plotly**: Scope each scatter layer's selector to its own trace
+  ([#1025](https://github.com/xability/py-maidr/pull/1025),
+  [`e89895e`](https://github.com/xability/py-maidr/commit/e89895efa53b910a05a397d5ac820d18a67e5ed0))
+
+- **plotly**: Summarize a box or violin over dates as plotly draws it
+  ([#997](https://github.com/xability/py-maidr/pull/997),
+  [`e55d6ed`](https://github.com/xability/py-maidr/commit/e55d6ed89733277fcb6fa27414c1d9db472f3b61))
+
+- **seaborn**: Label a bivariate displot's z with the statistic, as histplot does
+  ([#982](https://github.com/xability/py-maidr/pull/982),
+  [`b98a9e6`](https://github.com/xability/py-maidr/commit/b98a9e6025d7b310c7a7f52cda0afa96a3583821))
+
+- **seaborn**: Read a bivariate histplot with hue as one heat layer per level
+  ([#979](https://github.com/xability/py-maidr/pull/979),
+  [`cb17a26`](https://github.com/xability/py-maidr/commit/cb17a26488b216ae28f93bb8e2dc0fd9011d186b))
+
+- **selectors**: Count a shared group's drawn paths, not maidr.js's copies
+  ([#1021](https://github.com/xability/py-maidr/pull/1021),
+  [`f267620`](https://github.com/xability/py-maidr/commit/f267620d53e0e79f40594f6de889ee62b62e2e7f))
+
+- **selectors**: Name a gid-less smooth's own line, decline a gid-less violin
+  ([#1047](https://github.com/xability/py-maidr/pull/1047),
+  [`dd34659`](https://github.com/xability/py-maidr/commit/dd34659baf2851a56ea9c3556bf7ff1c5ac37210))
+
+- **smooth**: Keep a line drawn beside a fitted curve
+  ([#988](https://github.com/xability/py-maidr/pull/988),
+  [`f5525cb`](https://github.com/xability/py-maidr/commit/f5525cb4b15df87e66a2a3b263241453e08bc211))
+
+- **smooth**: Read a fitted curve's band only from the regions its own call drew
+  ([#1010](https://github.com/xability/py-maidr/pull/1010),
+  [`501e078`](https://github.com/xability/py-maidr/commit/501e0787827fcbac5458fcef6a2391c6c77ea7c3))
+
+- **violin**: End a seaborn violin's whisker at its quartile as drawn
+  ([#1054](https://github.com/xability/py-maidr/pull/1054),
+  [`645aa1a`](https://github.com/xability/py-maidr/commit/645aa1a06143688b93f5a76b47c84bf912ebdcfd))
+
+- **violin**: Read a log-axis inner box as seaborn draws it
+  ([#1052](https://github.com/xability/py-maidr/pull/1052),
+  [`22e5dbd`](https://github.com/xability/py-maidr/commit/22e5dbdd28f86f9a8f69b0c6a15eba18a7784624))
+
+- **violinplot**: Name a wide-form violin by its column, not column_column
+  ([#1011](https://github.com/xability/py-maidr/pull/1011),
+  [`183b611`](https://github.com/xability/py-maidr/commit/183b61127d1a425b183c94551286369f4f7231d9))
+
+- **violinplot**: Name each density body by the group seaborn drew it for
+  ([#1012](https://github.com/xability/py-maidr/pull/1012),
+  [`04ae6e4`](https://github.com/xability/py-maidr/commit/04ae6e450b5fcc13b74a95e5ad04688eb451424e))
+
+- **violinplot**: Read a hue without a category as one violin per level
+  ([#1045](https://github.com/xability/py-maidr/pull/1045),
+  [`50b1c0f`](https://github.com/xability/py-maidr/commit/50b1c0f405083d3d410bd9b1094e36b2c59dc4b7))
+
+### Build System
+
+- Relicense under MIT ([#952](https://github.com/xability/py-maidr/pull/952),
+  [`89941a6`](https://github.com/xability/py-maidr/commit/89941a6a8e00a39b5129f441f1096e6400ad4fd6))
+
+### Code Style
+
+- Clear the seven ruff check findings on main
+  ([#1017](https://github.com/xability/py-maidr/pull/1017),
+  [`1cd6dbd`](https://github.com/xability/py-maidr/commit/1cd6dbdb5bd7bcca768605c3004456e7a5e1f62f))
+
+### Continuous Integration
+
+- Cancel superseded PR and feature-branch runs
+  ([#954](https://github.com/xability/py-maidr/pull/954),
+  [`1b0ebfc`](https://github.com/xability/py-maidr/commit/1b0ebfcb5ad565a555cdc7985ece5895cdb90466))
+
+- Fail the lint job on every ruff finding ([#1048](https://github.com/xability/py-maidr/pull/1048),
+  [`877750f`](https://github.com/xability/py-maidr/commit/877750fa9af033ad5449cd2130fe75b7c02d8a46))
+
+- Let commitlint parse a header marked breaking with !
+  ([#1060](https://github.com/xability/py-maidr/pull/1060),
+  [`dfd5e01`](https://github.com/xability/py-maidr/commit/dfd5e01ab0808b639caed1108121b7689943cc0a))
+
+- Pin the commitlint config to a version the lint action implements
+  ([#966](https://github.com/xability/py-maidr/pull/966),
+  [`5154aed`](https://github.com/xability/py-maidr/commit/5154aed73ec4a515c51a622198f142890a7b8d4f))
+
+- Remove the blocked fork review trigger ([#1043](https://github.com/xability/py-maidr/pull/1043),
+  [`fc4a285`](https://github.com/xability/py-maidr/commit/fc4a285bd333f159bad4bc3996c53544a4052047))
+
+### Documentation
+
+- Correct stale counts and class lists in comments
+  ([#1018](https://github.com/xability/py-maidr/pull/1018),
+  [`df79f8d`](https://github.com/xability/py-maidr/commit/df79f8dc1e5ee4fcf27d91fb6f28b4023fc74582))
+
+### Features
+
+- Read dates in the time zone the chart is drawn in
+  ([#991](https://github.com/xability/py-maidr/pull/991),
+  [`512e26b`](https://github.com/xability/py-maidr/commit/512e26ba1b199eb3a02a7c62e33bfa453af8a019))
+
+- **kdeplot**: Name each contour layer of a bivariate hue density
+  ([#984](https://github.com/xability/py-maidr/pull/984),
+  [`af1d01b`](https://github.com/xability/py-maidr/commit/af1d01be335bf366beec0f911785f772248db06a))
+
+- **kdeplot**: Read a filled bivariate density as its level curves
+  ([#981](https://github.com/xability/py-maidr/pull/981),
+  [`8a3b809`](https://github.com/xability/py-maidr/commit/8a3b809c35de2432448f6d864e6a888b2195fddc))
+
+- **plotly**: Read a px.timeline as a gantt chart
+  ([#968](https://github.com/xability/py-maidr/pull/968),
+  [`3ac0175`](https://github.com/xability/py-maidr/commit/3ac0175cc075d059a4d899cf5458efd91e3f8692))
+
+- **regplot**: Read the lowess curve of a residplot as a smooth layer
+  ([#977](https://github.com/xability/py-maidr/pull/977),
+  [`a098db7`](https://github.com/xability/py-maidr/commit/a098db70870eeb4fb03c32a3a9594a42b3392236))
+
+- **rug**: Read the rug displot(rug=True) draws
+  ([#975](https://github.com/xability/py-maidr/pull/975),
+  [`fff19ee`](https://github.com/xability/py-maidr/commit/fff19ee48431764c8fbb0374e1a8b72e6ee40727))
+
+- **seaborn**: Read the kde curve drawn over an outlined histogram
+  ([#983](https://github.com/xability/py-maidr/pull/983),
+  [`fad6519`](https://github.com/xability/py-maidr/commit/fad65198842b80687f6c82273776e1d0ae175150))
+
+- **seaborn**: Read the kde overlay displot draws over its bars
+  ([#974](https://github.com/xability/py-maidr/pull/974),
+  [`ffc450d`](https://github.com/xability/py-maidr/commit/ffc450d5d25b8f0a87205fb047900a51b84e79f9))
+
+- **violin**: Read the observations drawn by inner="point" and inner="stick"
+  ([#980](https://github.com/xability/py-maidr/pull/980),
+  [`db5e3ee`](https://github.com/xability/py-maidr/commit/db5e3ee331e5f33e40809a5d41abc3959423ef46))
+
+- **violin**: Read the quartile lines of seaborn's inner="quart"
+  ([#978](https://github.com/xability/py-maidr/pull/978),
+  [`79d3576`](https://github.com/xability/py-maidr/commit/79d35762aa8753362308e7f2ab6c503e228cad48))
+
+### Performance Improvements
+
+- **svg**: Write a chart lxml would only give root attributes as text
+  ([#1056](https://github.com/xability/py-maidr/pull/1056),
+  [`7a5b363`](https://github.com/xability/py-maidr/commit/7a5b3631a33e018f1cdb6078bea75477f14cdd7e))
+
+### Testing
+
+- Align release checks with maidr.js 5.0.0 ([#1042](https://github.com/xability/py-maidr/pull/1042),
+  [`e2c68eb`](https://github.com/xability/py-maidr/commit/e2c68eb01f4c0eee7aa97bf047b7ece30df49cb7))
+
+- Restore matplotlib rcParams after every test
+  ([#1016](https://github.com/xability/py-maidr/pull/1016),
+  [`f0ff03e`](https://github.com/xability/py-maidr/commit/f0ff03eaba0a26c604d83fbfd3de58761179abac))
+
+- **bokeh**: Check the highlight on the bokeh gallery examples
+  ([#994](https://github.com/xability/py-maidr/pull/994),
+  [`36726b4`](https://github.com/xability/py-maidr/commit/36726b4a5ae7ed9460d672ab11881c1d8c832ab1))
+
+- **browser**: Walk a fill_betweenx band with Up and Down
+  ([#965](https://github.com/xability/py-maidr/pull/965),
+  [`d7c0fae`](https://github.com/xability/py-maidr/commit/d7c0fae1c6b93f492a32b8ec3e0ebf7e938bfcd7))
+
+- **plotly**: Hold the outline to its mark when plotly draws again
+  ([#1049](https://github.com/xability/py-maidr/pull/1049),
+  [`d736cd8`](https://github.com/xability/py-maidr/commit/d736cd88055fe921819b39bdd32b7dd967f4b676))
+
+- **violin**: Require the quartile outline on each inner="quart" line
+  ([#1044](https://github.com/xability/py-maidr/pull/1044),
+  [`3fdd022`](https://github.com/xability/py-maidr/commit/3fdd0228c3089b41954e8cd9a1626de4a2605682))
+
+### Breaking Changes
+
+- Py-maidr (maidr on PyPI) is now licensed under the MIT License instead of GPL-3.0-or-later.
+
+
 ## v1.29.0 (2026-11-23)
 
 ### Bug Fixes
