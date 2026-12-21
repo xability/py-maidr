@@ -7,8 +7,6 @@ bother: the advice differs.
 
 from __future__ import annotations
 
-import sys
-
 
 def missing_extra_error(
     error: ImportError,
@@ -16,7 +14,6 @@ def missing_extra_error(
     extra: str,
     *,
     name: str | None = None,
-    python: tuple[int, int] | None = None,
 ) -> ImportError:
     """Return an :class:`ImportError` whose advice matches the failure.
 
@@ -38,10 +35,6 @@ def missing_extra_error(
     name : str, optional
         What the integration is called, such as ``"MLflow"``. By default
         ``extra`` in title case.
-    python : tuple of (int, int), optional
-        The oldest Python the extra installs the package on. On an older
-        one the extra installs nothing, so the advice names the package to
-        install by hand instead.
 
     Returns
     -------
@@ -60,13 +53,6 @@ def missing_extra_error(
     ).partition(".")[0] == package
 
     name = name or extra.title()
-    if absent and python is not None and sys.version_info[:2] < python:
-        oldest = ".".join(map(str, python))
-        return ImportError(
-            f"maidr's {name} integration requires the `{package}` package. "
-            f'The "maidr[{extra}]" extra installs it only on Python {oldest} '
-            f"or newer; on this Python, install it yourself: pip install {package}"
-        )
     if absent:
         return ImportError(
             f"maidr's {name} integration requires the `{package}` "

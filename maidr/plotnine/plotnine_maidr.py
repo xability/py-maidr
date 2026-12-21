@@ -56,10 +56,10 @@ from maidr.util.caller_warning import warn_at_caller
 from maidr.util.fallback import fallback_tag
 from maidr.util.hover_mode import HoverMode
 
-#: The oldest plotnine :mod:`maidr.plotnine.layers` was measured against, and
-#: the newest that installs on Python 3.9. Nothing older was measured, and the
-#: build steps the reader hooks into are plotnine's internals, so an older one
-#: is drawn as a static image rather than read on trust.
+#: The oldest plotnine :mod:`maidr.plotnine.layers` was measured against.
+#: Nothing older was measured, and the build steps the reader hooks into are
+#: plotnine's internals, so an older one is drawn as a static image rather
+#: than read on trust.
 MIN_PLOTNINE = (0, 13)
 
 _NOTHING_READ = (

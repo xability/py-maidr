@@ -10,7 +10,7 @@ authors = [
     { name = "JooYoung Seo", email = "jseo1005@illinois.edu" },
     { name = "Saairam Venkatesh", email = "saairam2@illinois.edu" },
 ]
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 readme = "README.md"
 license = "MIT"
 keywords = [
@@ -60,7 +60,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Natural Language :: English",
     "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -171,13 +170,10 @@ wandb = [
 # Imported by `maidr/mlflow.py` only when a run is read or a chart logged,
 # so `import maidr` does not load it. The full package rather than
 # `mlflow-skinny`: the local `sqlite:///` store MLflow now recommends, and
-# the UI that shows a logged chart, both come only with it. Not offered on
-# Python 3.9, where the newest MLflow is 3.1 and resolving it there holds
-# pyarrow and OpenTelemetry back on 3.9 for every extra. The module uses only
-# the client calls MLflow 2 already had, so a 3.9 user who installs MLflow
-# still has it.
+# the UI that shows a logged chart, both come only with it. The module uses
+# only the client calls MLflow 2 already had.
 mlflow = [
-    "mlflow>=2.0; python_version >= '3.10'",
+    "mlflow>=2.0",
 ]
 jupyter = [
     "jupyter>=1.0.0,<2",
@@ -200,16 +196,14 @@ plotly = [
 # Read by duck typing until a figure is handed over: `maidr.bokeh` asks
 # `sys.modules` whether Bokeh is loaded before importing any of it, so a user
 # without it pays nothing. 3.1 is the oldest release whose `json_item`,
-# `GridPlot` and `bundle_for_objs_and_resources` the adapter relies on; the
-# resolver keeps Python 3.9 on the 3.4 series, the last to support it.
+# `GridPlot` and `bundle_for_objs_and_resources` the adapter relies on.
 bokeh = [
     "bokeh>=3.1",
 ]
 # Read by duck typing until a plot is handed over: `maidr.plotnine` asks
 # `sys.modules` whether plotnine is loaded before importing any of it, so a user
 # without it pays nothing. 0.13 is the oldest release the adapter was measured
-# against, and the newest that installs on Python 3.9, so the resolver keeps
-# 3.9 on 0.13 and the rest on the current release: CI reads both ends.
+# against.
 plotnine = [
     "plotnine>=0.13",
 ]
@@ -218,19 +212,14 @@ shiny = [
 ]
 # `tests/widget/test_streamlit.py` stubs `streamlit` rather than importing
 # it, so this extra is not listed under `test`: it would add nothing to what
-# CI exercises. `uv sync --all-extras` installs it regardless, which is what
-# locks `altair` to <6 on Python 3.9 -- the newest Streamlit that supports
-# 3.9 is 1.50, and it caps altair there. Python 3.10+ is unaffected.
+# CI exercises. `uv sync --all-extras` installs it regardless.
 streamlit = [
     "streamlit>=1.30",
 ]
 # Imported by `maidr/widget/gradio.py` only to make a component; the markup
-# `render_maidr` returns needs no Gradio. Not offered on Python 3.9: the
-# newest Gradio there is 4.44, whose pins would hold Shiny on 3.9 back to
-# 1.2 for everyone running `uv sync --all-extras`. The module itself does
-# not depend on the version, so a 3.9 user who installs Gradio still has it.
+# `render_maidr` returns needs no Gradio.
 gradio = [
-    "gradio>=5.0; python_version >= '3.10'",
+    "gradio>=5.0",
 ]
 # Drives a real browser for the accessibility tests. Kept out of `test`
 # because it needs a browser binary as well as the wheel, so a plain
@@ -322,19 +311,6 @@ testpaths = ["tests"]
 line-length = 88
 
 [tool.ruff.lint]
-# FA102 catches a PEP 604 union (`str | None`) in an annotation on a package
-# that supports Python 3.9, where annotations are still evaluated at
-# definition time. That is not a typing nicety there: it raises TypeError
-# while the module is being imported, so anything reachable from
-# `maidr/__init__.py` takes `import maidr` down with it, on the oldest
-# interpreter `requires-python` promises. Local runs on 3.10+ see nothing,
-# and the CI matrix reports it as one red job among fifteen rather than as
-# "the package does not import".
-#
-# FA102 only, not the whole `FA` set: FA100 is a style opinion about
-# `typing.Union[str, None]`, which runs perfectly well on 3.9 and accounts
-# for every other finding here.
-#
 # W605 catches an invalid escape sequence such as the `\ ` reST uses to join a
 # suffix to inline markup. Python keeps the backslash, so the string is
 # unchanged, but 3.12 and later say `SyntaxWarning: invalid escape sequence`
@@ -344,7 +320,7 @@ line-length = 88
 #
 # `extend-select` rather than `select`, which would replace ruff's defaults
 # (`E4`, `E7`, `E9`, `F`) rather than add to them.
-extend-select = ["FA102", "W605"]
+extend-select = ["W605"]
 
 [tool.semantic_release]
 build_command = "pip install uv && uv lock && git add uv.lock"
