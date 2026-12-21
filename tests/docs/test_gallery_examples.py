@@ -196,6 +196,23 @@ EXPECTED_LAYERS: dict[str, dict[str, list[Figure]]] = {
         "Precision-Recall Curve [experimental]": [["pr_curve"]],
         "Percentile Band [experimental]": [["percentile_band"]],
         "Gantt Chart [experimental]": [["gantt"]],
+        "Waterfall Chart [experimental]": [["waterfall"]],
+        "Funnel Chart [experimental]": [["funnel"]],
+        "Gauge [experimental]": [["gauge"]],
+        "Sankey Diagram [experimental]": [["sankey"]],
+        "Hierarchy Charts: Treemap, Sunburst and Icicle [experimental]": [
+            ["treemap"],
+            ["sunburst"],
+            ["icicle"],
+        ],
+        "Parallel Coordinates [experimental]": [["parallel_coordinates"]],
+        "Alluvial Diagram [experimental]": [["alluvial"]],
+        "Choropleth Map [experimental]": [["choropleth"]],
+        "Polar Area Chart [experimental]": [["polar_area"]],
+        # One layer per `go.Scatterpolar` trace.
+        "Radar Chart [experimental]": [["radar + radar"]],
+        "100% Stacked Bar Chart [experimental]": [["stacked_normalized_bar"]],
+        "Contour Plot [experimental]": [["contour"]],
     },
     "examples-bokeh.qmd": {
         "Bar Plot": [["bar"]],
@@ -1027,6 +1044,73 @@ def test_plotly_declared_fan_is_the_5th_25th_median_75th_and_95th(
         values = [q["value"] for q in point["quantiles"]]
         assert levels == pytest.approx([0.05, 0.25, 0.5, 0.75, 0.95])
         assert values == sorted(values)
+
+
+def test_plotly_waterfall_reads_the_table_on_the_page(gallery: _Gallery) -> None:
+    """examples-plotly.qmd: the table of announced ``kind`` and ``start`` ->
+    ``end`` for each ``measure=``, and "Churn" leaving the balance at 495."""
+    layer = gallery.shown(
+        "examples-plotly.qmd", "Waterfall Chart [experimental]"
+    ).layer(PlotType.WATERFALL)
+
+    assert [(p["kind"], p["start"], p["end"]) for p in layer[MaidrKey.DATA]] == [
+        ("total", 0, 420),
+        ("increase", 420, 510),
+        ("increase", 510, 555),
+        ("decrease", 555, 495),
+        ("total", 0, 495),
+    ]
+
+
+def test_plotly_hierarchy_charts_read_identically(gallery: _Gallery) -> None:
+    """examples-plotly.qmd: "The three readings are identical" -- the treemap,
+    the sunburst and the icicle of the same tree announce the same points."""
+    treemap, sunburst, icicle = gallery[DOCS / "examples-plotly.qmd"][
+        "Hierarchy Charts: Treemap, Sunburst and Icicle [experimental]"
+    ]
+    readings = [
+        shown.layer(kind)[MaidrKey.DATA]
+        for shown, kind in (
+            (treemap, PlotType.TREEMAP),
+            (sunburst, PlotType.SUNBURST),
+            (icicle, PlotType.ICICLE),
+        )
+    ]
+
+    assert readings[0], "the treemap announces no points"
+    assert readings[1] == readings[0]
+    assert readings[2] == readings[0]
+
+
+def test_plotly_alluvial_counts_the_five_rows_as_three_flows(
+    gallery: _Gallery,
+) -> None:
+    """examples-plotly.qmd: "the five rows above become three flows"."""
+    layer = gallery.shown(
+        "examples-plotly.qmd", "Alluvial Diagram [experimental]"
+    ).layer(PlotType.ALLUVIAL)
+
+    assert [(f["source"], f["target"], f["value"]) for f in layer[MaidrKey.DATA]] == [
+        ("Class: First", "Survived: Yes", 2),
+        ("Class: Third", "Survived: No", 2),
+        ("Class: Second", "Survived: Yes", 1),
+    ]
+
+
+def test_plotly_normalized_bar_reads_the_shares(gallery: _Gallery) -> None:
+    """examples-plotly.qmd: "30 against 10 in Q1, and the reading announces 75%
+    and 25%"."""
+    layer = gallery.shown(
+        "examples-plotly.qmd", "100% Stacked Bar Chart [experimental]"
+    ).layer(PlotType.NORMALIZED)
+
+    q1 = [
+        p[MaidrKey.Y]
+        for series in layer[MaidrKey.DATA]
+        for p in series
+        if p[MaidrKey.X] == "Q1"
+    ]
+    assert q1 == pytest.approx([75, 25])
 
 
 def test_plotly_step_points_carry_the_stage_names(gallery: _Gallery) -> None:
