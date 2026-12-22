@@ -1,105 +1,116 @@
-"""Read a Bokeh graph drawn from a directed networkx graph as a directed graph.
+"""Read a Bokeh graph drawn from a networkx graph as the graph it is.
 
 ``bokeh.plotting.from_networkx`` turns a networkx graph into a
 ``GraphRenderer``: a node renderer whose source lists each node (``index``)
 and its attributes, and an edge renderer whose source lists each edge as
 ``start`` and ``end``. The renderer keeps no trace of whether the graph was
 directed -- an undirected edge is listed one way round like any other -- so
-the patch below records the renderers ``from_networkx`` made from a directed
-graph, and only those are read: an undirected graph read as directed would
-announce a direction no edge has.
+the patch below records which graph each renderer ``from_networkx`` made was
+made from, and only those are read: one built by hand could be either, and
+read as directed would announce a direction no edge may have.
 
-The layer is the ``directed_graph`` one ``maidr.keras.plot_model`` emits,
-one node per row of the node renderer's source, in source order. Bokeh draws
-to a canvas, so the highlight answers maidr.js's ``onNavigate``, which
-reports the node being read as its index into the layer's ``data``
-(``pointIndices``), and the page rings the node where the graph's layout
-draws it -- or, when the layout does not say where every node is, selects
-that node's row.
+A directed graph is the ``directed_graph`` layer a networkx drawing on
+matplotlib is, one node per row of the node renderer's source, in source
+order, and an undirected one the ``network`` layer, one link per row of the
+edge renderer's. Bokeh draws to a canvas, so the highlight answers maidr.js's
+``onNavigate``, which reports what is being read as indices into the layer's
+``data`` (``pointIndices``). For a directed graph that is the node, and the
+page rings it where the graph's layout draws it -- or, when the layout does
+not say where every node is, selects its row. For a network it is the links of
+the node, whose rows are selected.
 """
 
 from __future__ import annotations
 
 import math
 import weakref
-from numbers import Integral, Real
 from typing import Any
 
 import wrapt
 
-#: What a node of a Bokeh graph is called in announcements.
-NODE_LABEL = "Node"
+from maidr.util.node_link import (
+    WEIGHT,
+    GraphEdge,
+    GraphNode,
+    directed_nodes,
+    network_links,
+    number,
+    plain_attributes,
+)
 
-#: The ``GraphRenderer`` objects ``from_networkx`` made from a directed graph.
-#: Weak, so a renderer the caller drops is not kept alive by maidr.
-_DIRECTED: weakref.WeakSet = weakref.WeakSet()
+#: Whether the graph each ``GraphRenderer`` of ``from_networkx`` was made from
+#: is directed. Weak, so a renderer the caller drops is not kept alive by maidr.
+_DIRECTED: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
-def is_directed(renderer: Any) -> bool:
-    """Whether ``renderer`` was made by ``from_networkx`` from a directed graph."""
+def is_directed(renderer: Any) -> bool | None:
+    """
+    Whether the networkx graph ``renderer`` was made from is directed.
+
+    None for a renderer ``from_networkx`` did not make.
+    """
     try:
-        return renderer in _DIRECTED
+        return _DIRECTED.get(renderer)
     except TypeError:
-        return False
+        return None
 
 
 def read_graph(renderer: Any) -> tuple[list[dict], list[list]] | None:
     """
-    The nodes of a directed graph renderer and where each is drawn.
+    The data of a graph renderer's layer and what draws each entry of it.
 
     Parameters
     ----------
     renderer : bokeh.models.GraphRenderer
-        A renderer :func:`is_directed` holds.
+        A renderer :func:`is_directed` knows.
 
     Returns
     -------
     tuple of (list of dict, list of list) or None
-        The nodes in source order, each ``{id, label, inputs, attributes}``,
-        and per node the ``[node renderer id, source row]`` to select; None
-        when the sources cannot be read as a graph.
+        The nodes of a directed graph in source order, or the links of an
+        undirected one, as :mod:`maidr.util.node_link` states them, and per
+        entry the ``[renderer id, source row]`` to select; None when the
+        sources cannot be read as a graph.
     """
     nodes_source = getattr(renderer.node_renderer, "data_source", None)
     edges_source = getattr(renderer.edge_renderer, "data_source", None)
     if nodes_source is None or edges_source is None:
         return None
-    nodes = dict(nodes_source.data)
-    edges = dict(edges_source.data)
-    index = list(nodes.get("index", []))
+    index = list(nodes_source.data.get("index", []))
     if not index:
         return None
-    ids = [str(node) for node in index]
-    if len(set(ids)) != len(ids):
-        return None
-    row_of = {node: row for row, node in enumerate(index)}
+    directed = bool(is_directed(renderer))
+    nodes = [
+        GraphNode(key, attributes=plain_attributes(data))
+        for key, data in zip(index, _rows(nodes_source.data, len(index), {"index"}))
+    ]
+    starts = list(edges_source.data.get("start", []))
+    ends = list(edges_source.data.get("end", []))
+    edges = [
+        GraphEdge(start, end, directed=directed, weight=number(data.get(WEIGHT)))
+        for start, end, data in zip(
+            starts, ends, _rows(edges_source.data, len(starts), {"start", "end"})
+        )
+    ]
+    # As on matplotlib, a graph with no edge is lone nodes, not a list of links.
+    if directed or not edges:
+        rows = [[renderer.node_renderer.id, row] for row in range(len(nodes))]
+        return directed_nodes(nodes, edges), rows
+    links, drawn_by = network_links(nodes, edges)
+    owners = {"edge": renderer.edge_renderer.id, "node": renderer.node_renderer.id}
+    return links, [[owners[kind], row] for kind, row in drawn_by]
 
-    starts, ends = list(edges.get("start", [])), list(edges.get("end", []))
-    inputs: list[list[str]] = [[] for _ in index]
-    for start, end in zip(starts, ends):
-        if start not in row_of or end not in row_of:
-            continue
-        source, target = row_of[start], row_of[end]
-        if ids[source] not in inputs[target]:
-            inputs[target].append(ids[source])
 
+def _rows(columns: Any, count: int, structure: set[str]) -> list[dict]:
+    """The attributes of each row of a source, apart from the graph's structure."""
     attributes = {
         key: list(values)
-        for key, values in nodes.items()
-        if key != "index" and len(values) == len(index)
+        for key, values in columns.items()
+        if key not in structure and len(values) == count
     }
-
-    declared = []
-    for row, node_id in enumerate(ids):
-        node = {"id": node_id, "label": node_id, "inputs": inputs[row]}
-        scalars = {
-            key: plain
-            for key, values in attributes.items()
-            if (plain := _plain(values[row])) is not None
-        }
-        if scalars:
-            node["attributes"] = scalars
-        declared.append(node)
-    return declared, [[renderer.node_renderer.id, row] for row in range(len(ids))]
+    return [
+        {key: values[row] for key, values in attributes.items()} for row in range(count)
+    ]
 
 
 def node_anchors(renderer: Any) -> list[list[float]] | None:
@@ -140,25 +151,14 @@ def node_anchors(renderer: Any) -> list[list[float]] | None:
     return anchors
 
 
-def _plain(value: Any) -> str | int | float | bool | None:
-    """A node attribute the trace can announce, or None to leave it out."""
-    if isinstance(value, (bool, str)):
-        return value
-    if isinstance(value, Integral):
-        return int(value)
-    if isinstance(value, Real) and math.isfinite(float(value)):
-        return float(value)
-    return None
-
-
 def _record_directed(wrapped, instance, args, kwargs) -> Any:
-    """Make the renderer, and remember it when its graph was directed."""
+    """Make the renderer, and remember whether its graph was directed."""
     renderer = wrapped(*args, **kwargs)
     graph = args[0] if args else kwargs.get("graph")
-    is_directed_graph = getattr(graph, "is_directed", None)
-    if callable(is_directed_graph) and is_directed_graph():
+    graph_is_directed = getattr(graph, "is_directed", None)
+    if callable(graph_is_directed):
         try:
-            _DIRECTED.add(renderer)
+            _DIRECTED[renderer] = bool(graph_is_directed())
         except TypeError:
             pass
     return renderer

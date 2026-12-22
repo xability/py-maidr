@@ -168,6 +168,12 @@ class PlotType(str, Enum):
     #: rather than the count, so that is what the core pitches. The counts
     #: are announced alongside it.
     FUNNEL = "funnel"
+    #: Nodes joined by links that have no direction: an undirected networkx
+    #: graph. Stated as a link list, each naming its two ends and optionally
+    #: its weight; where a node is drawn is layout, not data, as it is for
+    #: :attr:`DIRECTED_GRAPH`, which is the same drawing with arrows.
+    #: See `docs/stability.qmd` -- experimental.
+    NETWORK = "network"
     #: One polyline per observation crossing a row of vertical axes, each a
     #: different variable. Structurally a multi-line layer, which is what the
     #: core builds it on -- and a distinct type for the one thing that makes

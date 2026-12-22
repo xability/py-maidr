@@ -64,13 +64,14 @@ from maidr.bokeh.data import (
     to_native,
     visible_indices,
 )
-from maidr.bokeh.graph import NODE_LABEL, is_directed, node_anchors, read_graph
+from maidr.bokeh.graph import is_directed, node_anchors, read_graph
 from maidr.bokeh.utils import warn
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.histogram import HistPlot
 from maidr.util.heat_clusters import cluster_name
 from maidr.util.named_pr_curve import named_pr_curve
+from maidr.util.node_link import NODE_LABEL
 from maidr.util.schedule_axis import schedule_format, schedule_unit
 
 #: Bokeh's ``Step.mode`` in MAIDR's ``stepDirection`` vocabulary. ``after``
@@ -256,8 +257,8 @@ class PlotReader:
         for renderer in self._plot.renderers:
             if not getattr(renderer, "visible", True):
                 continue
-            if is_directed(renderer):
-                graph = self._directed_graph(renderer)
+            if is_directed(renderer) is not None:
+                graph = self._graph(renderer)
                 if graph is not None:
                     graphs.append(graph)
                     continue
@@ -343,9 +344,9 @@ class PlotReader:
         # groups above; its layer follows theirs.
         return layers + graphs
 
-    def _directed_graph(self, renderer: Any) -> BokehLayer | None:
+    def _graph(self, renderer: Any) -> BokehLayer | None:
         """
-        A ``GraphRenderer`` made from a directed networkx graph, read as one.
+        A ``GraphRenderer`` made from a networkx graph, read as the graph.
 
         Parameters
         ----------
@@ -357,26 +358,29 @@ class PlotReader:
         BokehLayer or None
             A ``directed_graph`` layer whose highlight rings each node where
             the graph's layout draws it, or selects its row of the node
-            renderer's source when the layout does not place every node;
-            None when the sources do not read as a graph.
+            renderer's source when the layout does not place every node; or,
+            for a graph whose edges have no direction, a ``network`` layer
+            whose highlight selects the edges of a node. None when the
+            sources do not read as a graph.
         """
         read = read_graph(renderer)
         if read is None:
             return None
-        nodes, cells = read
+        data, cells = read
+        links = "source" in data[0]
         schema = {
             MaidrKey.ID: str(uuid.uuid4()),
-            MaidrKey.TYPE: PlotType.DIRECTED_GRAPH,
+            MaidrKey.TYPE: PlotType.NETWORK if links else PlotType.DIRECTED_GRAPH,
             MaidrKey.TITLE: self.title,
             MaidrKey.AXES: {MaidrKey.X: {"label": NODE_LABEL}},
-            MaidrKey.DATA: nodes,
+            MaidrKey.DATA: data,
         }
-        # The core reports a graph node as its index into the layer's data,
-        # as it reports a point of a cloud; see ``NavigateCallback``. A node
-        # is a small unfilled marker, and selecting its row only faded the
-        # others a little, so the node being read is ringed with the cursor
-        # a line's point gets.
-        anchors = node_anchors(renderer)
+        # The core reports what it is on as indices into the layer's data, as
+        # it reports a point of a cloud; see ``NavigateCallback``. A node is a
+        # small unfilled marker, and selecting its row only faded the others
+        # a little, so the node being read is ringed with the cursor a line's
+        # point gets. An edge is a line, which selecting does set apart.
+        anchors = None if links else node_anchors(renderer)
         if anchors is not None:
             highlight = {"kind": "cursor", "points": anchors}
         else:
@@ -385,6 +389,8 @@ class PlotReader:
         layer.x_range_name = renderer.node_renderer.x_range_name
         layer.y_range_name = renderer.node_renderer.y_range_name
         layer.renderers = [renderer.node_renderer]
+        if links:
+            layer.renderers.append(renderer.edge_renderer)
         return layer
 
     def _group_key(self, renderer: Any) -> tuple | None:

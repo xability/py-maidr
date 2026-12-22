@@ -140,6 +140,10 @@ EXPECTED_LAYERS: dict[str, dict[str, list[Figure]]] = {
         # as their layout positions.
         "A pipeline": [["directed_graph"]],
         "Labels and node data": [["directed_graph"]],
+        "Labels on the edges": [["directed_graph"]],
+        "An undirected graph": [["network"]],
+        # Six networkx calls draw one graph.
+        "A graph drawn in parts": [["network"]],
     },
     "examples/pr-curve.qmd": {
         # Two classifiers on one axes are two curves of one layer, and the
@@ -235,6 +239,7 @@ EXPECTED_LAYERS: dict[str, dict[str, list[Figure]]] = {
         "Gantt Chart [experimental]": [["gantt"]],
         "Hexbin Plot [experimental]": [["hexbin"]],
         "Directed Graph [experimental]": [["directed_graph"]],
+        "Network [experimental]": [["network"]],
     },
     "examples-plotnine.qmd": {
         "Bar Plot": [["bar"]],
