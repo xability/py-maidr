@@ -244,7 +244,7 @@ cookieconsent.run({
 <meta name="DC.format" content="text/html">
 <meta name="DC.language" content="en">
 <meta name="DC.rights" content="MIT">
-<meta name="DC.date" content="2026-12-05">
+<meta name="DC.date" content="2026-12-22">
 </head>
 
 <body class="nav-fixed quarto-light"><a id="quarto-skip-link" class="visually-hidden-focusable" href="#quarto-document-content">Skip to main content</a>
@@ -336,7 +336,7 @@ cookieconsent.run({
   </li>  
         <li>
     <a class="dropdown-item" href="./examples/network-graph.html">
- <span class="dropdown-text">Directed Graphs <a href="#experimental">experimental</a></span></a>
+ <span class="dropdown-text">Network Graphs <a href="#experimental">experimental</a></span></a>
   </li>  
         <li><hr class="dropdown-divider"></li>
         <li class="dropdown-header">Other libraries</li>
@@ -464,8 +464,8 @@ cookieconsent.run({
 
 <section id="two-sets-two-different-promises" class="level2">
 <h2 class="anchored" data-anchor-id="two-sets-two-different-promises">Two sets, two different promises</h2>
-<p><code>PlotType</code> in <code>maidr/core/enum/plot_type.py</code> names <strong>46</strong> plot types. They do not all carry the same promise, and nothing in the enum says so — which is what this page is for.</p>
-<p>Fifteen of them predate the plot coverage roadmap (<a href="https://github.com/xability/py-maidr/issues/345">#345</a>). Twenty-three were added by it, most inside about two weeks, and <code>ROC</code>, <code>RUG</code>, <code>RIDGELINE</code>, <code>DIRECTED_GRAPH</code>, <code>PERCENTILE_BAND</code>, <code>PR_CURVE</code>, <code>VOLCANO</code>, <code>MANHATTAN</code>, <code>SURVIVAL</code> and <code>TREE</code> after it. <strong>None of the thirty-three has been through a user study</strong>.</p>
+<p><code>PlotType</code> in <code>maidr/core/enum/plot_type.py</code> names <strong>49</strong> plot types. They do not all carry the same promise, and nothing in the enum says so — which is what this page is for.</p>
+<p>Fifteen of them predate the plot coverage roadmap (<a href="https://github.com/xability/py-maidr/issues/345">#345</a>). Twenty-three were added by it, most inside about two weeks, and <code>ROC</code>, <code>RUG</code>, <code>RIDGELINE</code>, <code>DIRECTED_GRAPH</code>, <code>PERCENTILE_BAND</code>, <code>PR_CURVE</code>, <code>VOLCANO</code>, <code>MANHATTAN</code>, <code>SURVIVAL</code>, <code>TREE</code> and <code>NETWORK</code> after it. <strong>None of the thirty-four has been through a user study</strong>.</p>
 <p>Elsewhere in these docs — the example gallery, the navigation and the supported-plots lists on the home page — an experimental type is marked <strong><a href="#experimental">experimental</a></strong> after its name; a type with no mark is stable. A list of plot types is also split in two, a Stable part followed by an Experimental part; the navigation puts the example pages about experimental types only in a group of their own after the stable ones; and a gallery page shows its stable charts before its experimental ones. The JavaScript core (<a href="https://maidr.ai/docs/SCHEMA.html#trace-type-stability">Trace type stability</a>) and maidr for R (<a href="https://r.maidr.ai/#supported-plot-types">Supported plot types</a>) mark their own docs the same way.</p>
 </section>
 <section id="stable" class="level2">
@@ -643,78 +643,82 @@ cookieconsent.run({
 <td><code>manhattan</code></td>
 </tr>
 <tr class="odd">
+<td><code>NETWORK</code></td>
+<td><code>network</code></td>
+</tr>
+<tr class="even">
 <td><code>NORMALIZED</code></td>
 <td><code>stacked_normalized_bar</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>NORMALIZED_AREA</code></td>
 <td><code>stacked_normalized_area</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>PARALLEL</code></td>
 <td><code>parallel_coordinates</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>PERCENTILE_BAND</code></td>
 <td><code>percentile_band</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>POLAR_AREA</code></td>
 <td><code>polar_area</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>PR_CURVE</code></td>
 <td><code>pr_curve</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>RADAR</code></td>
 <td><code>radar</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>RIDGELINE</code></td>
 <td><code>ridgeline</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>ROC</code></td>
 <td><code>roc</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>RUG</code></td>
 <td><code>rug</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>SANKEY</code></td>
 <td><code>sankey</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>STACKED_AREA</code></td>
 <td><code>stacked_area</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>SUNBURST</code></td>
 <td><code>sunburst</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>SURVIVAL</code></td>
 <td><code>survival</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>TREE</code></td>
 <td><code>tree</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>TREEMAP</code></td>
 <td><code>treemap</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>VOLCANO</code></td>
 <td><code>volcano</code></td>
 </tr>
-<tr class="even">
+<tr class="odd">
 <td><code>WATERFALL</code></td>
 <td><code>waterfall</code></td>
 </tr>
-<tr class="odd">
+<tr class="even">
 <td><code>WORD_CLOUD</code></td>
 <td><code>word_cloud</code></td>
 </tr>
