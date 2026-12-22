@@ -95,6 +95,24 @@ def test_a_color_array_is_read_with_its_colorbar_s_label():
     assert "scatterGroups" not in layer
 
 
+def test_a_color_array_is_named_by_the_title_of_its_legend():
+    """``legend_elements`` stands in for a colorbar where values are few."""
+    fig, ax = plt.subplots()
+    points = ax.scatter(FRAME["x"], FRAME["y"], c=[-1, 0, 0, 1, 1, 1])
+    ax.legend(*points.legend_elements(), title="Cluster")
+
+    assert _point_layer(fig)["axes"]["z"]["label"] == "Cluster"
+
+
+def test_a_legend_of_the_sizes_does_not_name_the_colors():
+    """The title belongs to the colors only if the swatches are the points'."""
+    fig, ax = plt.subplots()
+    points = ax.scatter(FRAME["x"], FRAME["y"], c=FRAME["temp"], s=FRAME["depth"])
+    ax.legend(*points.legend_elements(prop="sizes"), title="Depth")
+
+    assert _point_layer(fig)["axes"]["z"]["label"] == "Color"
+
+
 def test_a_color_array_without_a_colorbar_is_still_read():
     fig, ax = plt.subplots()
     ax.scatter(FRAME["x"], FRAME["y"], c=FRAME["depth"])
