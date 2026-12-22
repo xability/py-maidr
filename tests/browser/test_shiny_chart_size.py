@@ -1665,6 +1665,46 @@ def test_a_chart_drawn_again_above_the_window_leaves_the_page_still(
         page.close()
 
 
+@pytest.mark.parametrize("kind", ["mpl", "plotly", "bokeh", "bokeh_scaled", "altair"])
+def test_a_chart_measured_while_shiny_computes_leaves_the_page_still(
+    browser, shiny_size_app_url, kind
+):
+    """The frame is measured again while the server computes its next chart.
+
+    Shiny marks the output ``recalculating`` then, and its style sheet has a
+    change of such an output's ``min-height`` wait a second: the height the
+    output was held at came too late, the output collapsed as the frame was
+    measured, and the page, scrolled up by what no longer fitted, was left
+    153px from where it had been. A slow device met it, as its chart's last
+    measurements came after the reader had moved the slider.
+    """
+    page = _open(browser, f"{shiny_size_app_url}/slider_{kind}/", 390, 844)
+    try:
+        _settle(page)
+        # The frame's own measurements, up to 3s after it loads, are over.
+        page.wait_for_timeout(3000)
+        before = _slider_near_the_top(page)
+        delay = page.evaluate(
+            "() => { const o = document.querySelector('#m');"
+            " o.classList.add('recalculating');"
+            " return getComputedStyle(o).transitionDelay; }"
+        )
+        assert "1s" in delay, "Shiny no longer delays an output's min-height"
+        page.wait_for_timeout(100)
+        page.evaluate(
+            "() => document.querySelector('#m iframe').contentDocument.body"
+            ".dispatchEvent(new Event('focusin', {bubbles: true}))"
+        )
+        page.wait_for_timeout(300)
+        _assert_still(page, before, "measured while recalculating")
+        held = page.evaluate(
+            "() => getComputedStyle(document.querySelector('#m')).minHeight"
+        )
+        assert held == "0px", "the output is still held once measured"
+    finally:
+        page.close()
+
+
 @pytest.mark.parametrize("kind", ["mpl", "plotly", "bokeh", "altair"])
 def test_a_slider_moved_with_the_keyboard_stays_where_it_is(
     browser, shiny_size_app_url, kind

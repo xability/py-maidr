@@ -949,8 +949,23 @@ _BOX_JS = """
             var most = 0;
             for (var k in holds.by) most = Math.max(most, holds.by[k]);
             var want = most > 0 ? most + 'px' : holds.own;
-            if (el.style.minHeight !== want) el.style.minHeight = want;
+            if (el.style.minHeight !== want) {
+                el.style.minHeight = want;
+                maidrAtOnce(el);
+            }
             if (!(most > 0)) el.maidrHolds = null;
+        }
+        // An element's min-height as it was just set, not later: Shiny has
+        // a change of it wait 1s (a transition) while the output is
+        // recalculating. A chart measured then was not held, its output
+        // collapsed, and the page was scrolled up and left there. The
+        // element's other transitions, its fade, are left to run.
+        function maidrAtOnce(el) {
+            if (!el.getAnimations) return;
+            var running = el.getAnimations();
+            for (var i = 0; i < running.length; i++) {
+                if (running[i].transitionProperty === 'min-height') running[i].finish();
+            }
         }
         // The element whose height the page sees round a frame's box: the
         // output, or, where that is a pass-through container (Shiny makes
