@@ -518,6 +518,7 @@ def test_no_new_module_stashes_maidr_state_on_an_axes():
     #: artist, the clear discards it.
     allowed = {
         ("lineplot.py", "ax"): "latch and series; forget_axes_state removes both",
+        ("network_graph.py", "ax"): "graphs drawn; forget_axes_state removes them",
         ("mplfinance.py", "line"): "on a Line2D; the clear discards the artist",
     }
 

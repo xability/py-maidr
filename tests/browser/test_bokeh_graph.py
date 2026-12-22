@@ -103,3 +103,43 @@ def test_each_node_announced_is_the_node_ringed(browser, tmp_path):
         assert not errors, errors
     finally:
         page.close()
+
+
+def test_the_edges_of_the_node_announced_are_the_ones_selected(browser, tmp_path):
+    from bokeh.plotting import figure, from_networkx
+
+    import maidr
+
+    graph = nx.Graph([("a", "b"), ("c", "a"), ("a", "d"), ("d", "c")])
+    p = figure(title="Friends")
+    renderer = from_networkx(graph, nx.circular_layout)
+    p.renderers.append(renderer)
+    path = tmp_path / "network.html"
+    maidr.save_html(p, str(path), use_cdn=False)
+
+    page = browser.new_page()
+    errors: list[str] = []
+    page.on("pageerror", lambda e: errors.append(str(e).splitlines()[0]))
+    page.route(_BOKEH_CDN, _local_bokeh)
+    page.goto(path.as_uri(), wait_until="load")
+    page.wait_for_function(_BUNDLE_READY, timeout=_PARSE_TIMEOUT_MS)
+    page.wait_for_selector('article[id^="maidr-article"]', timeout=_PARSE_TIMEOUT_MS)
+    page.wait_for_timeout(500)
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(400)
+    source = renderer.edge_renderer.data_source.data
+    ends = list(zip(source["start"], source["end"]))
+    try:
+        walked = set()
+        for _ in graph:
+            spoken = _step(page, "ArrowRight")
+            node = re.search(r"Node is (\w+)", spoken).group(1)
+            walked.add(node)
+            selected = page.evaluate(_SELECTED, renderer.edge_renderer.id)
+            assert sorted(selected) == [
+                row for row, pair in enumerate(ends) if node in pair
+            ], spoken
+        assert walked == set(graph)
+        assert not errors, errors
+    finally:
+        page.close()

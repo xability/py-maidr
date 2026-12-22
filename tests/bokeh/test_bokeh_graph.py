@@ -1,12 +1,13 @@
-"""A Bokeh graph made by ``from_networkx`` from a directed graph is a directed graph.
+"""A Bokeh graph made by ``from_networkx`` is read as the graph it was made from.
 
 ``from_networkx`` turns a networkx graph into a ``GraphRenderer``, which
 ``PlotReader`` skipped with a warning. One made from a directed graph is now
 a ``directed_graph`` layer: one node per row of the node source, each naming
 the nodes whose edges arrive at it, highlighted by a ring where the layout
 draws it. The renderer keeps no trace of direction, so the patch on
-``from_networkx`` records which graphs were directed, and an undirected one
-is still skipped.
+``from_networkx`` records which graphs were directed. An undirected one is a
+``network`` layer, one link per row of the edge source, highlighted by
+selecting the edges of a node.
 """
 
 from __future__ import annotations
@@ -87,11 +88,31 @@ def test_a_node_the_layout_does_not_place_is_selected_instead():
     }
 
 
-def test_an_undirected_graph_is_still_skipped():
-    with pytest.warns(UserWarning, match="GraphRenderer"):
-        _, layers = read(nx.Graph(pipeline()))
+def test_an_undirected_graph_is_a_network_whose_edges_are_selected():
+    graph = nx.Graph()
+    graph.add_edge("a", "b", weight=2)
+    graph.add_edge("b", "c", weight=5)
+    graph.add_node("lone")
+    renderer, (layer,) = read(graph)
 
-    assert layers == []
+    assert layer.schema["type"] == "network"
+    assert layer.schema["data"] == [
+        {"source": "a", "target": "b", "weight": 2},
+        {"source": "b", "target": "c", "weight": 5},
+        {"source": "lone", "target": "lone"},
+    ]
+    edges, nodes = renderer.edge_renderer.id, renderer.node_renderer.id
+    assert layer.highlight == {
+        "kind": "points",
+        "points": [[edges, 0], [edges, 1], [nodes, 3]],
+    }
+
+
+def test_an_undirected_graph_with_no_edges_is_lone_nodes():
+    _, (layer,) = read(nx.empty_graph(2))
+
+    assert layer.schema["type"] == "directed_graph"
+    assert [node["id"] for node in layer.schema["data"]] == ["0", "1"]
 
 
 def test_a_graph_renderer_built_by_hand_is_still_skipped():
@@ -103,8 +124,7 @@ def test_a_graph_renderer_built_by_hand_is_still_skipped():
         assert PlotReader(p).layers() == []
 
 
-def test_nodes_that_print_alike_leave_the_graph_unread():
-    with pytest.warns(UserWarning, match="GraphRenderer"):
-        _, layers = read(nx.DiGraph([(1, "1")]))
+def test_nodes_that_print_alike_are_told_apart():
+    _, (layer,) = read(nx.DiGraph([(1, "1")]))
 
-    assert layers == []
+    assert [node["id"] for node in layer.schema["data"]] == ["1 (1)", "1 ('1')"]

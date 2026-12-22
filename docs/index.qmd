@@ -210,6 +210,8 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
 * Kaplan-Meier survival curve [experimental]: drawn from its times and survival probabilities with `maidr.plot_survival()`, with censoring times and an optional confidence band, or a lifelines `KaplanMeierFitter.plot_survival_function()`. Each censored time is announced and a rotor mode walks just those times; the description gives each arm's median survival.
 
+* Network graph [experimental]: a graph drawn with networkx (`nx.draw()`, `nx.draw_networkx()` and its parts, `nx.display()`), read node by node. A directed graph [experimental] is walked along its edges, each node announcing what feeds it and what it feeds; an undirected one from its most connected node, each announcing what it is linked to. See [Network Graphs](examples/network-graph.qmd).
+
 * Filled area plot [experimental] (`ax.stackplot()`, `ax.fill_between()`, `ax.fill_betweenx()`) having one x (numerical) and one y (numerical) axis. A band drawn from the baseline to a curve reads as an area; several stacked bands read as a stacked area [experimental], with each band's own value announced alongside the running total. A band drawn *between two curves* is not read as an area, since its content is the gap rather than either edge.
 
 
@@ -371,9 +373,12 @@ These may change without a deprecation period; see [Plot Type Stability](stabili
 
 * Hexbin plot [experimental] (`hex_tile`, as `p.hexbin` draws it).
 
+* Directed graph [experimental] and network [experimental] (`from_networkx` of a directed and of an undirected networkx graph).
+
 Bokeh draws to a canvas, so the mark being read is highlighted inside the Bokeh
 plot itself: a bar, bin, cell, slice, candle or point is selected, and a line, step or area
-shows a ring on the current point. Other glyphs are left out with a warning
+shows a ring on the current point. In a directed graph the node is ringed, and in
+a network its edges are selected. Other glyphs are left out with a warning
 naming them. BokehJS is loaded from Bokeh's CDN, or inlined from your
 installed `bokeh` with `use_cdn=False` for a page that works offline; `use_cdn`
 decides where `maidr.js` comes from too. See the

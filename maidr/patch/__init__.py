@@ -59,6 +59,6 @@ from . import (  # noqa: F401
     wordcloud,
 )
 
-# Records the Bokeh graphs `from_networkx` makes from a directed graph, read
+# Records which Bokeh graphs `from_networkx` makes from a directed graph, read
 # by `maidr/bokeh/layers.py`; a post-import hook, so Bokeh stays unimported.
 from maidr.bokeh import graph as _bokeh_graph  # noqa: E402, F401
