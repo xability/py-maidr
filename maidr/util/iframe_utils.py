@@ -955,11 +955,11 @@ _BOX_JS = """
             }
             if (!(most > 0)) el.maidrHolds = null;
         }
-        // An element's min-height as it was just set, not later: Shiny has
-        // a change of it wait 1s (a transition) while the output is
-        // recalculating. A chart measured then was not held, its output
-        // collapsed, and the page was scrolled up and left there. The
-        // element's other transitions, its fade, are left to run.
+        // An element's min-height as it was just set. Shiny's stylesheet
+        // has an output that is computed again take a new one a second
+        // later (transition: min-height 0s linear 1s): a frame measured in
+        // that second was not held, and as the output fell to no height the
+        // page was scrolled to its end.
         function maidrAtOnce(el) {
             if (!el.getAnimations) return;
             var running = el.getAnimations();

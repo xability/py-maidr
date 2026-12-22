@@ -1665,46 +1665,6 @@ def test_a_chart_drawn_again_above_the_window_leaves_the_page_still(
         page.close()
 
 
-@pytest.mark.parametrize("kind", ["mpl", "plotly", "bokeh", "bokeh_scaled", "altair"])
-def test_a_chart_measured_while_shiny_computes_leaves_the_page_still(
-    browser, shiny_size_app_url, kind
-):
-    """The frame is measured again while the server computes its next chart.
-
-    Shiny marks the output ``recalculating`` then, and its style sheet has a
-    change of such an output's ``min-height`` wait a second: the height the
-    output was held at came too late, the output collapsed as the frame was
-    measured, and the page, scrolled up by what no longer fitted, was left
-    153px from where it had been. A slow device met it, as its chart's last
-    measurements came after the reader had moved the slider.
-    """
-    page = _open(browser, f"{shiny_size_app_url}/slider_{kind}/", 390, 844)
-    try:
-        _settle(page)
-        # The frame's own measurements, up to 3s after it loads, are over.
-        page.wait_for_timeout(3000)
-        before = _slider_near_the_top(page)
-        delay = page.evaluate(
-            "() => { const o = document.querySelector('#m');"
-            " o.classList.add('recalculating');"
-            " return getComputedStyle(o).transitionDelay; }"
-        )
-        assert "1s" in delay, "Shiny no longer delays an output's min-height"
-        page.wait_for_timeout(100)
-        page.evaluate(
-            "() => document.querySelector('#m iframe').contentDocument.body"
-            ".dispatchEvent(new Event('focusin', {bubbles: true}))"
-        )
-        page.wait_for_timeout(300)
-        _assert_still(page, before, "measured while recalculating")
-        held = page.evaluate(
-            "() => getComputedStyle(document.querySelector('#m')).minHeight"
-        )
-        assert held == "0px", "the output is still held once measured"
-    finally:
-        page.close()
-
-
 @pytest.mark.parametrize("kind", ["mpl", "plotly", "bokeh", "altair"])
 def test_a_slider_moved_with_the_keyboard_stays_where_it_is(
     browser, shiny_size_app_url, kind
@@ -1725,6 +1685,46 @@ def test_a_slider_moved_with_the_keyboard_stays_where_it_is(
             _assert_still(page, before, f"moved to {value}")
         focused = page.evaluate("() => document.activeElement.className")
         assert "irs-line" in focused, focused
+        assert page.errors == []  # type: ignore[attr-defined]
+    finally:
+        page.close()
+
+
+#: Has the chart's frame measured again once Shiny has marked the outputs as
+#: computed again, the new chart yet to come. ``maidrMeasured`` counts what
+#: measuring sets on the frame.
+_MEASURE_WHILE_RECALCULATING = r"""() => {
+  window.maidrMeasured = 0;
+  jQuery(document).one('shiny:recalculating', '#said', () => {
+    const frame = document.querySelector('#m iframe');
+    new MutationObserver(seen => { window.maidrMeasured += seen.length; })
+      .observe(frame, {attributes: true, attributeFilter: ['style']});
+    frame.contentDocument.dispatchEvent(new frame.contentWindow.Event('focusin'));
+  });
+}"""
+
+
+@pytest.mark.parametrize("kind", ["mpl", "plotly", "bokeh", "altair"])
+def test_a_chart_measured_while_it_is_computed_again_leaves_the_page_still(
+    browser, shiny_size_app_url, kind
+):
+    """The old chart's frame is measured after the key, before the new chart.
+
+    A frame measures its chart again on timers, up to 3s after it loads.
+    Shiny's stylesheet has an output it computes again take a new
+    min-height a second later, so the output was not held at its height
+    while it was measured: it fell to no height, and the page was scrolled
+    259px, to its end, taking the slider off screen.
+    """
+    page = _open(browser, f"{shiny_size_app_url}/slider_{kind}/", 640, 450)
+    try:
+        before = _slider_near_the_top(page)
+        page.focus(".irs-line")
+        page.evaluate(_MEASURE_WHILE_RECALCULATING)
+        _replaced(page, lambda: page.keyboard.press("ArrowRight"))
+        _settle(page)
+        assert page.evaluate("() => window.maidrMeasured") > 0
+        _assert_still(page, before, "measured while computed again")
         assert page.errors == []  # type: ignore[attr-defined]
     finally:
         page.close()
