@@ -533,8 +533,23 @@
             var most = 0;
             for (var k in holds.by) most = Math.max(most, holds.by[k]);
             var want = most > 0 ? most + 'px' : holds.own;
-            if (el.style.minHeight !== want) el.style.minHeight = want;
+            if (el.style.minHeight !== want) {
+                el.style.minHeight = want;
+                maidrAtOnce(el);
+            }
             if (!(most > 0)) el.maidrHolds = null;
+        }
+        // An element's min-height as it was just set. Shiny's stylesheet
+        // has an output that is computed again take a new one a second
+        // later (transition: min-height 0s linear 1s): a frame measured in
+        // that second was not held, and as the output fell to no height the
+        // page was scrolled to its end.
+        function maidrAtOnce(el) {
+            if (!el.getAnimations) return;
+            var running = el.getAnimations();
+            for (var i = 0; i < running.length; i++) {
+                if (running[i].transitionProperty === 'min-height') running[i].finish();
+            }
         }
         // The element whose height the page sees round a frame's box: the
         // output, or, where that is a pass-through container (Shiny makes
