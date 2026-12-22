@@ -1690,6 +1690,46 @@ def test_a_slider_moved_with_the_keyboard_stays_where_it_is(
         page.close()
 
 
+#: Has the chart's frame measured again once Shiny has marked the outputs as
+#: computed again, the new chart yet to come. ``maidrMeasured`` counts what
+#: measuring sets on the frame.
+_MEASURE_WHILE_RECALCULATING = r"""() => {
+  window.maidrMeasured = 0;
+  jQuery(document).one('shiny:recalculating', '#said', () => {
+    const frame = document.querySelector('#m iframe');
+    new MutationObserver(seen => { window.maidrMeasured += seen.length; })
+      .observe(frame, {attributes: true, attributeFilter: ['style']});
+    frame.contentDocument.dispatchEvent(new frame.contentWindow.Event('focusin'));
+  });
+}"""
+
+
+@pytest.mark.parametrize("kind", ["mpl", "plotly", "bokeh", "altair"])
+def test_a_chart_measured_while_it_is_computed_again_leaves_the_page_still(
+    browser, shiny_size_app_url, kind
+):
+    """The old chart's frame is measured after the key, before the new chart.
+
+    A frame measures its chart again on timers, up to 3s after it loads.
+    Shiny's stylesheet has an output it computes again take a new
+    min-height a second later, so the output was not held at its height
+    while it was measured: it fell to no height, and the page was scrolled
+    259px, to its end, taking the slider off screen.
+    """
+    page = _open(browser, f"{shiny_size_app_url}/slider_{kind}/", 640, 450)
+    try:
+        before = _slider_near_the_top(page)
+        page.focus(".irs-line")
+        page.evaluate(_MEASURE_WHILE_RECALCULATING)
+        _replaced(page, lambda: page.keyboard.press("ArrowRight"))
+        _settle(page)
+        assert page.evaluate("() => window.maidrMeasured") > 0
+        _assert_still(page, before, "measured while computed again")
+        assert page.errors == []  # type: ignore[attr-defined]
+    finally:
+        page.close()
+
+
 #: Where the slider's top is in the window from now on, frame by frame.
 _WATCH_SLIDER = r"""() => {
   const slider = document.querySelector('#n').closest('.shiny-input-container');
