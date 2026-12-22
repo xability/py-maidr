@@ -165,10 +165,13 @@ def _drawn_clusters(grid: Any, given: dict[str, Any], args, kwargs) -> dict[str,
     shape = grid_shape(grid)
     if shape is None:
         return {}
+    # Only the arguments that hold the drawn values: ``annot`` and ``mask`` may
+    # be frames of the same shape with their labels in another order.
+    held = [kwargs.get("X"), kwargs.get("data"), *args]
     frame = next(
         (
             value
-            for value in reversed([*kwargs.values(), *args])
+            for value in reversed(held)
             if is_pandas(value, "DataFrame") and value.shape == shape
         ),
         None,

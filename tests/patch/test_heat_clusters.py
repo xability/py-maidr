@@ -188,6 +188,22 @@ def test_a_seaborn_heatmap(frame, spell, flip):
     assert_clustered(data)
 
 
+def test_the_labels_of_an_annotation_frame_are_not_the_datas(frame):
+    annotation = frame.iloc[::-1, ::-1]
+    ax = sns.heatmap(
+        data=frame, annot=annotation, row_clusters=ROWS, col_clusters=COLUMNS
+    )
+    assert_clustered(heat(ax))
+
+
+def test_a_frame_passed_to_imshow_by_keyword_is_looked_up_by_label(frame):
+    _, ax = plt.subplots()
+    ax.imshow(X=frame, row_clusters=ROWS, col_clusters=COLUMNS)
+    data = heat(ax)
+    assert data["yClusters"] == list(ROWS.values())
+    assert data["xClusters"] == list(COLUMNS.values())
+
+
 @pytest.mark.parametrize("call", ["imshow", "pcolormesh", "pcolor", "pcolorfast"])
 @pytest.mark.parametrize("flip", [False, True])
 def test_each_matplotlib_grid(call, flip):
