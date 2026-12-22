@@ -357,6 +357,10 @@ cookieconsent.run({
  <span class="dropdown-text">Altair</span></a>
   </li>  
         <li>
+    <a class="dropdown-item" href="../examples-qeviz.html">
+ <span class="dropdown-text">Epistemic Network Analysis (qeviz) [experimental]</span></a>
+  </li>  
+        <li>
     <a class="dropdown-item" href="../examples-excel.html">
  <span class="dropdown-text">Excel [experimental]</span></a>
   </li>  
@@ -525,7 +529,7 @@ cookieconsent.run({
 </section>
 <section id="notes" class="level2 doc-section doc-section-notes">
 <h2 class="doc-section doc-section-notes anchored" data-anchor-id="notes">Notes</h2>
-<p>The decorated function may return a matplotlib or seaborn artist, a Plotly <code>Figure</code>, a Bokeh figure or layout, or an Altair chart. Returning <code>None</code> renders nothing, which is the documented way to leave an output blank.</p>
+<p>The decorated function may return a matplotlib or seaborn artist, a Plotly <code>Figure</code>, a Bokeh figure or layout, a qeviz plot, or an Altair chart. Returning <code>None</code> renders nothing, which is the documented way to leave an output blank.</p>
 <p>Any pyplot figure the function opens is closed once the chart has been rendered; see :func:<code>_close_new_figures</code>.</p>
 <p>The chart is drawn once, at its figure’s size, and scaled to its box (see :func:<code>output_maidr</code>), so <code>@render_maidr(width=500, height=300)</code> gives a 500 by 300 pixel box, like <code>@render.plot(width=500, height=300)</code>, with the chart fitted inside it rather than drawn again at that size. Under Shiny Express as in an app that places :func:<code>output_maidr</code> itself: the output Express places takes only <code>fill</code> from the renderer, and sizes from <code>@output_args</code>.</p>
 </section>
