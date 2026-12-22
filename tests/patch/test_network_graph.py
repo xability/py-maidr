@@ -336,8 +336,40 @@ def test_a_node_with_no_link_is_still_in_the_network():
     fig, ax = plt.subplots()
     nx.draw(graph, ax=ax)
 
-    assert schema(fig)["data"][-1] == {"source": "lone", "target": "lone"}
-    assert len(schema(fig)["selectors"]) == 4
+    assert len(schema(fig)["data"]) == len(schema(fig)["selectors"]) == 3
+    assert schema(fig)["nodes"] == [{"name": "lone"}]
+
+
+def test_the_data_of_a_networks_nodes_is_declared_beside_its_links():
+    graph = network()
+    graph.nodes["b"].update(age=41, note=None)
+    graph.add_node("lone", age=7)
+    fig, ax = plt.subplots()
+    nx.draw(graph, ax=ax)
+
+    assert schema(fig)["nodes"] == [
+        {"name": "b", "attributes": {"age": 41}},
+        {"name": "lone", "attributes": {"age": 7}},
+    ]
+
+
+def test_a_network_its_links_describe_declares_no_nodes():
+    fig, ax = plt.subplots()
+    nx.draw(network(), ax=ax)
+
+    assert "nodes" not in schema(fig)
+
+
+def test_edges_to_nodes_that_are_not_drawn_leave_lone_nodes():
+    graph = network()
+    graph.add_node("lone")
+    pos = nx.circular_layout(graph)
+    fig, ax = plt.subplots()
+    nx.draw_networkx_edges(graph, pos, ax=ax, edgelist=[("a", "b")])
+    nx.draw_networkx_nodes(graph, pos, ax=ax, nodelist=["c", "lone"])
+
+    assert schema(fig)["type"] == PlotType.DIRECTED_GRAPH
+    assert [node["id"] for node in schema(fig)["data"]] == ["c", "lone"]
 
 
 def test_a_graph_with_no_edges_is_lone_nodes():
@@ -436,15 +468,24 @@ def test_numbers_drawn_on_the_edges_of_a_network_are_its_weights():
     assert [link["weight"] for link in schema(fig)["data"]] == [12, 7.5]
 
 
-def test_words_on_the_edges_of_a_network_are_said_to_be_left_out():
-    graph = nx.Graph([("a", "b")])
+def test_words_on_the_edges_of_a_network_label_its_links():
+    graph = nx.Graph([("a", "b"), ("b", "c"), ("c", "c")])
     pos = nx.circular_layout(graph)
     fig, ax = plt.subplots()
     nx.draw_networkx(graph, pos, ax=ax)
-    nx.draw_networkx_edge_labels(graph, pos, {("a", "b"): "married"})
+    nx.draw_networkx_edge_labels(
+        graph, pos, {("b", "a"): "married", ("c", "c"): "self-taught"}
+    )
 
-    with pytest.warns(UserWarning, match="undirected graph"):
-        assert schema(fig)["data"] == [{"source": "a", "target": "b"}]
+    assert schema(fig)["data"] == [
+        {"source": "a", "target": "b", "label": "married"},
+        {"source": "b", "target": "c"},
+        {"source": "c", "target": "c"},
+    ]
+    # maidr.js does not read the label of a loop, so its node carries it.
+    assert schema(fig)["nodes"] == [
+        {"name": "c", "attributes": {"Self-loop": "self-taught"}}
+    ]
 
 
 def test_a_legend_entry_is_the_group_of_its_nodes():

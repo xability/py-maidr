@@ -194,14 +194,13 @@ plt.show()  #<<
 ```
 
 The walk starts at `Ada`, who has the most links, and Up reaches the pair
-`Fay` and `Gus`, and `Hal`, who is linked to nobody. The layer names its nodes
-by their links, so a node without one is passed on as linked to itself: it is
-announced with no links, and the description counts it among the self links
-as well as naming it as unconnected.
+`Fay` and `Gus`, and `Hal`, who is linked to nobody. A node's own
+data is announced with it, as in a directed graph, and words drawn on the
+edges after the node at the other end: `Ben (married)`. When every edge label
+is a number, the numbers are read as the weights of the links.
 
-A network says who is linked to whom and how strongly. A node's own data and
-words written on the edges have no place in it: they are read from a directed
-graph only, and maidr warns when edge labels are left out.
+Nodes with no link, node data and edge labels of an undirected graph need a
+maidr.js newer than 5.2.0; an older one leaves them out.
 
 ## A graph drawn in parts
 

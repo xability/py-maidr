@@ -366,7 +366,7 @@ class PlotReader:
         read = read_graph(renderer)
         if read is None:
             return None
-        data, cells = read
+        data, declared, cells = read
         links = "source" in data[0]
         schema = {
             MaidrKey.ID: str(uuid.uuid4()),
@@ -375,6 +375,8 @@ class PlotReader:
             MaidrKey.AXES: {MaidrKey.X: {"label": NODE_LABEL}},
             MaidrKey.DATA: data,
         }
+        if declared:
+            schema[MaidrKey.NODES] = declared
         # The core reports what it is on as indices into the layer's data, as
         # it reports a point of a cloud; see ``NavigateCallback``. A node is a
         # small unfilled marker, and selecting its row only faded the others

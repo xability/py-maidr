@@ -98,9 +98,11 @@ def test_the_links_of_an_undirected_graph_are_outlined(browser, tmp_path, arrows
     import maidr
 
     graph = nx.Graph([("a", "b"), ("a", "c"), ("a", "d"), ("c", "d")])
-    graph.add_node("lone")
+    graph.add_node("lone", age=7)
+    pos = nx.circular_layout(graph)
     fig, ax = plt.subplots()
-    nx.draw_networkx(graph, pos=nx.circular_layout(graph), ax=ax, arrows=arrows)
+    nx.draw_networkx(graph, pos=pos, ax=ax, arrows=arrows)
+    nx.draw_networkx_edge_labels(graph, pos, {("a", "b"): "married"}, ax=ax)
     path = tmp_path / "network.html"
     maidr.save_html(fig, file=str(path), use_cdn=False)
     maidr.close(fig)
@@ -117,6 +119,7 @@ def test_the_links_of_an_undirected_graph_are_outlined(browser, tmp_path, arrows
         # The most connected node first, with the three lines that meet there.
         spoken = _step(page, "ArrowRight")
         assert "Node is a" in spoken and "Links is 3" in spoken, spoken
+        assert "b (married)" in spoken, spoken
         assert page.evaluate(_OUTLINED) == 3
 
         spoken = _step(page, "ArrowRight")
@@ -126,6 +129,7 @@ def test_the_links_of_an_undirected_graph_are_outlined(browser, tmp_path, arrows
         # The node with no link is a group of its own, reached all the same.
         spoken = _step(page, "ArrowUp")
         assert "Node is lone" in spoken and "Links is 0" in spoken, spoken
+        assert "age is 7" in spoken, spoken
         assert not errors, errors
     finally:
         page.close()
