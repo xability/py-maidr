@@ -23,6 +23,13 @@ order and with the values of ``ClusterGrid.data2d``. Two things were missing:
   it, one per node, and seaborn draws one link per merge and nothing at a
   leaf, so an unseen mark is drawn at each node -- the apex of a merge's link,
   the tip of a leaf -- and the layer's selectors name them.
+
+seaborn cuts neither tree, so the heatmap says which cluster a row or column is
+in only when the author does, through MAIDR's own ``row_clusters=`` and
+``col_clusters=``: a name per row or column of the data as passed (a list,
+array, Series or mapping of label to name), or an integer, the number of
+clusters to cut that side's tree into. They are put in the clustered order here
+and handed to the heatmap layer.
 """
 
 from __future__ import annotations
@@ -45,6 +52,14 @@ from maidr.core.plot.heatmap import HeatPlot
 from maidr.core.plot.prebuilt import PrebuiltPlot
 from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly
+from maidr.util.heat_clusters import (
+    COL_CLUSTERS,
+    ROW_CLUSTERS,
+    cut_linkage,
+    is_count,
+    resolve_clusters,
+    warn_ignored,
+)
 from maidr.util.panel_title import remember_panel_title
 
 #: The generated titles. A caller's own ``set_title`` wins over them, as it
@@ -408,7 +423,57 @@ def _register_tree(
     )
 
 
-def _name_heatmap_cells(ax: Axes, columns: list[str], rows: list[str]) -> None:
+def _drawn_clusters(
+    value: Any, dendrogram: Any, labels: Sequence[Any], keyword: str
+) -> list[str | None] | None:
+    """
+    The cluster of each row or column of a clustermap, in the clustered order.
+
+    Parameters
+    ----------
+    value : Any
+        What the author passed: names for the data as passed, or how many
+        clusters to cut the tree into.
+    dendrogram : Any
+        seaborn's ``_DendrogramPlotter`` for this side, or ``None`` when it
+        was not clustered.
+    labels : sequence
+        The row or column labels of the data as passed.
+    keyword : str
+        The keyword ``value`` was passed as.
+
+    Returns
+    -------
+    list of (str or None) or None
+        One name per row or column as drawn, or ``None`` when there are no
+        clusters or ``value`` cannot be read, which is warned about.
+    """
+    leaves = getattr(dendrogram, "reordered_ind", None)
+    linkage = getattr(dendrogram, "linkage", None)
+    if is_count(value):
+        if leaves is None or linkage is None:
+            warn_ignored(keyword, "that side was not clustered, so has no tree to cut")
+            return None
+        names = cut_linkage(linkage, leaves, int(value))
+        if names is None:
+            warn_ignored(
+                keyword, f"{len(labels)} leaves cannot be cut into {value} clusters"
+            )
+            return None
+    else:
+        names = resolve_clusters(value, len(labels), keyword, labels)
+    if names is None or leaves is None:
+        return names
+    return [names[int(leaf)] for leaf in leaves]
+
+
+def _name_heatmap_cells(
+    ax: Axes,
+    columns: list[str],
+    rows: list[str],
+    column_clusters: list[str | None] | None = None,
+    row_clusters: list[str | None] | None = None,
+) -> None:
     """
     Name every row and column of the heatmap layer the clustermap drew.
 
@@ -425,12 +490,15 @@ def _name_heatmap_cells(ax: Axes, columns: list[str], rows: list[str]) -> None:
         One name per column, left to right.
     rows : list of str
         One name per row, top to bottom.
+    column_clusters, row_clusters : list of (str or None), optional
+        The cluster of each column and row, in the same orders.
     """
     figure = ax.get_figure()
     maidr = FigureManager.figs.get(figure) if figure is not None else None
     for layer in getattr(maidr, "plots", ()):
         if layer.ax is ax and isinstance(layer, HeatPlot):
             layer.name_cells(columns, rows)
+            layer.cluster_cells(column_clusters, row_clusters)
 
 
 def _axis_name(index: Any, fallback: str) -> str:
@@ -505,13 +573,16 @@ def _patch_seaborn(seaborn: Any) -> None:
         instance : ClusterGrid
             The grid being drawn.
         args, kwargs : Any
-            As passed by ``seaborn.clustermap``.
+            As passed by ``seaborn.clustermap``. ``row_clusters`` and
+            ``col_clusters`` are MAIDR's own, and are lifted out here before
+            seaborn hands its keywords to the strips and the heatmap.
 
         Returns
         -------
         Any
             Whatever ``ClusterGrid.plot`` returned -- the grid.
         """
+        given = {key: kwargs.pop(key, None) for key in (ROW_CLUSTERS, COL_CLUSTERS)}
         drawn = wrapped(*args, **kwargs)
         if ContextManager.is_internal_context():
             return drawn
@@ -521,7 +592,26 @@ def _patch_seaborn(seaborn: Any) -> None:
         rows = _leaf_names(heatmap, 0, data.index)
         columns = _leaf_names(heatmap, 1, data.columns)
         remember_panel_title(heatmap, HEATMAP_TITLE)
-        _name_heatmap_cells(heatmap, columns, rows)
+        # `data` is the data as passed (pivoted, when it was long-form);
+        # `data2d` is that, reordered.
+        passed = instance.data
+        _name_heatmap_cells(
+            heatmap,
+            columns,
+            rows,
+            _drawn_clusters(
+                given[COL_CLUSTERS],
+                getattr(instance, "dendrogram_col", None),
+                list(passed.columns),
+                COL_CLUSTERS,
+            ),
+            _drawn_clusters(
+                given[ROW_CLUSTERS],
+                getattr(instance, "dendrogram_row", None),
+                list(passed.index),
+                ROW_CLUSTERS,
+            ),
+        )
         _register_tree(
             instance.ax_row_dendrogram,
             getattr(instance, "dendrogram_row", None),

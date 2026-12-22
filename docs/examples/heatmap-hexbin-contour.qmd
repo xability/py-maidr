@@ -76,6 +76,16 @@ The node you are on is highlighted on the tree: a cluster at the top of the
 link that joins its halves, a row or column at the tip of its branch.
 The row and column color strips `clustermap` can draw are not read.
 
+seaborn draws the trees but cuts neither, so on its own the heatmap has no
+clusters to name. Say what they are with maidr's own `row_clusters=` and
+`col_clusters=`, and the heatmap says which one each cell is in. Pass a
+number, as below, to cut that side's tree into that many clusters, named
+"Cluster 1", "Cluster 2" and so on in the order they are drawn; or name them
+yourself, with one name per row or column of the data *as you passed it* (a
+list, an array or a pandas Series; `None` for a row in no cluster) or a
+dictionary of row or column label to name. maidr puts the names in the
+clustered order. A value that does not fit the data is ignored with a warning.
+
 ```{python}
 #| fig-alt: Clustered heatmap of model scores by task, with row and column dendrograms
 
@@ -85,10 +95,21 @@ import maidr #<<
 
 glue = sns.load_dataset("glue").pivot(index="Model", columns="Task", values="Score")
 
-# Cluster the models and the tasks; a figure of its own, so pass it to maidr
-grid = sns.clustermap(glue, z_label="Score", figsize=(8, 8)) #<<
+# Cluster the models and the tasks, and name three clusters of models;
+# a figure of its own, so pass it to maidr
+grid = sns.clustermap(glue, z_label="Score", row_clusters=3, figsize=(8, 8)) #<<
 
 maidr.show(grid) #<<
+```
+
+`sns.heatmap()` and matplotlib's `imshow`, `pcolormesh`, `pcolor` and
+`pcolorfast` take the names too, for a heatmap whose rows or columns you have
+already put in groups. A number is only for `clustermap`, which has a tree to
+cut. A cluster is a run of neighbours with one name, so sort the data by group
+first:
+
+```python
+sns.heatmap(scores, row_clusters={"BERT": "Transformer", "CBoW": "Bag of words"})
 ```
 
 ## Hexbin Plot [experimental] {#hexbin-plot}

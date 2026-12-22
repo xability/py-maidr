@@ -65,6 +65,11 @@ class MaidrKey(str, Enum):
     Z_GROUP = "zGroup"
     SCATTER_GROUPS = "scatterGroups"
     LABELS = "labels"
+    #: The cluster each column and each row of a heatmap is in, one name (or
+    #: ``None``) per entry of `X` and of `Y`. Left out where there is none;
+    #: see :mod:`maidr.util.heat_clusters`.
+    X_CLUSTERS = "xClusters"
+    Y_CLUSTERS = "yClusters"
     DOM_MAPPING = "domMapping"
 
     # Scatter plot grid navigation keys.

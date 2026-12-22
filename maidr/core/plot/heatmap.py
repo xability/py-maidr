@@ -18,6 +18,7 @@ from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot import MaidrPlot
 from maidr.core.plot.maidr_plot import group_name_of
 from maidr.exception import ExtractionError
+from maidr.util.heat_clusters import COL_CLUSTERS, ROW_CLUSTERS, resolve_clusters
 from maidr.util.mixin import (
     DictMergerMixin,
     LevelExtractorMixin,
@@ -65,6 +66,12 @@ class HeatPlot(
         # Names a reader of the whole chart gave the rows and columns -- see
         # `name_cells`. Empty unless one did.
         self._given_names: dict[MaidrKey, list[str]] = {}
+        # The clusters the author grouped the columns and rows into -- see
+        # `cluster_cells`. Empty unless they did.
+        self._given_clusters: dict[MaidrKey, Any] = {}
+        self.cluster_cells(
+            kwargs.pop(COL_CLUSTERS, None), kwargs.pop(ROW_CLUSTERS, None)
+        )
         # Whether the emitted rows and columns are the artist's turned over,
         # decided when the data is read (see `_rows_drawn_upward` and
         # `_columns_drawn_leftward`), and the grid's shape then: `finish_svg`
@@ -99,6 +106,52 @@ class HeatPlot(
         """
         self._given_names = {MaidrKey.X: list(x), MaidrKey.Y: list(y)}
         self._schema = {}
+
+    def cluster_cells(self, x: Any, y: Any) -> None:
+        """
+        Say which cluster each column and row is in.
+
+        Emitted as ``xClusters`` and ``yClusters`` beside ``x`` and ``y``, and
+        turned over with them. A side without clusters is left out.
+
+        Parameters
+        ----------
+        x : list or Mapping or None
+            One name per column in the order the artist holds them, ``None``
+            for a column in no cluster; or a mapping of column name, as it is
+            announced, to cluster.
+        y : list or Mapping or None
+            The same for the rows.
+        """
+        self._given_clusters = {MaidrKey.X: x, MaidrKey.Y: y}
+        self._schema = {}
+
+    def _cell_clusters(
+        self, key: MaidrKey, names: list[str] | None, count: int
+    ) -> list[str | None] | None:
+        """
+        The cluster of each column or row, in the artist's order.
+
+        Parameters
+        ----------
+        key : MaidrKey
+            Which axis, ``X`` or ``Y``.
+        names : list of str or None
+            What each cell along it is called, in the artist's order.
+        count : int
+            How many cells the grid has along it.
+
+        Returns
+        -------
+        list of (str or None) or None
+            One name per cell, or ``None`` when there are no clusters.
+        """
+        return resolve_clusters(
+            self._given_clusters.get(key),
+            count,
+            COL_CLUSTERS if key == MaidrKey.X else ROW_CLUSTERS,
+            names,
+        )
 
     def render(self) -> dict:
         """
@@ -293,6 +346,8 @@ class HeatPlot(
         self._grid_shape = (rows, cols)
         x_names = self._cell_names(plot, MaidrKey.X, cols)
         y_names = self._cell_names(plot, MaidrKey.Y, rows)
+        x_clusters = self._cell_clusters(MaidrKey.X, x_names, cols)
+        y_clusters = self._cell_clusters(MaidrKey.Y, y_names, rows)
 
         # Top row first as drawn, which is the order maidr.js reads `points`
         # and `y` in (#985). The names are in the artist's row order, so they
@@ -301,18 +356,27 @@ class HeatPlot(
             data = data[::-1]
             if y_names is not None:
                 y_names = y_names[::-1]
+            if y_clusters is not None:
+                y_clusters = y_clusters[::-1]
         # And each row left to right as drawn, the order maidr.js reads the
         # columns and `x` in (#989).
         if self._columns_reversed:
             data = [row[::-1] for row in data]
             if x_names is not None:
                 x_names = x_names[::-1]
+            if x_clusters is not None:
+                x_clusters = x_clusters[::-1]
 
-        return {
+        heat = {
             MaidrKey.POINTS: data,
             MaidrKey.X: x_names,
             MaidrKey.Y: y_names,
         }
+        if x_clusters is not None:
+            heat[MaidrKey.X_CLUSTERS] = x_clusters
+        if y_clusters is not None:
+            heat[MaidrKey.Y_CLUSTERS] = y_clusters
+        return heat
 
     @staticmethod
     def _columns_drawn_leftward(sm: ScalarMappable | None) -> bool:
@@ -807,6 +871,54 @@ def _held_edges(image: AxesImage, key: MaidrKey) -> np.ndarray | None:
     ):
         return None
     return edges
+
+
+def held_turned_over(sm: Any) -> tuple[bool, bool]:
+    """
+    Whether the artist holds its rows, and its columns, turned over from the call.
+
+    Only ``pcolorfast`` with uneven, decreasing edges does: ``PcolorImage``
+    sorts its edges and turns the array round to match, while ``get_extent()``
+    keeps the caller's order (see :func:`_held_edges`).
+
+    Parameters
+    ----------
+    sm : Any
+        The artist that drew the grid.
+
+    Returns
+    -------
+    tuple of bool
+        For the rows, then the columns.
+    """
+    if not isinstance(sm, PcolorImage):
+        return False, False
+    left, right, bottom, top = (float(edge) for edge in sm.get_extent())
+    return bottom > top, left > right
+
+
+def grid_shape(sm: Any) -> tuple[int, int] | None:
+    """
+    How many rows and columns of values an artist holds.
+
+    Parameters
+    ----------
+    sm : Any
+        The mesh or image a call drew.
+
+    Returns
+    -------
+    tuple of int or None
+        ``(rows, columns)``, or ``None`` when it holds no grid.
+    """
+    array = None if sm is None else HeatPlot._array_of(sm)
+    if array is None:
+        return None
+    if array.ndim == 1 and isinstance(sm, (QuadMesh, PolyQuadMesh)):
+        # Coordinates shape is (M + 1, N + 1).
+        rows, columns, _ = ma.shape(sm.get_coordinates())
+        return rows - 1, columns - 1
+    return (array.shape[0], array.shape[1]) if array.ndim == 2 else None
 
 
 def _image_column_ends(image: AxesImage) -> tuple[float, float]:
