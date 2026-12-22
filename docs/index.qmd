@@ -461,6 +461,18 @@ py-maidr ships an [Altair](https://altair-viz.github.io/) adapter that compiles 
 Facet, repeat, and concat composite specs (`alt.FacetChart`, `alt.RepeatChart`, `alt.ConcatChart`, `alt.HConcatChart`, `alt.VConcatChart`) are **not** supported by the adapter; only `alt.Chart` and `alt.LayerChart` instances are accepted by `maidr.show()` / `maidr.save_html()`.
 :::
 
+### Epistemic Network Analysis (qeviz) [experimental]
+
+py-maidr reads the epistemic network analysis (ENA) and ordered network
+analysis (ONA) plots made with `qe-ena` and drawn with `qe-viz`. Pass the
+`qeviz.QEPlot` to `maidr.show(plot)`: its networks, codes, group means, units and
+trajectories are each a layer, read from the plot's own model, and the mark
+being read is highlighted on qeviz's drawing. qeviz support is **experimental**:
+see [Plot Type Stability](stability.qmd#qeviz-support). The packages are on
+their authors' index rather than PyPI; see the
+[qeviz page](examples-qeviz.qmd#sec-qeviz-examples) for how to install them and
+for examples.
+
 ### Excel [experimental]
 
 py-maidr reads the charts of an Excel workbook, without Excel:

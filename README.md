@@ -33,6 +33,7 @@ produces accessible HTML instead of a static image;
 Plotly, Bokeh, plotnine and Altair figures go through the same `maidr.show()`
 entry point (Bokeh and plotnine support are experimental; install them with
 `pip install "maidr[bokeh]"` and `pip install "maidr[plotnine]"`), and so do the
+epistemic network analysis plots of `qe-ena` and `qe-viz` (experimental), the
 charts of an Excel workbook, read without Excel by
 `maidr.read_excel_charts("book.xlsx")` (experimental), the charts of a
 PowerPoint presentation or a Word document, read by
@@ -82,7 +83,7 @@ matplotlib backend, a plain `plt.show()` renders accessible output too.
 
 | | |
 |---|---|
-| **Plotting libraries** | matplotlib, seaborn (including `seaborn.objects`), Plotly, Bokeh [experimental], plotnine [experimental], Altair — plus mplfinance for financial charts (candlestick, volume, moving averages) |
+| **Plotting libraries** | matplotlib, seaborn (including `seaborn.objects`), Plotly, Bokeh [experimental], plotnine [experimental], Altair, qeviz [experimental] — plus mplfinance for financial charts (candlestick, volume, moving averages) |
 | **Files** | the charts of an Excel workbook (`.xlsx`, `.xlsm`) [experimental]; the charts of a PowerPoint presentation (`.pptx`) or a Word document (`.docx`) [experimental]; the training curves, histograms, PR curves, hyperparameter sweeps, embeddings, profiles and the Keras model graph of a TensorBoard log directory (Keras, TensorFlow, PyTorch) [experimental] |
 | **Model training** | the training curves of a Keras model, from `model.fit` or live while it trains, a classifier's confusion matrix and PR curve, and the model's layer graph [experimental]; the training curves of Weights & Biases runs, online or offline, and of MLflow runs, and an accessible chart stored in an MLflow run [experimental] |
 | **Environments** | Python scripts, Jupyter, Quarto, Shiny for Python, Streamlit, Gradio |

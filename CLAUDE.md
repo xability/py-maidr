@@ -103,6 +103,18 @@ maps geoms to layer types; `plotnine_maidr.py` renders the drawn figure through 
 `Maidr` subclass whose subplot grid is the facet layout. Its selectors name each
 element by the gid it is given (`g[id='maidr-...']`). `import maidr` alone reads
 only a plotnine chart's points, through the `Axes.scatter` patch.
+`maidr/qeviz/` (experimental, `docs/stability.qmd#qeviz-support`) reads a
+`qeviz.QEPlot`, the plot of a `qe-ena` epistemic network analysis: `layers.py`
+puts the plot's model and its `<qe-graph>` markup together by the rules qeviz's
+own JavaScript draws by, into networks (`network`, or `directed_graph` for an
+ordered one), codes, means, units and trajectories, named and ordered as
+`maidr::maidr_ena()` names them in R; `qeviz_maidr.py` has the page draw the
+plot with the script qe-viz ships and highlights through `onNavigate`, as Bokeh
+does. The page script the two share is `maidr/util/bind_chart.py`. qe-viz is not
+on PyPI, so it is neither an extra nor a dev dependency: the tests read plots
+recorded from it (`tests/qeviz/fixtures/make_fixtures.py`), and
+`tests/browser/test_qeviz_highlight.py` holds the reading to what qeviz draws
+where it is installed.
 `maidr/excel/` (experimental, `docs/stability.qmd#excel-support`) reads the
 charts of an `.xlsx` file for `maidr.read_excel_charts`: `package.py` walks the
 zip from sheet to drawing to chart part and streams the few cells it needs

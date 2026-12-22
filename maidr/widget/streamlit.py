@@ -52,7 +52,7 @@ and the chart uncached:
   state survive too, but keeping it is maidr.js's to change, not this
   module's (xability/maidr#1338).
 
-That holds for matplotlib, seaborn, Altair and Plotly charts.  A Bokeh
+That holds for matplotlib, seaborn, Altair, Plotly and qeviz charts.  A Bokeh
 chart (experimental) still differs between renders and is rebuilt on every
 rerun, as before: its model ids come from a process-wide counter, some are
 made during the render itself, and they are referenced from Bokeh's
@@ -99,7 +99,8 @@ def maidr_html(
     ----------
     plot : Any, optional
         The plot to render -- a matplotlib or seaborn artist, a Plotly
-        ``Figure``, a Bokeh figure or layout, or an Altair chart.  ``None``
+        ``Figure``, a Bokeh figure or layout, a qeviz plot, or an Altair
+        chart.  ``None``
         uses the current matplotlib figure, and warns: that figure is
         process-global, and Streamlit runs sessions on separate threads, so
         by the time it is rendered it may be another session's.  Pass the
@@ -229,7 +230,8 @@ def render_maidr(
     ----------
     plot : Any, optional
         The plot to render -- a matplotlib or seaborn artist, a Plotly
-        ``Figure``, a Bokeh figure or layout, or an Altair chart.  ``None``
+        ``Figure``, a Bokeh figure or layout, a qeviz plot, or an Altair
+        chart.  ``None``
         uses the current matplotlib figure, and warns: that figure is
         process-global, and Streamlit runs sessions on separate threads, so
         by the time it is rendered it may be another session's.  Pass the

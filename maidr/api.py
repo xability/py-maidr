@@ -127,6 +127,44 @@ def _get_plotnine_maidr(plot: Any) -> Any:
     return PlotnineMaidr(plot)
 
 
+def _is_qeviz_plot(plot: Any) -> bool:
+    """Check if the plot is a qeviz ``QEPlot``, without importing qeviz.
+
+    Parameters
+    ----------
+    plot : Any
+        The object to check.
+
+    Returns
+    -------
+    bool
+        ``True`` for a ``qeviz.QEPlot``, and ``False`` otherwise, including
+        when qeviz is not installed or not loaded.
+    """
+    from maidr.qeviz.utils import is_qeviz_plot
+
+    return is_qeviz_plot(plot)
+
+
+def _get_qeviz_maidr(plot: Any) -> Any:
+    """
+    Create a QevizMaidr instance from a qeviz ``QEPlot``.
+
+    Parameters
+    ----------
+    plot : qeviz.QEPlot
+        The plot.
+
+    Returns
+    -------
+    QevizMaidr
+        The QevizMaidr instance for the given plot.
+    """
+    from maidr.qeviz.qeviz_maidr import QevizMaidr
+
+    return QevizMaidr(plot)
+
+
 # ---------------------------------------------------------------------------
 # Module-level default for ``use_cdn``
 # ---------------------------------------------------------------------------
@@ -838,8 +876,8 @@ def render(
     plot : Any or None, optional
         The plot object to render. Supports matplotlib/seaborn artists,
         Plotly figures, Bokeh figures and layouts, plotnine ``ggplot``
-        objects, and Altair chart objects. If None, uses the current
-        matplotlib figure.
+        objects, qeviz plots, and Altair chart objects. If None, uses the
+        current matplotlib figure.
     use_cdn : bool, {"auto"}, or None, default=None
         * ``True``: load ``maidr.js`` from the public jsDelivr CDN only
           (no offline fallback).
@@ -903,6 +941,8 @@ def render(
         return _get_bokeh_maidr(plot).render(use_cdn=use_cdn, hover_mode=hover_mode)
     if plot is not None and _is_plotnine_plot(plot):
         return _get_plotnine_maidr(plot).render(use_cdn=use_cdn, hover_mode=hover_mode)
+    if plot is not None and _is_qeviz_plot(plot):
+        return _get_qeviz_maidr(plot).render(use_cdn=use_cdn, hover_mode=hover_mode)
 
     fig = _figure_or_raise(_get_plot_or_current(plot))
     try:
@@ -929,8 +969,8 @@ def show(
     plot : Any or None, optional
         The plot object to display. Supports matplotlib/seaborn artists,
         Plotly figures, Bokeh figures and layouts, plotnine ``ggplot``
-        objects, and Altair chart objects. If None, uses the current
-        matplotlib figure.
+        objects, qeviz plots, and Altair chart objects. If None, uses the
+        current matplotlib figure.
     renderer : {"auto", "ipython", "browser"}, default "auto"
         The renderer to use for display.
     clear_fig : bool, default True
@@ -995,6 +1035,10 @@ def show(
         return _get_plotnine_maidr(plot).show(
             renderer, use_cdn=use_cdn, hover_mode=hover_mode
         )
+    if plot is not None and _is_qeviz_plot(plot):
+        return _get_qeviz_maidr(plot).show(
+            renderer, use_cdn=use_cdn, hover_mode=hover_mode
+        )
 
     fig = _figure_or_raise(_get_plot_or_current(plot))
     try:
@@ -1025,8 +1069,8 @@ def save_html(
     plot : Any or None, optional
         The plot object to save. Supports matplotlib/seaborn artists,
         Plotly figures, Bokeh figures and layouts, plotnine ``ggplot``
-        objects, and Altair chart objects. If None, uses the current
-        matplotlib figure.
+        objects, qeviz plots, and Altair chart objects. If None, uses the
+        current matplotlib figure.
     file : str
         The file path where to save the HTML. Required; may be passed
         positionally, as in ``maidr.save_html(plot, "output.html")``, the
@@ -1107,6 +1151,14 @@ def save_html(
         )
     if plot is not None and _is_bokeh_model(plot):
         return _get_bokeh_maidr(plot).save_html(
+            file,
+            lib_dir=lib_dir,
+            include_version=include_version,
+            use_cdn=use_cdn,
+            hover_mode=hover_mode,
+        )
+    if plot is not None and _is_qeviz_plot(plot):
+        return _get_qeviz_maidr(plot).save_html(
             file,
             lib_dir=lib_dir,
             include_version=include_version,
@@ -1412,14 +1464,17 @@ def close(plot: Any | None = None) -> None:
     ----------
     plot : Any or None, optional
         The plot object to close: a matplotlib ``Figure``, ``Axes`` or
-        artist, or a seaborn Grid. Plotly, Bokeh and plotnine plots are
-        accepted and need no cleanup. If None, uses the current matplotlib
-        figure.
+        artist, or a seaborn Grid. Plotly, Bokeh, plotnine and qeviz plots
+        are accepted and need no cleanup. If None, uses the current
+        matplotlib figure.
     """
     if plot is not None and (
-        _is_plotly_figure(plot) or _is_bokeh_model(plot) or _is_plotnine_plot(plot)
+        _is_plotly_figure(plot)
+        or _is_bokeh_model(plot)
+        or _is_plotnine_plot(plot)
+        or _is_qeviz_plot(plot)
     ):
-        # Plotly, Bokeh and plotnine plots are never registered with
+        # Plotly, Bokeh, plotnine and qeviz plots are never registered with
         # FigureManager, so there is nothing to clean up.
         return
 

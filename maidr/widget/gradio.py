@@ -50,7 +50,7 @@ def render_maidr(
     ----------
     plot : Any
         The chart -- a matplotlib or seaborn artist, a Plotly ``Figure``, a
-        Bokeh figure or layout, an Altair chart, or a chart a py-maidr
+        Bokeh figure or layout, a qeviz plot, an Altair chart, or a chart a py-maidr
         reader returned, such as :func:`maidr.read_wandb_history`'s.
         Required: Gradio runs event handlers on separate threads, so
         matplotlib's current figure may be another user's by the time it
