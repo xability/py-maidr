@@ -711,8 +711,8 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
         navigation preconditions hold (linear scales, uniform ticks, valid
         bounds), ``min``, ``max``, and ``tickStep`` are additionally included
         on both axes. If any precondition fails, those numeric fields are
-        omitted on both axes, silently disabling grid navigation while still
-        complying with the canonical axes shape.
+        omitted on both axes, and maidr.js cuts the grid from the points
+        instead; a logarithmic axis carries ``scale: "log"`` for that.
         """
         # Labels (with fallback matching base class behavior).
         x_label = self.ax.get_xlabel()
@@ -736,12 +736,21 @@ class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
 
         # If grid config is invalid, emit bare AxisConfig objects with labels
         # only (no min/max/tickStep). This keeps the canonical per-axis shape.
+        # A logarithmic axis says so: maidr.js then cuts the points' range
+        # evenly along the axis as drawn, where cells even in value would
+        # hold most of the points in the first.
         if not self._is_valid_grid_config(
             x_min, x_max, x_tick_step, y_min, y_max, y_tick_step
         ):
             axes_data = {
-                MaidrKey.X: self._axis_config(label=x_label),
-                MaidrKey.Y: self._axis_config(label=y_label),
+                MaidrKey.X: self._axis_config(
+                    label=x_label,
+                    scale="log" if self.ax.get_xscale() == "log" else None,
+                ),
+                MaidrKey.Y: self._axis_config(
+                    label=y_label,
+                    scale="log" if self.ax.get_yscale() == "log" else None,
+                ),
             }
         else:
             axes_data = {

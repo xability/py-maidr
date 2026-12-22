@@ -270,6 +270,7 @@ class MaidrPlot(ABC, FormatExtractorMixin):
         max: float | None = None,
         tick_step: float | None = None,
         format: dict | None = None,
+        scale: str | None = None,
     ) -> dict:
         """
         Build a canonical ``AxisConfig`` dict, emitting only non-None properties.
@@ -286,6 +287,8 @@ class MaidrPlot(ABC, FormatExtractorMixin):
             Tick spacing (numeric axes only).
         format : dict, optional
             Per-axis ``AxisFormat`` object.
+        scale : str, optional
+            ``"log"`` for a scatter's axis drawn on a logarithmic scale.
 
         Returns
         -------
@@ -303,6 +306,8 @@ class MaidrPlot(ABC, FormatExtractorMixin):
             cfg[MaidrKey.TICK_STEP] = tick_step
         if format is not None:
             cfg[MaidrKey.FORMAT] = format
+        if scale is not None:
+            cfg[MaidrKey.SCALE] = scale
         return cfg
 
     @staticmethod

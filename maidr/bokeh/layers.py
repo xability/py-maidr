@@ -1829,6 +1829,8 @@ class PlotReader:
         BokehLayer or None
             The layer, or ``None`` when nothing is drawn.
         """
+        from bokeh.models import LogScale
+
         kz, kg = MaidrKey.Z.value, MaidrKey.Z_GROUP.value
         series = len(renderers) > 1
         points: list[dict] = []
@@ -1872,6 +1874,12 @@ class PlotReader:
         schema = self._schema(
             PlotType.SCATTER, points, depths[0] or (label if grouped else None)
         )
+        for key, scale in (
+            (MaidrKey.X, self._plot.x_scale),
+            (MaidrKey.Y, self._plot.y_scale),
+        ):
+            if isinstance(scale, LogScale):
+                schema[MaidrKey.AXES][key][MaidrKey.SCALE] = "log"
         if grouped:
             legend: dict = {MaidrKey.LEVELS: levels}
             if label:
