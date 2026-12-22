@@ -27,6 +27,13 @@ class PlotType(str, Enum):
     #: Registered by the readers that draw one, such as
     #: `maidr.keras.plot_model`. See `docs/stability.qmd` -- experimental.
     DIRECTED_GRAPH = "directed_graph"
+    #: Nodes joined by links that run neither way, each with an optional
+    #: weight, which may be negative -- one group's connections minus
+    #: another's. Stated as a list of links, so where the nodes are drawn is
+    #: left to a scatter beside it: in an epistemic network analysis both are
+    #: read, and the weights are what the plot is drawn for. Registered by the
+    #: qeviz reader. See `docs/stability.qmd` -- experimental.
+    NETWORK = "network"
     DODGED = "dodged_bar"
     ERRORBAR = "error_bar"
     #: A schedule of intervals in lanes. `Axes.broken_barh` is matplotlib's

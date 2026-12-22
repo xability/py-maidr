@@ -1,0 +1,111 @@
+---
+title: "Epistemic Network Analysis (qeviz) Accessible Plot Examples"
+description: "Code examples showing how to make epistemic network analysis (ENA) and ordered network analysis (ONA) plots drawn with qe-ena and qeviz accessible with py-maidr."
+---
+
+## Epistemic Network Analysis Examples {#sec-qeviz-examples}
+
+**maidr** reads the plots of [Epistemic Network Analysis](https://www.epistemicnetwork.org/)
+(ENA) made in Python: a model fitted with `qe-ena` (`import ena`) and drawn with
+its plotting package, `qe-viz` (`import qeviz`). Pass the plot to
+`maidr.show()`, `maidr.render()` or `maidr.save_html()`, and its networks,
+codes, group means, units and trajectories can be read from the keyboard, as
+sound, as text and in braille. [maidr for R](https://r.maidr.ai/) does the same
+for rENA.
+
+::: {.callout-warning title="Experimental"}
+qeviz support is **experimental**. What it reads, and how, may change without a
+deprecation period: see [Plot Type Stability](stability.qmd#qeviz-support).
+:::
+
+Both packages come from the Epistemic Analytics lab's own index rather than
+PyPI:
+
+```bash
+pip install maidr qe-ena qe-viz --extra-index-url https://qe-libs.org/py/simple/
+```
+
+The examples below share one model:
+
+```python
+import ena
+import maidr
+import qeviz
+
+codes = ["Data", "Technical Constraints", "Design Reasoning", "Collaboration"]
+model = ena.ENA().fit(data, "unit", "conversation", codes)
+plot = qeviz.from_ena(model, group_col="Condition")
+```
+
+What the plot draws is what is read, each part a layer. Page Up and Page Down
+move between them:
+
+| qeviz | layer | read as |
+|---|---|---|
+| `.edges(...)` | Network | network [experimental]: each code, the total weight of its connections, and the weight of each |
+| `.edges(...)` of an ordered (ONA) model | Network | directed graph [experimental]: each code, with the weight of every connection into and out of it |
+| `.nodes(...)` | Codes | point: where each code sits, its total connection weight as the third value |
+| `.group(...)` | Means | point: each group's mean, with the confidence and outlier intervals drawn round it |
+| `.points(...)` | Units | point: each unit by name, an instrument and a view per group |
+| `.trajectories(...)` | Trajectories | line: each unit's states in order |
+
+The mark being read is highlighted on qeviz's own drawing: a code is ringed and
+its connections light up.
+
+Use `maidr.show(plot)` rather than `plot.show()` or a notebook's display of the
+plot, which draw it without **maidr**.
+
+### A Group's Network [experimental]
+
+```python
+maidr.show(plot.edges("FirstGame").points())
+```
+
+`plot.edges(unit="...")` reads one unit's network in the same way, and
+`plot.edges(weights={...})` weights of your own. A connection lighter than
+`threshold` is not drawn and is not read; one heavier than its upper end is read
+at its own weight.
+
+### Two Groups Compared [experimental]
+
+```python
+maidr.show(plot.edges("FirstGame", also="SecondGame").points())
+```
+
+Each connection is read with the first group's mean weight minus the second's,
+so a negative weight is a connection the second group makes more.
+
+::: {.callout-note}
+Connection weights of a network are read by maidr.js 5.3.0 and later. An
+earlier version reads which codes are connected, and how many connections each
+has. The total weight at each code is in the Codes layer with any version.
+:::
+
+### Ordered Network [experimental]
+
+```python
+plot = qeviz.from_ena(ona_model, group_col="Condition", directed=True)
+maidr.show(plot.edges("FirstGame"))
+```
+
+A code is read with the codes it follows and the codes that follow it, each with
+its weight, and with the weight of its connection to itself.
+
+### Trajectories
+
+```python
+maidr.show(plot.trajectories(units=["steven", "akash"], smooth="poly"))
+```
+
+A smoothed trajectory is a curve fitted to a unit's states. The states
+themselves are what is read.
+
+### 2.5D Plot
+
+```python
+model = ena.ENA(data, "unit", "conversation", codes).fit(dims=3)
+plot = qeviz.from_ena(model, group_col="Condition", dims=(0, 1, 2))
+maidr.show(plot.edges("FirstGame").points().view_3d())
+```
+
+Codes, means and units are read with their depth as the third value.
