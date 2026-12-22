@@ -93,12 +93,32 @@ its weight, and with the weight of its connection to itself.
 
 ### Trajectories
 
+A trajectory needs a unit's states over time, which `qeviz.plot()` takes as a
+frame with one row per state:
+
 ```python
-maidr.show(plot.trajectories(units=["steven", "akash"], smooth="poly"))
+import pandas as pd
+
+nodes = pd.DataFrame(
+    {"code": ["Data", "Design"], "SVD1": [-0.6, 0.5], "SVD2": [0.2, 0.4]}
+)
+edges = pd.DataFrame({"unit": ["Ana", "Ben"], "Data.Design": [0.4, 0.7]})
+points = pd.DataFrame({"unit": ["Ana", "Ben"], "SVD1": [-0.1, 0.2], "SVD2": [0.3, 0.1]})
+states = pd.DataFrame(
+    {
+        "unit": ["Ana", "Ana", "Ana", "Ben", "Ben", "Ben"],
+        "time": [1, 2, 3, 1, 2, 3],
+        "SVD1": [-0.4, -0.1, 0.2, 0.4, 0.2, 0.0],
+        "SVD2": [0.3, 0.4, 0.1, -0.1, 0.1, 0.3],
+    }
+)
+plot = qeviz.plot(nodes, edges, points, trajectories=states, id_col="unit")
+maidr.show(plot.trajectories(units=["Ana", "Ben"], smooth="poly"))
 ```
 
 A smoothed trajectory is a curve fitted to a unit's states. The states
-themselves are what is read.
+themselves are what is read. A state, unit or code with a missing coordinate is
+left out, although qeviz draws it at 0.
 
 ### 2.5D Plot
 

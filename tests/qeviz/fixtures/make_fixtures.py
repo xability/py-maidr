@@ -88,9 +88,44 @@ def model(directed: bool = False, depth: bool = False) -> dict:
     )
 
 
+def numbered(group_col: str | None = "Condition") -> dict:
+    """Units numbered rather than named, their groups in the points alone.
+
+    The edges are then all numbers, so qeviz's model holds unit 1 as ``1.0``
+    there and as ``1`` in the points. Unit 1 has two rows of points, one mark.
+    With no ``group_col`` qeviz finds the groups and takes the means itself.
+    """
+    given = model()
+    nodes = pd.DataFrame(given["nodes"]["data"])
+    points = pd.DataFrame(given["points"]["data"])
+    edges = pd.DataFrame(given["edges"]["data"]).drop(columns="Condition")
+    for frame in (points, edges):
+        frame["QEUNIT"] = frame["QEUNIT"].str[1:].astype(int)
+    points = pd.concat([points, points.tail(1).assign(QEUNIT=1, Condition="A")])
+    return qeviz.model_data(
+        nodes,
+        edges,
+        points,
+        x_col="MR1",
+        y_col="SVD2",
+        id_col="QEUNIT",
+        group_col=group_col,
+    )
+
+
+def gap() -> dict:
+    """A trajectory whose second state has no place."""
+    given = model()
+    given["trajectories"]["data"][1]["MR1"] = None
+    return given
+
+
 def plots() -> dict:
     """One plot for each thing qeviz draws, by name."""
     p = qeviz.plot(model())
+    given = model()
+    nodes, edges = (pd.DataFrame(given[f]["data"]) for f in ("nodes", "edges"))
+    some = pd.DataFrame(given["points"]["data"]).head(3)
     ordered = qeviz.plot(model(directed=True))
     return {
         "bare": p,
@@ -111,6 +146,14 @@ def plots() -> dict:
             units=["u1"], smooth="poly", playhead=2
         ),
         "full_width": qeviz.plot(model(), width="100%").edges("A"),
+        "shapes": p.group(points=some, label="Some", shape="triangle").points(
+            units=["u4", "u5"], shape="diamond", name="Two"
+        ),
+        "numbered": qeviz.plot(numbered()).edges("A").points(),
+        "own_means": qeviz.plot(numbered(None)).edges(unit="2").group().points(),
+        "no_units": qeviz.plot(nodes, edges).group(points=some, label="Some"),
+        "gap": qeviz.plot(gap()).group(show=False).trajectories(),
+        "none_left": p.edges("A", threshold=10).nodes(unconnected="hide"),
         "ordered": ordered.edges("A").points(),
         "ordered_minus": ordered.edges("A", compare="B"),
     }

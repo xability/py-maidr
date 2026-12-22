@@ -7,6 +7,7 @@ unit ``i``'s weight for pair ``j`` (from 0) is ``(i * (j + 1) mod 7) / 10``.
 
 from __future__ import annotations
 
+import json
 from itertools import product
 
 import pytest
@@ -208,7 +209,10 @@ def test_a_trajectory_is_a_line_through_its_states() -> None:
     first, second = layer.schema["data"]
     assert [(s["x"], s["y"]) for s in first] == [(-0.4, 0.3), (-0.1, 0.4), (0.2, 0.1)]
     assert {s["z"] for s in second} == {"u4"}
-    assert layer.highlight == ["u1", "u4"]
+    assert layer.highlight == [
+        {"unit": "u1", "states": [0, 1, 2]},
+        {"unit": "u4", "states": [0, 1]},
+    ]
 
 
 def test_the_playhead_and_the_units_asked_for_are_kept_to() -> None:
@@ -248,3 +252,71 @@ def test_an_ordered_codes_total_is_what_runs_to_it() -> None:
 def test_an_ordered_subtraction_keeps_its_sign() -> None:
     nodes = _read("ordered_minus")["Network: A minus B"].schema["data"]
     assert any(label.startswith("-") for n in nodes for label in n["inputLabels"])
+
+
+def test_a_unit_is_one_unit_whether_its_number_is_whole_or_a_float() -> None:
+    """A frame of numbers alone holds id 1 as 1.0, which qeviz reads as "1"."""
+    layers = _read("numbered")
+    assert _links(layers["Network: A"]) == _drawn(_mean(A, PAIRS))
+    units = layers["Units"]
+    assert [p["label"] for p in units.schema["data"]] == list("123456")
+    assert units.highlight[0]["nodes"] == ["1"]
+
+
+def test_a_unit_given_twice_is_read_once_where_it_is_drawn() -> None:
+    first = _read("numbered")["Units"].schema["data"][0]
+    assert (first["x"], first["y"]) == (0.3, -0.2)
+
+
+def test_means_qeviz_takes_itself_are_read_with_its_intervals() -> None:
+    layers = _read("own_means")
+    assert _links(layers["Network: 2"]) == _drawn(_mean(range(2, 3), PAIRS))
+    mean = layers["Means"].schema["data"][1]
+    # Units 4, 5 and 6: variance 0.02 / 3, and qeviz's t for so few is 4.303.
+    assert (mean["x"], mean["y"]) == (0.3, -0.2)
+    half = 4.303 * (0.02 / 3 / 3) ** 0.5
+    assert f"MR1 {0.3 - half:.3g} to {0.3 + half:.3g}" in mean["label"]
+
+
+def test_a_mean_needs_no_units() -> None:
+    (mean,) = _read("no_units")["Means"].schema["data"]
+    assert (mean["x"], mean["y"]) == (-0.3, 0.2)
+
+
+def test_a_state_with_no_place_is_passed_over_and_the_rest_keep_theirs() -> None:
+    layer = _read("gap")["Trajectories"]
+    assert [s["x"] for s in layer.schema["data"][0]] == [-0.4, 0.2]
+    assert layer.highlight[0] == {"unit": "u1", "states": [0, 2]}
+
+
+def test_a_time_that_is_no_number_is_never_reached() -> None:
+    plot = json.loads(json.dumps(PLOTS["smoothed"]))
+    for row in plot["model"]["trajectories"]["data"]:
+        row["time"] = f"2026-01-0{row['time']}"
+    names = [
+        layer.schema["name"]
+        for layer in QevizReader(plot["model"], plot["graph"]).layers()
+    ]
+    assert "Trajectories" not in names
+
+
+def test_no_code_is_read_when_no_connection_is_left() -> None:
+    assert list(_read("none_left")) == ["Means"]
+
+
+def test_a_negative_weight_is_read_only_where_it_is_drawn() -> None:
+    plot = json.loads(json.dumps(PLOTS["unit"]))
+    for row in plot["model"]["edges"]["data"]:
+        row["Data.Talk"] = -0.5
+    network = QevizReader(plot["model"], plot["graph"]).layers()[0]
+    assert ("Data", "Talk") not in _links(network)
+
+
+def test_a_label_that_is_another_codes_id_joins_no_two_codes() -> None:
+    plot = json.loads(json.dumps(PLOTS["group"]))
+    labels = {"Data": "Use", "Use": "Talk"}
+    for row in plot["model"]["nodes"]["data"]:
+        row["label"] = labels.get(row["code"])
+    codes = QevizReader(plot["model"], plot["graph"]).layers()[1].schema["data"]
+    names = [code["label"].split(";")[0] for code in codes]
+    assert names == CODES

@@ -363,12 +363,29 @@ _INIT_TEMPLATE = (
     + """
     // --- Highlight: MAIDR's onNavigate, answered by qeviz. ---
     var graph = plot.querySelector('qe-graph');
-    var ring = null;
+    var rings = [];
 
     function clear() {
         if (graph.clearHighlight) graph.clearHighlight();
-        if (ring) ring.remove();
-        ring = null;
+        rings.forEach(function(ring) { ring.remove(); });
+        rings = [];
+    }
+
+    // A ring in a drawn group, its size given in CSS pixels.
+    function ringAt(group, x, y, radius) {
+        var scale = group.getScreenCTM && group.getScreenCTM();
+        if (!scale || !scale.a) return;
+        var pixel = 1 / Math.abs(scale.a);
+        var ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        ring.setAttribute('cx', x);
+        ring.setAttribute('cy', y);
+        ring.setAttribute('r', radius * pixel);
+        ring.setAttribute('fill', 'none');
+        ring.setAttribute('stroke', '#f5a623');
+        ring.setAttribute('stroke-width', 3 * pixel);
+        ring.setAttribute('pointer-events', 'none');
+        group.appendChild(ring);
+        rings.push(ring);
     }
 
     // A state along a trajectory has no id to highlight by: ringed here, at
@@ -379,18 +396,21 @@ _INIT_TEMPLATE = (
         var state = line && line.activePoints && line.activePoints[index];
         var group = graph.shadowRoot
             && graph.shadowRoot.querySelector('.qe-trajectory-group');
-        var scale = group && group.getScreenCTM && group.getScreenCTM();
-        if (!state || !scale || !scale.a) return;
-        ring = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        var pixel = 1 / Math.abs(scale.a);
-        ring.setAttribute('cx', state.x);
-        ring.setAttribute('cy', state.y);
-        ring.setAttribute('r', 8 * pixel);
-        ring.setAttribute('fill', 'none');
-        ring.setAttribute('stroke', '#f5a623');
-        ring.setAttribute('stroke-width', 3 * pixel);
-        ring.setAttribute('pointer-events', 'none');
-        group.parentNode.appendChild(ring);
+        if (state && group) ringAt(group.parentNode, state.x, state.y, 8);
+    }
+
+    // qeviz rings circles and squares, and puts the ring of any other mark --
+    // a triangle, a diamond, the cube of a 2.5D mean -- at the plot's origin.
+    // Those are ringed here. Returns whether the mark was one.
+    function ringShape(id) {
+        var mark = graph.shadowRoot && graph.shadowRoot.querySelector(
+            '[data-point-id="' + CSS.escape(id) + '"]');
+        if (!mark || /^(circle|rect)$/i.test(mark.tagName)) return false;
+        var box = mark.getBBox();
+        var scale = mark.getScreenCTM();
+        ringAt(mark.parentNode, box.x + box.width / 2, box.y + box.height / 2,
+            Math.max(box.width, box.height) / 2 * Math.abs(scale ? scale.a : 1) * 1.4 + 3);
+        return true;
     }
 
     // A network reports the connections of the code a reader is on, not the
@@ -415,8 +435,9 @@ _INIT_TEMPLATE = (
         clear();
         var marks = info && highlight[info.layerId];
         if (!marks) return;
-        if (typeof marks[0] === 'string') {
-            ringState(marks[info.row], info.col);
+        if (marks[0].unit !== undefined) {
+            var line = marks[info.row];
+            if (line) ringState(line.unit, line.states[info.col]);
             return;
         }
         var edges = [], nodes = [];
@@ -428,6 +449,7 @@ _INIT_TEMPLATE = (
             nodes = nodes.concat(marks[i].nodes);
         });
         if (edges.length && !nodes.length) nodes = codeOf(marks, edges);
+        nodes = nodes.filter(function(id) { return !ringShape(id); });
         if (graph.setHighlight) graph.setHighlight({ edges: edges, nodes: nodes });
     }
 

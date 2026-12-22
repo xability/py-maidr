@@ -12,6 +12,7 @@ holds every layer to what it draws; it runs where qe-viz is installed::
 from __future__ import annotations
 
 import importlib
+import re
 from pathlib import Path
 from typing import Any
 
@@ -26,13 +27,21 @@ from tests.qeviz.recorded import PLOTS, recorded, stand_in  # noqa: E402
 _TEXT = "document.querySelector('#maidr-text-container')?.innerText || ''"
 _WAIT_MS = 10_000
 
-#: What qeviz drew: its marks, its connections with their weights' size, and
-#: the states along each trajectory with a dot.
+#: The ends of the intervals in a mean's label.
+_SPAN = re.compile(r"-?\d[\d.e-]*(?= to )|(?<= to )-?\d[\d.e-]*")
+
+#: What qeviz drew: its marks, the shape of the box round each mean, its
+#: connections with their weights' size, and the states along each trajectory
+#: with a dot.
 _DRAWN = """() => {
   const root = document.querySelector("qe-graph").shadowRoot;
   return {
     marks: [...root.querySelectorAll("[data-point-id]")]
+      .filter((e) => e.getBoundingClientRect().width > 0 && e.checkVisibility())
       .map((e) => e.dataset.pointId),
+    boxes: Object.fromEntries([...root.querySelectorAll("rect[data-ci-group]")]
+      .map((e) => [`mean-${e.dataset.ciGroup}`,
+        e.width.baseVal.value / e.height.baseVal.value])),
     edges: [...root.querySelectorAll("[data-edge-source]")].map((e) => [
       e.dataset.edgeSource, e.dataset.edgeTarget, Number(e.dataset.edgeWeight)]),
     states: [...root.querySelectorAll(".qe-trajectory-points")]
@@ -52,6 +61,24 @@ _RING_OFF = """([line, state]) => {
   const dots = root.querySelectorAll(".qe-trajectory-points")[line];
   const [a, b] = [at(rings[0]), at(dots.querySelectorAll("circle")[state])];
   return Math.hypot(a[0] - b[0], a[1] - b[1]);
+}"""
+
+
+#: How far, in CSS pixels, the ring round a mark is from the nearest of some,
+#: and how much wider it is than that mark; None unless there is one ring.
+_MARK_RING = """(ids) => {
+  const root = document.querySelector("qe-graph").shadowRoot;
+  const rings = root.querySelectorAll('circle[stroke="#f5a623"]');
+  if (rings.length !== 1) return null;
+  const at = (e) => {
+    const r = e.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2, r.width];
+  };
+  const [x, y, width] = at(rings[0]);
+  return ids.map((id) => at(root.querySelector(
+      `[data-point-id="${CSS.escape(id)}"]`)))
+    .map((m) => [Math.hypot(m[0] - x, m[1] - y), width - m[2]])
+    .sort((a, b) => a[0] - b[0])[0];
 }"""
 
 
@@ -135,14 +162,24 @@ def test_qeviz_draws_what_is_read(browser: Any, tmp_path: Path, name: str) -> No
     page = _open(browser, plot, tmp_path)
     drawn = page.evaluate(_DRAWN)
 
+    unread = set(drawn["marks"]) - {"origin"}
     layers = {layer.schema["name"]: layer for layer in QevizMaidr(plot).layers}
     for layer in layers.values():
         kind, data = layer.schema["type"], layer.schema["data"]
         if kind == "line":
-            assert drawn["states"] == [len(line) for line in data]
+            # A state with no place is drawn at 0, and not read.
+            assert drawn["states"] == [m["states"][-1] + 1 for m in layer.highlight]
         elif kind == "point":
             marks = [mark["nodes"][0] for mark in layer.highlight]
             assert set(marks) <= set(drawn["marks"])
+            unread -= set(marks)
+            if layer.schema["name"] == "Means":
+                boxes = {}
+                for (mark,), point in zip((m["nodes"] for m in layer.highlight), data):
+                    ends = [float(n) for n in _SPAN.findall(point["label"])]
+                    if len(ends) >= 4 and plot.model.get("z_col") is None:
+                        boxes[mark] = (ends[1] - ends[0]) / (ends[3] - ends[2])
+                assert drawn["boxes"] == pytest.approx(boxes, rel=0.01)
         elif kind == "network":
             read = {(d["source"], d["target"]): abs(d["weight"]) for d in data}
             names = {
@@ -158,9 +195,20 @@ def test_qeviz_draws_what_is_read(browser: Any, tmp_path: Path, name: str) -> No
             edges = {tuple(e) for mark in layer.highlight for e in mark["edges"]}
             assert edges == {(s, t) for s, t, _ in drawn["edges"] if s != t}
 
-    if name == "trajectories":
+    assert not unread
+
+    for index, layer in enumerate(layers.values()):
+        if index:
+            _press(page, "PageUp")
         _press(page, "ArrowRight")
-        assert page.evaluate(_RING_OFF, [0, 0]) < 1
-        _press(page, "ArrowRight")
-        assert page.evaluate(_RING_OFF, [0, 1]) < 1
+        if layer.schema["type"] == "point":
+            marks = [mark["nodes"][0] for mark in layer.highlight]
+            off, wider = page.evaluate(_MARK_RING, marks)
+            assert off < 1, layer.schema["name"]
+            assert wider > 0, layer.schema["name"]
+        elif layer.schema["type"] == "line":
+            states = layer.highlight[0]["states"]
+            assert page.evaluate(_RING_OFF, [0, states[0]]) < 1
+            _press(page, "ArrowRight")
+            assert page.evaluate(_RING_OFF, [0, states[1]]) < 1
     page.close()

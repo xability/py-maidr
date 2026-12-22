@@ -58,7 +58,8 @@ class QevizLayer:
     highlight : list
         What to highlight for each item of the layer's data, in order:
         ``{"edges": [[source, target]], "nodes": [mark id]}`` for a network
-        or a scatter. For trajectories, the unit each line is drawn for.
+        or a scatter. For trajectories, ``{"unit": id, "states": [place]}`` per
+        line: where each state read is among those qeviz holds for the unit.
     """
 
     schema: dict
@@ -91,14 +92,18 @@ class QevizReader:
         self._model = model
         self._graph = lxml_html.fragment_fromstring(markup)
         nodes = self._rows("nodes")
-        self._node_id = model.get("node_id_col") or _text_column(nodes) or "id"
-        self._codes = [str(row[self._node_id]) for row in nodes]
+        self._node_id = model.get("node_id_col") or self._text_column("nodes") or "id"
+        self._codes = [_js_text(row[self._node_id]) for row in nodes]
         self._known = set(self._codes)
         self._nodes = dict(zip(self._codes, nodes))
         self._names = self._code_names()
-        points = self._rows("points")
-        self._unit_id = model.get("id_col") or _text_column(points) or "id"
-        self._group = model.get("group_col") or _text_column(points, self._unit_id)
+        self._unit_id = model.get("id_col") or self._text_column("points") or "id"
+        self._group = model.get("group_col") or self._text_column(
+            "points", self._unit_id
+        )
+        # The groups qeviz knows: those of the units, and those with a mean.
+        self._groups = {name for name, _ in self._grouped_units()}
+        self._groups.update(name for name, _ in self._summaries())
         self._directed = bool(model.get("directed"))
         self._dims = self._dimensions(nodes)
         self._networks = self._read_networks()
@@ -117,7 +122,9 @@ class QevizReader:
     def height(self) -> str | None:
         """The plot's height in CSS units, or None for a share of another's."""
         height = self._graph.get("height") or ""
-        return height if height and "%" not in height else None
+        if not height or "%" in height:
+            return None
+        return height if _float(height) is None else f"{height}px"
 
     def layers(self) -> list[QevizLayer]:
         """
@@ -150,6 +157,36 @@ class QevizReader:
     def _rows(self, frame: str) -> list[dict]:
         """The rows of one of the model's frames; none when it has no such."""
         return list((self._model.get(frame) or {}).get("data") or [])
+
+    def _text_column(self, frame: str, *but: str) -> str | None:
+        """The first column qeviz takes for text, whose values are ids."""
+        rows = self._rows(frame)
+        types = (self._model.get(frame) or {}).get("types") or {}
+        return next(
+            (
+                key
+                for key in (rows[0] if rows else {})
+                if types.get(key, "character") == "character" and key not in but
+            ),
+            None,
+        )
+
+    def _grouped_units(self) -> list[tuple[str, dict]]:
+        """Each unit's row with its group's name, where units have groups."""
+        return [
+            (_js_text(row[self._group]), row)
+            for row in self._rows("points")
+            if self._group in row
+        ]
+
+    def _summaries(self) -> list[tuple[str, dict]]:
+        """Each row of the groups frame, which holds the means, with its name."""
+        rows = self._rows("groups")
+        if not rows:
+            return []
+        key = self._model.get("group_col") or self._text_column("groups")
+        key = key or next(iter(rows[0]))
+        return [(_js_text(row.get(key)), row) for row in rows]
 
     def _dimensions(self, nodes: list[dict]) -> list[str]:
         """
@@ -186,13 +223,21 @@ class QevizReader:
             else code
             for code, row in self._nodes.items()
         }
-        shared = Counter(names.values())
-        return {
-            code: name if shared[name] == 1 else code for code, name in names.items()
-        }
+        # A code falling back to its id can meet another's label in turn.
+        while shared := {
+            n for n, count in Counter(names.values()).items() if count > 1
+        }:
+            names = {
+                code: code if name in shared else name for code, name in names.items()
+            }
+        return names
 
     def _position(self, row: dict) -> dict | None:
-        """A row's place as a scatter point, or None when it has none."""
+        """
+        A row's place as a scatter point, or None when it has none.
+
+        qeviz draws a missing coordinate at 0, a place the row does not have.
+        """
         values = [_number(row.get(dim)) for dim in self._dims]
         if len(values) < 2 or values[0] is None or values[1] is None:
             return None
@@ -258,23 +303,28 @@ class QevizReader:
             for column in columns
         }
 
-    def _weights_of(self, name: str, unit: bool) -> dict[str, float]:
-        """The weights of a group's mean network, or of one unit's."""
+    def _weights_of(self, name: str) -> dict[str, float]:
+        """
+        The weights of a group's mean network, or of one unit's.
+
+        A name that is both is the group's, as qeviz looks for that first.
+        """
         rows = self._rows("edges")
-        if unit:
-            return self._weights([r for r in rows if str(r.get(self._unit_id)) == name])
+        if name not in self._groups:
+            own = [r for r in rows if _js_text(r.get(self._unit_id)) == name]
+            return self._weights(own[-1:])
         group_of = {
-            str(row.get(self._unit_id)): str(row.get(self._group))
-            for row in self._rows("points")
+            _js_text(row.get(self._unit_id)): group
+            for group, row in self._grouped_units()
         }
         return self._weights(
             [
                 row
                 for row in rows
                 if (
-                    str(row[self._group])
+                    _js_text(row[self._group])
                     if self._group in row
-                    else group_of.get(str(row.get(self._unit_id)))
+                    else group_of.get(_js_text(row.get(self._unit_id)))
                 )
                 == name
             ]
@@ -290,20 +340,28 @@ class QevizReader:
             other = element.get("compare") or element.get("also")
             label = _WEIGHT
             if explicit is not None:
-                rows = [r for r in self._rows("networks") if r.get("name") == explicit]
+                rows = [
+                    row
+                    for row in self._rows("networks")
+                    if _js_text(row.get("name")) == explicit
+                ]
                 weights = self._weights(rows[:1])
                 name = element.get("name") or explicit
             elif primary:
-                weights = self._weights_of(primary, unit=bool(element.get("unit")))
+                weights = self._weights_of(primary)
                 name = primary
                 if other:
-                    minus = self._weights_of(other, unit=False)
+                    minus = self._weights_of(other)
                     weights = {
                         column: weights.get(column, 0.0) - minus.get(column, 0.0)
                         for column in {**weights, **minus}
                     }
                     name = f"{primary} minus {other}"
                     label = f"{_WEIGHT}, {name}"
+                else:
+                    # qeviz draws a negative weight only where one means
+                    # something: in a subtraction, or in weights given to it.
+                    weights = {c: w for c, w in weights.items() if w > 0}
                 name = element.get("name") or name
             else:
                 continue
@@ -441,7 +499,7 @@ class QevizReader:
                 if source == target:
                     own[source] = own.get(source, 0.0) + weight
         flat = len(self._dims) < 3
-        hides = bool(self._networks) and shown[0].get("unconnected") == "hide"
+        hides = bool(self._shown("qe-edges")) and shown[0].get("unconnected") == "hide"
         data, highlight = [], []
         for code, row in self._nodes.items():
             point = self._position(row)
@@ -462,42 +520,44 @@ class QevizReader:
 
     def _mean_rows(self, element: Any) -> list[tuple[str, dict]]:
         """The groups whose means are drawn, each with its row."""
-        key = self._model.get("group_col")
-        rows = self._rows("groups")
-        if rows:
-            key = key or _text_column(rows) or next(iter(rows[0]))
-            named = [(str(row.get(key)), row) for row in rows]
-        else:
-            # A model given no means has qeviz take them of its units.
+        named = self._summaries()
+        if not named:
+            # A model given no means has qeviz take them of its units, and
+            # draw every one.
             members: dict[str, list[dict]] = {}
-            for row in self._rows("points"):
-                if self._group and row.get(self._group) is not None:
-                    members.setdefault(str(row[self._group]), []).append(row)
-            named = [(name, self._mean_of(of)) for name, of in members.items()]
-        asked = {name.strip() for name in (element.get("groups") or "").split(",")}
+            for name, row in self._grouped_units():
+                members.setdefault(name, []).append(row)
+            return [(name, self._mean_of(rows)) for name, rows in members.items()]
         # A name the model does not hold is passed over, and with none left
         # every mean is drawn.
-        asked &= {name for name, _ in named}
+        asked = {name.strip() for name in (element.get("groups") or "").split(",")}
+        asked &= self._groups
         return [(name, row) for name, row in named if not asked or name in asked]
 
     def _mean_of(self, rows: list[dict]) -> dict:
-        """The mean position of some units."""
-        mean = {}
+        """The mean position of some units, with the interval qeviz draws."""
+        mean: dict[str, Any] = {}
         for dim in self._dims:
-            values = [v for row in rows if (v := _number(row.get(dim))) is not None]
-            mean[dim] = sum(values) / len(values) if values else None
+            values = [_number(row.get(dim)) or 0.0 for row in rows]
+            count = len(values)
+            middle = sum(values) / count
+            mean[dim] = middle
+            if count > 1:
+                variance = sum((value - middle) ** 2 for value in values) / count
+                half = _t_975(count - 1) * math.sqrt(variance / count)
+                mean[f"{dim}.low"] = middle - half
+                mean[f"{dim}.high"] = middle + half
         return mean
 
     def _mean_layer(self) -> QevizLayer | None:
         """The group means, each with the intervals drawn round it."""
         shown = self._shown("qe-means")
-        # qeviz draws the means with the units' frame, and none without it.
-        if not shown or not self._rows("points"):
+        if not shown:
             return None
         element = shown[0]
-        default = element.get("intervals") or (
-            "box" if element.get("confidence") is not None else "none"
-        )
+        default = "box" if element.get("confidence") is not None else "none"
+        if self._rows("groups"):
+            default = element.get("intervals") or default
         data, highlight = [], []
         for name, row in self._mean_rows(element):
             point = self._position(row)
@@ -507,7 +567,9 @@ class QevizReader:
             if (row.get("intervals") or default) != "none":
                 parts.append(self._interval(row, "confidence interval", ""))
             outlier = row.get("outlier")
-            if element.get("outlier") is not None if outlier is None else outlier:
+            if outlier in (None, "", "NA"):
+                outlier = element.get("outlier") is not None
+            if _js_text(outlier) == "true":
                 parts.append(self._interval(row, "outlier interval", "o"))
             data.append({**point, MaidrKey.LABEL.value: "; ".join(filter(None, parts))})
             highlight.append({"edges": [], "nodes": [f"mean-{name}"]})
@@ -537,8 +599,12 @@ class QevizReader:
         """
         spans = []
         for dim, axis in zip(self._dims, self._axes().values()):
-            low = _number(row.get(f"{dim}.{prefix}low"))
-            high = _number(row.get(f"{dim}.{prefix}high"))
+            low, high = (
+                _number(
+                    row.get(f"{dim}.{prefix}{end}", row.get(f"{dim}_{prefix}{end}"))
+                )
+                for end in ("low", "high")
+            )
             if low is None or high is None:
                 return ""
             name = axis[MaidrKey.LABEL.value]
@@ -550,35 +616,36 @@ class QevizReader:
         The units, each named, with its group or the set it was drawn in.
 
         A set is drawn beside the units rather than in place of them, so a
-        unit in one is read once for each time it is drawn.
+        unit in one is read once for each time it is drawn. An id given twice
+        in either is drawn once, at its last place.
         """
         label_key, group_key = MaidrKey.LABEL.value, MaidrKey.Z_GROUP.value
-        data, highlight = [], []
+        #: What is read of each mark, by the mark's id.
+        drawn: dict[str, dict] = {}
         elements = self._shown("qe-points")
         sets = [name for e in elements if (name := e.get("set")) is not None]
         for name in sets:
             for row in self._rows("pointsets"):
                 point = self._position(row)
-                if str(row.get("set")) != name or point is None:
+                if _js_text(row.get("set")) != name or point is None:
                     continue
-                unit = str(row.get("id"))
+                unit = _js_text(row.get("id"))
                 label = row.get("label")
                 group = row.get("group") if len(sets) == 1 else None
                 point[label_key] = str(label) if label not in (None, "NA") else unit
-                point[group_key] = str(group if group is not None else name)
-                data.append(point)
-                highlight.append({"edges": [], "nodes": [f"{name}::{unit}"]})
+                point[group_key] = _js_text(group) if group is not None else name
+                drawn[f"{name}::{unit}"] = point
         if len(sets) < len(elements):
             for row in self._rows("points"):
                 point = self._position(row)
                 if point is None:
                     continue
-                unit = str(row.get(self._unit_id))
+                unit = _js_text(row.get(self._unit_id))
                 point[label_key] = unit
                 if self._group and row.get(self._group) is not None:
-                    point[group_key] = str(row[self._group])
-                data.append(point)
-                highlight.append({"edges": [], "nodes": [unit]})
+                    point[group_key] = _js_text(row[self._group])
+                drawn[unit] = point
+        data = list(drawn.values())
         if not data:
             return None
         schema = _schema(PlotType.SCATTER, "Units", self._axes(), data)
@@ -594,7 +661,7 @@ class QevizReader:
         else:
             for point in data:
                 point.pop(group_key, None)
-        return QevizLayer(schema, highlight)
+        return QevizLayer(schema, [{"edges": [], "nodes": [mark]} for mark in drawn])
 
     # ------------------------------------------------------------------ #
     #  Trajectories                                                        #
@@ -615,7 +682,7 @@ class QevizReader:
             return None
         element = shown[0]
         asked = element.get("units")
-        units = None if asked is None else {name.strip() for name in asked.split(",")}
+        units = {name.strip() for name in asked.split(",")} if asked else None
         key = next((k for k in (self._unit_id, "unit", "ENA_UNIT") if k in rows[0]), "")
         clock = element.get("time-col") or next(
             (column for column in _TIME_COLUMNS if column in rows[0]), None
@@ -623,35 +690,41 @@ class QevizReader:
         playhead = _number(_float(element.get("playhead")))
         x, y = self._dims[:2]
         lines: dict[str, list[dict]] = {}
+        places: dict[str, list[int]] = {}
         counts: dict[str, int] = {}
+        active: dict[str, int] = {}
         for row in rows:
-            unit = str(row.get(key, "unit-1"))
+            unit = _js_text(row.get(key, "unit-1"))
             if units is not None and unit not in units:
                 continue
             counts[unit] = counts.get(unit, 0) + 1
-            time = _number(row.get(clock)) if clock else counts[unit]
-            line = lines.setdefault(unit, [])
-            if playhead is not None and (time or 0) > playhead:
+            time = _js_number(row[clock]) if clock in row else counts[unit]
+            # A time that is no number is never reached.
+            if playhead is not None and not time <= playhead:
                 continue
+            place = active[unit] = active.get(unit, -1) + 1
             at_x, at_y = _number(row.get(x)), _number(row.get(y))
             if at_x is not None and at_y is not None:
-                line.append(
+                places.setdefault(unit, []).append(place)
+                lines.setdefault(unit, []).append(
                     {
                         MaidrKey.X.value: _tidy(at_x),
                         MaidrKey.Y.value: _tidy(at_y),
                         MaidrKey.Z.value: unit,
                     }
                 )
-        drawn = {unit: line for unit, line in lines.items() if line}
-        if not drawn:
+        if not lines:
             return None
         schema = _schema(
             PlotType.LINE,
             "Trajectories",
             self._axes("Trajectory"),
-            list(drawn.values()),
+            list(lines.values()),
         )
-        return QevizLayer(schema, list(drawn))
+        return QevizLayer(
+            schema,
+            [{"unit": unit, "states": states} for unit, states in places.items()],
+        )
 
 
 def _schema(plot_type: PlotType, name: str, axes: dict, data: list) -> dict:
@@ -664,12 +737,37 @@ def _schema(plot_type: PlotType, name: str, axes: dict, data: list) -> dict:
     }
 
 
-def _text_column(rows: list[dict], *but: str) -> str | None:
-    """The first column holding text, which qeviz takes for an id."""
-    first = rows[0] if rows else {}
-    return next(
-        (k for k, v in first.items() if isinstance(v, str) and k not in but), None
-    )
+def _js_text(value: Any) -> str:
+    """
+    A value as JavaScript's ``String`` writes it.
+
+    qeviz compares ids and names so written. A frame of numbers alone holds its
+    integer ids as floats, and one with text beside them as integers: ``1.0``
+    and ``1`` are one unit to qeviz, and two to Python's ``str``.
+    """
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _js_number(value: Any) -> float:
+    """A value as JavaScript's ``Number`` reads it; NaN when it is none."""
+    if value is None or value == "":
+        return 0.0
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return math.nan
+
+
+def _t_975(df: int) -> float:
+    """The t quantile qeviz takes for a 95% interval, from its own table."""
+    table = ((120, 1.960), (60, 2.000), (30, 2.042), (20, 2.086), (10, 2.228))
+    return next((t for low, t in (*table, (5, 2.571)) if df >= low), 4.303)
 
 
 def _float(text: str | None) -> float | None:
