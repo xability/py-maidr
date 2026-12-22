@@ -114,7 +114,8 @@ does. The page script the two share is `maidr/util/bind_chart.py`. qe-viz is not
 on PyPI, so it is neither an extra nor a dev dependency: the tests read plots
 recorded from it (`tests/qeviz/fixtures/make_fixtures.py`), and
 `tests/browser/test_qeviz_highlight.py` holds the reading to what qeviz draws
-where it is installed.
+where it is installed, as `.github/workflows/check-qeviz.yml` does each week
+with the newest qe-viz.
 `maidr/excel/` (experimental, `docs/stability.qmd#excel-support`) reads the
 charts of an `.xlsx` file for `maidr.read_excel_charts`: `package.py` walks the
 zip from sheet to drawing to chart part and streams the few cells it needs

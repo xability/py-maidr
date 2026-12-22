@@ -1,0 +1,64 @@
+name: Check qeviz support
+
+# Hold maidr's reading of qeviz plots to the qe-viz people install today.
+#
+# qe-viz is published on its own index and not on PyPI, so it is not in
+# uv.lock, and ci.yml reads plots recorded from it (tests/qeviz/fixtures):
+# test_qeviz_draws_what_is_read is skipped there.  A qe-viz release that
+# writes its model or draws its marks another way would then reach readers
+# as a wrong or missing layer with every check green.
+#
+# So this job installs the newest qe-viz, records the plots again, and runs
+# the qeviz tests over that recording and over what qeviz draws.  The new
+# recording is not compared with the one in the repository: qe-viz may write
+# a plot another way that maidr reads just as well.
+#
+# It fails rather than opening an issue, as check-bundle-freshness.yml does.
+
+on:
+  schedule:
+    # Mondays, off the hour — scheduled jobs pile up at :00 across GitHub.
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+  # A change to this file is tried before it is merged.
+  pull_request:
+    paths:
+      - .github/workflows/check-qeviz.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Read plots of the newest qe-viz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv and set the python version
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the project
+        run: uv sync --locked --all-extras --dev
+
+      - name: Install the newest qe-viz
+        run: uv pip install qe-viz --extra-index-url https://qe-libs.org/py/simple/
+
+      - name: Install the browser Playwright drives
+        run: uv run --no-sync playwright install --with-deps chromium
+
+      # Imports qeviz, so the job fails here, and the tests below are not
+      # skipped, where qe-viz did not install.
+      - name: Record the plots again
+        run: |
+          uv pip show qe-viz
+          uv run --no-sync python -m tests.qeviz.fixtures.make_fixtures
+
+      - name: Test the reading of the plots
+        run: >
+          uv run --no-sync pytest tests/qeviz
+          tests/browser/test_qeviz_highlight.py --run-browser -v
