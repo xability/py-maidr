@@ -124,13 +124,14 @@ def drawn_depth(plot: PathCollection) -> tuple[str, np.ndarray] | None:
 
     ``c=`` first: an array of numbers put through a colormap stays on the
     collection as it was given (``get_array``), and its colorbar, where the
-    chart has one, names it. Then ``s=``, when the marker areas differ -- a
-    bubble chart -- which are the numbers the call was given as well. Both
+    chart has one, names it, or else the title of a legend of its colors.
+    Then ``s=``, when the marker areas differ -- a bubble chart -- which are
+    the numbers the call was given as well. Both
     are what the *call* was handed, never a rendered paint: a color already
     resolved to RGBA, or a size every point shares, says nothing.
 
     Read when the schema is built rather than when the call returns, so a
-    colorbar added after the points still names them.
+    colorbar or legend added after the points still names them.
 
     Parameters
     ----------
@@ -162,7 +163,7 @@ def drawn_depth(plot: PathCollection) -> tuple[str, np.ndarray] | None:
             label = ""
             if bar is not None:
                 label = bar.get_ylabel() or bar.get_xlabel()
-            return label or "Color", values
+            return label or _color_legend_title(plot, values) or "Color", values
 
     sizes = np.asarray(ma.filled(ma.asarray(plot.get_sizes(), dtype=float), np.nan))
     sizes = sizes.ravel()
@@ -264,6 +265,34 @@ def _named_colors(legend, drawn: set[tuple[float, ...]]) -> dict | None:
     return named
 
 
+def _color_legend_title(plot: PathCollection, values: np.ndarray) -> str:
+    """
+    The title of the legend that says what a collection's colors stand for.
+
+    ``ax.legend(*points.legend_elements(), title="Cluster")`` names the third
+    value where there is no colorbar to. A legend of anything else, such as
+    the sizes, shares no color with the points and names nothing.
+
+    Parameters
+    ----------
+    plot : PathCollection
+        The collection ``Axes.scatter`` returned.
+    values : ndarray
+        The numbers its colors were mapped from.
+
+    Returns
+    -------
+    str
+        The title, or an empty string when no legend names the colors.
+    """
+    legend = plot.axes.get_legend() if plot.axes is not None else None
+    if legend is None:
+        return ""
+    finite = np.unique(values[np.isfinite(values)])
+    drawn = {tuple(np.round(rgba, _COLOR_TOLERANCE)) for rgba in plot.to_rgba(finite)}
+    return legend.get_title().get_text() if _named_colors(legend, drawn) else ""
+
+
 def _collections(given) -> list[PathCollection]:
     """
     The collections a patch handed this layer, in the order it drew them.
@@ -296,9 +325,7 @@ def _collections(given) -> list[PathCollection]:
     return []
 
 
-def hue_groups(
-    ax: Axes, collection: Collection
-) -> list[tuple[str, list[int]]] | None:
+def hue_groups(ax: Axes, collection: Collection) -> list[tuple[str, list[int]]] | None:
     """
     The hue groups a scatter was drawn with, or ``None`` when it has none.
 
@@ -486,9 +513,7 @@ def groups_from_colors(ax: Axes, colors: list) -> list[tuple[str, list[int]]] | 
     # settled a grouped layer's layers on. The grouping itself, and the two
     # declines that go with it, are `grouped_by_name`'s -- shared with the rug
     # split, which reaches the same three decisions from a different artist.
-    return grouped_by_name(
-        [named.get(color) for color in colors], list(named.values())
-    )
+    return grouped_by_name([named.get(color) for color in colors], list(named.values()))
 
 
 class ScatterPlot(MaidrPlot, CollectionExtractorMixin, LineExtractorMixin):
