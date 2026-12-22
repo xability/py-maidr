@@ -22,7 +22,7 @@ Both packages come from the Epistemic Analytics lab's own index rather than
 PyPI:
 
 ```bash
-pip install maidr qe-ena qe-viz --extra-index-url https://qe-libs.org/py/simple/
+pip install maidr qe-ena qe-viz pandas --extra-index-url https://qe-libs.org/py/simple/
 ```
 
 The examples below share one model:
