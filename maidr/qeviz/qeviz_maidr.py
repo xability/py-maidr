@@ -60,9 +60,9 @@ from maidr.util.script_json import script_json
 #: How long the page waits for ``maidr.js`` to mount the chart.
 _WAIT_MS = 30000
 
-#: qeviz's script, which comes first in what its display hook returns, and the
-#: element that says what is drawn.
-_SCRIPT = re.compile(r"\s*(<script\b.*?</script>)", re.DOTALL)
+#: The end of qeviz's script, which comes first in what its display hook
+#: returns, and the element that says what is drawn.
+_SCRIPT_END = "</script>"
 _GRAPH = re.compile(r"<qe-graph\b.*?</qe-graph>", re.DOTALL)
 
 
@@ -82,16 +82,15 @@ class QevizMaidr:
         # A round trip through JSON, by qeviz's own rules, leaves the plain
         # values its page is given: no NumPy number, no timestamp.
         self._model = json.loads(json.dumps(plot.model, default=str))
-        page = plot._repr_html_()
-        script = _SCRIPT.match(page)
-        graph = _GRAPH.search(page, script.end() if script else 0)
-        if script is None or graph is None:
+        script, end, rest = plot._repr_html_().lstrip().partition(_SCRIPT_END)
+        graph = _GRAPH.search(rest)
+        if not script.startswith("<script") or graph is None:
             raise ValueError(
                 "maidr could not read this qeviz plot: its HTML holds no "
                 "<qe-graph>. Please report this with the version of qe-viz "
                 "you have installed."
             )
-        self._script = script.group(1)
+        self._script = script + end
         self._graph = graph.group(0)
         reader = QevizReader(self._model, self._graph)
         self._title = reader.title
