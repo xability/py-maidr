@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Mapping
 from typing import Any, Callable
 
 import wrapt
@@ -14,9 +15,15 @@ from matplotlib.collections import PolyQuadMesh, QuadMesh
 from maidr.core.context_manager import ContextManager
 from maidr.core.enum import PlotType
 from maidr.core.figure_manager import FigureManager
-from maidr.core.plot.heatmap import DRAWN_GRID
+from maidr.core.plot.heatmap import DRAWN_GRID, grid_shape, held_turned_over
 from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly, wrap_seaborn
+from maidr.util.heat_clusters import (
+    COL_CLUSTERS,
+    ROW_CLUSTERS,
+    is_pandas,
+    resolve_clusters,
+)
 
 
 def _grid_of(plot, ax: Axes | None):
@@ -132,19 +139,71 @@ def _declares_fmt(wrapped: Callable) -> bool:
         return False
 
 
+def _drawn_clusters(grid: Any, given: dict[str, Any], args, kwargs) -> dict[str, Any]:
+    """
+    The clusters the caller named, one per row and column of the drawn grid.
+
+    Resolved at the call rather than at render, so a wrong value is reported at
+    the line that passed it. A mapping over data without labels of its own is
+    left as it is: it names the cells by their tick labels, which are not
+    settled until the chart is rendered.
+
+    Parameters
+    ----------
+    grid : Any
+        The artist the call drew.
+    given : dict
+        The values passed as ``row_clusters`` and ``col_clusters``.
+    args, kwargs
+        The call's own arguments, searched for the labelled data it drew.
+
+    Returns
+    -------
+    dict
+        The keywords :class:`~maidr.core.plot.heatmap.HeatPlot` reads.
+    """
+    shape = grid_shape(grid)
+    if shape is None:
+        return {}
+    frame = next(
+        (
+            value
+            for value in reversed([*kwargs.values(), *args])
+            if is_pandas(value, "DataFrame") and value.shape == shape
+        ),
+        None,
+    )
+    turned = held_turned_over(grid)
+    clusters: dict[str, Any] = {}
+    for axis, keyword in enumerate((ROW_CLUSTERS, COL_CLUSTERS)):
+        value = given.get(keyword)
+        if frame is None and isinstance(value, Mapping):
+            clusters[keyword] = value
+            continue
+        labels = None if frame is None else list(frame.axes[axis])
+        names = resolve_clusters(value, shape[axis], keyword, labels)
+        if names is not None:
+            clusters[keyword] = names[::-1] if turned[axis] else names
+    return clusters
+
+
 def heat(wrapped, _, args, kwargs) -> Axes | AxesImage | Collection:
     """
     Draw a patched heatmap call and register the layer it produced with MAIDR.
 
     Wraps every way a heatmap reaches the canvas: ``Axes.imshow``,
-    ``Axes.pcolormesh``, ``Axes.pcolor`` and ``seaborn.heatmap``. Two MAIDR-only
-    parameters are lifted out of ``kwargs`` before the draw — ``z_label``, which
-    names the color dimension and which matplotlib has never heard of, and
-    ``fmt``, which only ``seaborn.heatmap`` declares.
+    ``Axes.pcolormesh``, ``Axes.pcolor``, ``Axes.pcolorfast`` and
+    ``seaborn.heatmap``. Some parameters are lifted out of ``kwargs`` before the
+    draw — ``z_label``, which names the color dimension and which matplotlib has
+    never heard of, ``fmt``, which only ``seaborn.heatmap`` declares, and
+    ``row_clusters`` and ``col_clusters``, which name the cluster each row and
+    column of the data is in: a list, array or Series with one name per row or
+    column of the data as passed (``None`` for one in no cluster), or a mapping
+    of row or column label to name. See :mod:`maidr.util.heat_clusters`.
 
     This does not route through :func:`maidr.patch.common.common` precisely
     because of that lifting: ``common`` forwards ``kwargs`` untouched, and these
-    two have to be removed first.
+    have to be removed first.
 
     Parameters
     ----------
@@ -167,6 +226,13 @@ def heat(wrapped, _, args, kwargs) -> Axes | AxesImage | Collection:
         No layer is registered when the artist turns out to hold a color
         image rather than a grid of values -- see :func:`_is_color_image`.
     """
+    # MAIDR's own, so lifted out whoever is drawing: no library knows them.
+    given = {
+        keyword: kwargs.pop(keyword)
+        for keyword in (ROW_CLUSTERS, COL_CLUSTERS)
+        if keyword in kwargs
+    }
+
     # `seaborn.heatmap` draws through `Axes.pcolormesh`, and both are patched
     # here. Without this guard the inner call registers a second HEAT layer for
     # the same axes, so one `sns.heatmap()` would be announced as two identical
@@ -200,6 +266,8 @@ def heat(wrapped, _, args, kwargs) -> Axes | AxesImage | Collection:
     if _is_color_image(grid):
         return plot
 
+    if given:
+        optional_params.update(_drawn_clusters(grid, given, args, kwargs))
     optional_params[DRAWN_GRID] = grid
     FigureManager.create_maidr(ax, PlotType.HEAT, **optional_params)
 

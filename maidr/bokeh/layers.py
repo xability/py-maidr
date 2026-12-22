@@ -69,6 +69,7 @@ from maidr.bokeh.utils import warn
 from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.core.plot.histogram import HistPlot
+from maidr.util.heat_clusters import cluster_name
 from maidr.util.named_pr_curve import named_pr_curve
 from maidr.util.schedule_axis import schedule_format, schedule_unit
 
@@ -2067,6 +2068,10 @@ class PlotReader:
         columns left to right, and rows emitted top first as the other paths
         emit them -- the core reverses them so that row 0 is the bottom one,
         which is also the order the highlight grid is keyed in.
+
+        On nested factors (``("Fruit", "Apple")``) the outer level is the
+        cluster of its columns or rows, emitted as ``xClusters`` or
+        ``yClusters``, and the levels inside it name them.
         """
         renderer = renderers[0]
         glyph = renderer.glyph
@@ -2096,11 +2101,17 @@ class PlotReader:
             cells[r][c] = to_native(values[index])
             grid[r][c] = [renderer.id, index]
 
+        x_names, x_clusters = _names_and_clusters(x_factors)
+        y_names, y_clusters = _names_and_clusters(y_factors[::-1])
         heat = {
-            MaidrKey.X: [factor_label(f) for f in x_factors],
-            MaidrKey.Y: [factor_label(f) for f in reversed(y_factors)],
+            MaidrKey.X: x_names,
+            MaidrKey.Y: y_names,
             MaidrKey.POINTS: list(reversed(cells)),
         }
+        if x_clusters is not None:
+            heat[MaidrKey.X_CLUSTERS] = x_clusters
+        if y_clusters is not None:
+            heat[MaidrKey.Y_CLUSTERS] = y_clusters
         z_label = _color_bar_title(self._plot, _color_mapper(glyph)) or value_field
         schema = self._schema(PlotType.HEAT, heat, z_label)
         return BokehLayer(schema, self._plot, {"kind": "select", "grid": grid})
@@ -2690,7 +2701,64 @@ def _drawn_cells(axis_range: Any, seen: list) -> list:
     cells = _factors(axis_range, seen)
     if not isinstance(axis_range, FactorRange) and _range_flipped(axis_range):
         cells.reverse()
+    if cells and all(_is_nested(cell) for cell in cells):
+        return _gathered(cells)
     return cells
+
+
+def _gathered(factors: list) -> list:
+    """
+    Nested factors in the order Bokeh draws them, each group's together.
+
+    BokehJS (``map_two_levels``, ``map_three_levels``) lays out the outer
+    levels in the order they first appear and every factor of one side by
+    side, so a range that lists ``("A", "x"), ("B", "x"), ("A", "y")`` is
+    drawn ``A x, A y, B x``.
+
+    Parameters
+    ----------
+    factors : list of tuple
+        The range's factors, each of two or three levels.
+
+    Returns
+    -------
+    list of tuple
+        The same factors, reordered.
+    """
+    keys = [_factor_key(factor) for factor in factors]
+    first: dict[tuple, int] = {}
+    for at, key in enumerate(keys):
+        for depth in range(1, len(key)):
+            first.setdefault(key[:depth], at)
+    order = sorted(
+        range(len(keys)),
+        key=lambda at: [first[keys[at][:depth]] for depth in range(1, len(keys[at]))],
+    )
+    return [factors[at] for at in order]
+
+
+def _names_and_clusters(factors: list) -> tuple[list[str], list | None]:
+    """
+    What a heatmap's rows or columns are called, and the cluster each is in.
+
+    Parameters
+    ----------
+    factors : list
+        The coordinates, in the order they are emitted.
+
+    Returns
+    -------
+    tuple of (list of str, list of (str or None) or None)
+        For nested factors, the inner levels and the outer one; otherwise the
+        coordinates as they are and no clusters.
+    """
+    if not factors or not all(_is_nested(factor) for factor in factors):
+        return [factor_label(factor) for factor in factors], None
+    clusters = [cluster_name(factor[0]) for factor in factors]
+    return (
+        [factor_label(factor[1:]) for factor in factors],
+        clusters if any(name is not None for name in clusters) else None,
+    )
 
 
 def _in_drawn_order(items: list, category_range: Any) -> list:

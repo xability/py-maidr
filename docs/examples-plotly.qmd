@@ -402,6 +402,10 @@ fig = go.Figure(
 maidr.show(fig)  #<<
 ```
 
+Give `x` or `y` two levels, `[[outer, ...], [inner, ...]]`, and plotly brackets
+the inner labels by the outer ones. The outer level is then read as the cluster
+each column or row is in, and the inner level as its name.
+
 ### Line Plot
 
 ```{python}

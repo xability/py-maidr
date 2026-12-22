@@ -7,9 +7,17 @@ from maidr.core.enum.maidr_key import MaidrKey
 from maidr.core.enum.plot_type import PlotType
 from maidr.plotly.date_bins import instants
 from maidr.plotly.plotly_plot import PlotlyPlot, as_list, colorbar_title
+from maidr.util.heat_clusters import cluster_name
+
 
 class PlotlyHeatmapPlot(PlotlyPlot):
-    """Extract data from a Plotly heatmap trace."""
+    """Extract data from a Plotly heatmap trace.
+
+    A two-level ``x`` or ``y`` (``[[outer, ...], [inner, ...]]``) puts the
+    trace on a *multicategory* axis, which plotly draws as the inner labels
+    with the outer ones bracketing them. The inner level names the columns or
+    rows, and the outer one is their cluster (``xClusters``, ``yClusters``).
+    """
 
     def __init__(
         self,
@@ -152,10 +160,22 @@ class PlotlyHeatmapPlot(PlotlyPlot):
         if self._trace.get("transpose"):
             points = _transposed(points)
 
-        x_labels = [self._to_native(v) for v in as_list(x)] if x is not None else None
-        y_labels = [self._to_native(v) for v in as_list(y)] if y is not None else None
-
         width = len(points[0]) if points else 0
+        x_levels = self._category_levels("x", self._xaxis_name, width)
+        y_levels = self._category_levels("y", self._yaxis_name, len(points))
+        if x_levels is not None:
+            x_labels = [_level_name(v) for v in x_levels[1]]
+        else:
+            x_labels = (
+                [self._to_native(v) for v in as_list(x)] if x is not None else None
+            )
+        if y_levels is not None:
+            y_labels = [_level_name(v) for v in y_levels[1]]
+        else:
+            y_labels = (
+                [self._to_native(v) for v in as_list(y)] if y is not None else None
+            )
+
         # A ragged grid has no column to move a value to, so nothing touches
         # its columns -- neither the sort below nor the reversal. Plotly would
         # not draw a rectangle from it either.
@@ -172,7 +192,9 @@ class PlotlyHeatmapPlot(PlotlyPlot):
         # sorts an axis and leaves ``x``, ``y`` and ``z`` alone (#489). Both of
         # these count from the axis origin -- bottom for y, left for x.
         rows = list(range(len(points)))
-        if y_labels is not None and len(y_labels) == len(rows):
+        if y_levels is not None:
+            rows = _multicategory_order(y_levels)
+        elif y_labels is not None and len(y_labels) == len(rows):
             resolved = self._drawn_category_order(self._yaxis_name, y_labels)
             if resolved is not None:
                 rows = resolved
@@ -181,7 +203,9 @@ class PlotlyHeatmapPlot(PlotlyPlot):
 
         cols = list(range(width))
         if rectangular:
-            if x_labels is not None and len(x_labels) == width:
+            if x_levels is not None:
+                cols = _multicategory_order(x_levels)
+            elif x_labels is not None and len(x_labels) == width:
                 resolved = self._drawn_category_order(self._xaxis_name, x_labels)
                 if resolved is not None:
                     cols = resolved
@@ -236,7 +260,53 @@ class PlotlyHeatmapPlot(PlotlyPlot):
         if y_labels is None:
             result[MaidrKey.Y] = [self._cell_position("y", row) for row in rows]
 
+        for key, levels, order in (
+            (MaidrKey.X_CLUSTERS, x_levels, cols),
+            (MaidrKey.Y_CLUSTERS, y_levels, rows),
+        ):
+            if levels is not None:
+                clusters = [cluster_name(levels[0][index]) for index in order]
+                if any(name is not None for name in clusters):
+                    result[key] = clusters
+
         return result
+
+    def _category_levels(
+        self, letter: str, axis_name: str, count: int
+    ) -> tuple[list, list] | None:
+        """The two levels of a trace's coordinates on a multicategory axis.
+
+        plotly.js makes an axis ``multicategory`` when the first two entries
+        of the coordinates are themselves arrays, and reads those two as the
+        outer and the inner level; measured, a third is ignored. An axis whose
+        type the layout declares as anything else is not one.
+
+        Parameters
+        ----------
+        letter : str
+            ``"x"`` or ``"y"``.
+        axis_name : str
+            The layout key for the axis, e.g. ``"xaxis2"``.
+        count : int
+            How many cells the grid has along this axis.
+
+        Returns
+        -------
+        tuple of list or None
+            The outer and the inner level, one entry per cell, or ``None``
+            when the axis has one level or its levels do not fit the grid.
+        """
+        axis = self._layout.get(axis_name, {})
+        declared = axis.get("type") if isinstance(axis, dict) else None
+        if declared not in (None, "-", "multicategory"):
+            return None
+        levels = as_list(self._trace.get(letter))
+        if len(levels) < 2:
+            return None
+        outer, inner = as_list(levels[0]), as_list(levels[1])
+        if not count or len(outer) != count or len(inner) != count:
+            return None
+        return outer, inner
 
     def _coordinates_descend(self, letter: str, axis_name: str, count: int) -> bool:
         """Whether the trace places its cells from the far end of an axis back.
@@ -282,6 +352,9 @@ class PlotlyHeatmapPlot(PlotlyPlot):
             except (TypeError, ValueError):
                 return False
 
+        if self._category_levels(letter, axis_name, count) is not None:
+            return False
+
         labels = as_list(coordinates)
         # Centres, one per cell, or edges, one more than the cells.
         if count < 2 or len(labels) not in (count, count + 1):
@@ -306,6 +379,53 @@ class PlotlyHeatmapPlot(PlotlyPlot):
         if z_label:
             base[MaidrKey.Z] = self._axis_config(label=z_label)
         return base
+
+
+def _level_name(value: Any) -> str:
+    """One label of a multicategory axis as plotly writes it on a tick.
+
+    Parameters
+    ----------
+    value : Any
+        The label.
+
+    Returns
+    -------
+    str
+        Its text, empty for a missing one.
+    """
+    return cluster_name(value) or ""
+
+
+def _multicategory_order(levels: tuple[list, list]) -> list[int]:
+    """Where plotly draws each cell of a multicategory axis, from its origin.
+
+    plotly.js gathers each outer label's cells together, the outer labels in
+    the order they first appear and, inside one, the inner labels in the order
+    *they* first appear anywhere on the axis. Measured in Chromium: ``x=[["A",
+    "B", "A", "B"], ["a", "a", "b", "b"]]`` is drawn ``A a, A b, B a, B b``.
+    ``categoryorder`` and ``categoryarray`` do nothing on such an axis.
+
+    Parameters
+    ----------
+    levels : tuple of list
+        The outer and the inner level, one entry per cell.
+
+    Returns
+    -------
+    list of int
+        Indices into the levels, in drawn order. The trace's own order when a
+        label is missing, since plotly gives such a cell no place.
+    """
+    outer, inner = ([str(v) for v in level] for level in levels)
+    if any(v is None for level in levels for v in level):
+        return list(range(len(outer)))
+    first_outer = {v: i for i, v in reversed(list(enumerate(outer)))}
+    first_inner = {v: i for i, v in reversed(list(enumerate(inner)))}
+    return sorted(
+        range(len(outer)),
+        key=lambda i: (first_outer[outer[i]], first_inner[inner[i]]),
+    )
 
 
 def _transposed(rows: list[list]) -> list[list]:
