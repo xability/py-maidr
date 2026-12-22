@@ -74,12 +74,13 @@ figure[id^="maidr-figure"] > div[tabindex="0"]:focus svg.maidr-frame-svg {
  * Drawn over the plot instead, round the plot itself, which is narrower than
  * the focused element when it keeps its shape (sizing_mode="scale_both");
  * the focused element's own ring, which showed beside it, is then taken off.
- * A browser without :has() keeps both. */
-[id^="maidr-bokeh-"][id$="-plot"] {
+ * A browser without :has() keeps both. A qeviz plot, drawn in a positioned
+ * element too, has the same ring. */
+:is([id^="maidr-bokeh-"], [id^="maidr-qeviz-"])[id$="-plot"] {
   position: relative;
 }
 figure[id^="maidr-figure"] > div[tabindex="0"]:focus
-  [id^="maidr-bokeh-"][id$="-plot"]::after {
+  :is([id^="maidr-bokeh-"], [id^="maidr-qeviz-"])[id$="-plot"]::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -88,7 +89,7 @@ figure[id^="maidr-figure"] > div[tabindex="0"]:focus
   z-index: 1000;
 }
 figure[id^="maidr-figure"]
-  > div[tabindex="0"]:focus:has([id^="maidr-bokeh-"][id$="-plot"]) {
+  > div[tabindex="0"]:focus:has(:is([id^="maidr-bokeh-"], [id^="maidr-qeviz-"])[id$="-plot"]) {
   outline: none !important;
 }
 
@@ -130,7 +131,7 @@ a:focus-visible,
   }
   .js-plotly-plot .svg-container:focus-within::after,
   figure[id^="maidr-figure"] > div[tabindex="0"]:focus
-    [id^="maidr-bokeh-"][id$="-plot"]::after {
+    :is([id^="maidr-bokeh-"], [id^="maidr-qeviz-"])[id$="-plot"]::after {
     border-color: Highlight;
   }
 }

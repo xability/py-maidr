@@ -72,6 +72,7 @@ from htmltools import HTML, HTMLDocument, Tag, tags
 from maidr.bokeh.layers import BokehLayer, PlotReader, mark_anchor, point_anchors
 from maidr.bokeh.layout import place_plots
 from maidr.bokeh.utils import warn
+from maidr.util.bind_chart import BIND_CHART_JS
 from maidr.util.bundle_capability import (
     schema_trace_types,
     warn_if_bundle_cannot_render,
@@ -889,7 +890,8 @@ _PLACEHOLDER = re.compile(
 #: The page script. Built by placeholder replacement rather than as an
 #: f-string, for the reason ``maidr.util.bundle_loader._parent_source``
 #: gives: a JS body is all braces.
-_INIT_TEMPLATE = """(function() {
+_INIT_TEMPLATE = (
+    """(function() {
     var item = __ITEM__;
     var schema = __SCHEMA__;
     var highlight = __HIGHLIGHT__;
@@ -898,14 +900,9 @@ _INIT_TEMPLATE = """(function() {
     var targetId = __TARGET__;
     var started = Date.now();
 
-    function whenParsed(then) {
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', then);
-        } else {
-            then();
-        }
-    }
-
+"""
+    + BIND_CHART_JS
+    + """
     function whenBokeh(then) {
         if (window.Bokeh && window.Bokeh.embed && window.Bokeh.embed.embed_item) {
             then();
@@ -1021,54 +1018,8 @@ _INIT_TEMPLATE = """(function() {
         return { onNavigate: onNavigate, clear: clear };
     }
 
-    // The callback cannot travel in maidr-data, which is JSON, so it is
-    // handed over through the live-data API once the chart has mounted:
-    // maidr.js builds the chart's controller from the data stored there on
-    // the next focus-in, and that is where onNavigate is wired.
-    function registerHighlight(doc) {
-        if (!doc || !Object.keys(highlight).length) return;
-        var hl = highlighter(doc);
-        var article = 'maidr-article-' + schema.id;
-        var full = Object.assign({}, schema, { onNavigate: hl.onNavigate });
-        function attempt() {
-            if (Date.now() - started > 2 * __WAIT_MS__) return;
-            if (!window.maidrLive || !document.getElementById(article)) {
-                setTimeout(attempt, 50);
-                return;
-            }
-            // The article is committed a frame before the chart registers
-            // itself for live data, in an effect.
-            requestAnimationFrame(function() {
-                requestAnimationFrame(function() {
-                    if (!window.maidrLive.setData(full)) {
-                        setTimeout(attempt, 100);
-                        return;
-                    }
-                    // A reader who focused the chart before now has a
-                    // controller built without the callback, and maidr.js
-                    // builds another only on the next focus-in. A live
-                    // update is the one thing it swaps into a running
-                    // controller -- silently, keeping the reader's place --
-                    // so the data goes once more as one, then back as the
-                    // static chart it is for every later focus-in.
-                    var el = document.getElementById(article);
-                    if (el && el.contains(document.activeElement)) {
-                        window.maidrLive.setData(
-                            Object.assign({}, full, { live: true }));
-                        window.maidrLive.setData(full);
-                    }
-                });
-            });
-        }
-        attempt();
-        // MAIDR tears its controller down when focus leaves the chart and
-        // reports nothing, so the highlight is cleared here instead.
-        document.addEventListener('focusout', function() {
-            setTimeout(function() {
-                var el = document.getElementById(article);
-                if (el && !el.contains(document.activeElement)) hl.clear();
-            }, 0);
-        });
+    function registerBokehHighlight(doc) {
+        if (doc && Object.keys(highlight).length) registerHighlight(highlighter(doc));
     }
 
     // --- Subplot geometry: see BokehMaidr._panels. ---
@@ -1121,10 +1072,6 @@ _INIT_TEMPLATE = """(function() {
         document.addEventListener('focusin', measure, true);
     }
 
-    function announce() {
-        wrapper.dispatchEvent(new CustomEvent('maidr:bindchart', { bubbles: true }));
-    }
-
     function bind(views) {
         if (!schema || !wrapper) return;
         try {
@@ -1134,25 +1081,8 @@ _INIT_TEMPLATE = """(function() {
                 console.warn('[maidr] could not measure the subplots:', error);
             }
         }
-        wrapper.setAttribute('maidr-data', JSON.stringify(schema));
-        if (window.maidrLive) {
-            announce();
-            registerHighlight(bokehDocument());
-            return;
-        }
-__LOADER__
-        // maidr.js reads maidr-data on its first scan only when the page
-        // holds no [maidr] chart, so beside a matplotlib or Plotly chart it
-        // passes this one by. Once it has run, a chart it did not mount --
-        // which it marks with data-maidr-value -- is announced to it.
-        (function whenRuntime() {
-            if (window.maidrLive) {
-                if (!wrapper.hasAttribute('data-maidr-value')) announce();
-            } else if (Date.now() - started < 2 * __WAIT_MS__) {
-                setTimeout(whenRuntime, 50);
-            }
-        })();
-        registerHighlight(bokehDocument());
+        bindChart();
+        registerBokehHighlight(bokehDocument());
     }
 
     whenParsed(function() {
@@ -1163,3 +1093,4 @@ __LOADER__
         });
     });
 })();"""
+)

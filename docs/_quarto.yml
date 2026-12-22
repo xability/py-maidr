@@ -104,6 +104,8 @@ website:
             href: examples-plotnine.qmd
           - text: "Altair"
             href: examples-altair.qmd
+          - text: "Epistemic Network Analysis (qeviz) [experimental]"
+            href: examples-qeviz.qmd
           - text: "Excel [experimental]"
             href: examples-excel.qmd
           - text: "PowerPoint and Word [experimental]"
@@ -176,6 +178,8 @@ website:
             - text: "plotnine [experimental]"
               href: examples-plotnine.qmd
             - examples-altair.qmd
+            - text: "Epistemic Network Analysis (qeviz) [experimental]"
+              href: examples-qeviz.qmd
             - text: "Excel [experimental]"
               href: examples-excel.qmd
             - text: "PowerPoint and Word [experimental]"
