@@ -27,13 +27,6 @@ class PlotType(str, Enum):
     #: Registered by the readers that draw one, such as
     #: `maidr.keras.plot_model`. See `docs/stability.qmd` -- experimental.
     DIRECTED_GRAPH = "directed_graph"
-    #: Nodes joined by links that run neither way, each with an optional
-    #: weight, which may be negative -- one group's connections minus
-    #: another's. Stated as a list of links, so where the nodes are drawn is
-    #: left to a scatter beside it: in an epistemic network analysis both are
-    #: read, and the weights are what the plot is drawn for. Registered by the
-    #: qeviz reader. See `docs/stability.qmd` -- experimental.
-    NETWORK = "network"
     DODGED = "dodged_bar"
     ERRORBAR = "error_bar"
     #: A schedule of intervals in lanes. `Axes.broken_barh` is matplotlib's
@@ -175,6 +168,14 @@ class PlotType(str, Enum):
     #: rather than the count, so that is what the core pitches. The counts
     #: are announced alongside it.
     FUNNEL = "funnel"
+    #: Nodes joined by links that have no direction: an undirected networkx
+    #: graph, or the network of an epistemic network analysis (qeviz). Stated
+    #: as a link list, each naming its two ends and optionally its weight,
+    #: negative where it is one group's connections minus another's; where a
+    #: node is drawn is layout, not data, as it is for :attr:`DIRECTED_GRAPH`,
+    #: which is the same drawing with arrows.
+    #: See `docs/stability.qmd` -- experimental.
+    NETWORK = "network"
     #: One polyline per observation crossing a row of vertical axes, each a
     #: different variable. Structurally a multi-line layer, which is what the
     #: core builds it on -- and a distinct type for the one thing that makes

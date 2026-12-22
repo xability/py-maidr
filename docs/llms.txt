@@ -43,7 +43,7 @@ These may change without a deprecation period; see [Plot Type Stability](https:/
 - [ROC Curves [experimental]](https://py.maidr.ai/examples/roc.html): scikit-learn `RocCurveDisplay`
 - [Precision-Recall Curves [experimental]](https://py.maidr.ai/examples/pr-curve.html): scikit-learn `PrecisionRecallDisplay`
 - [Kaplan-Meier Survival Curves [experimental]](https://py.maidr.ai/examples/survival.html): `maidr.plot_survival()` and lifelines `KaplanMeierFitter.plot_survival_function()`
-- [Directed Graphs [experimental]](https://py.maidr.ai/examples/network-graph.html): networkx `nx.draw()` / `nx.draw_networkx()` of a `DiGraph`
+- [Network Graphs [experimental]](https://py.maidr.ai/examples/network-graph.html): networkx `nx.draw()`, `nx.draw_networkx()`, the `nx.draw_networkx_*()` parts and `nx.display()`, of a directed or an undirected graph
 
 ## Optional
 - [PyPI](https://pypi.org/project/maidr/): Install with `pip install maidr`; seaborn and mplfinance are optional extras, installed with `pip install "maidr[seaborn]"` and `pip install "maidr[mplfinance]"`

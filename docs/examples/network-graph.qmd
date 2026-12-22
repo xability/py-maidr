@@ -1,29 +1,40 @@
 ---
-title: "Accessible Directed Graphs in networkx with py-maidr"
-pagetitle: "Accessible Directed Graphs in networkx"
-description: "Make networkx drawings of directed graphs accessible with py-maidr: walk a graph node by node from the keyboard, hearing what feeds each node, what it feeds, and where the graph branches and merges."
+title: "Accessible Network Graphs in networkx with py-maidr"
+pagetitle: "Accessible Network Graphs in networkx"
+description: "Make networkx drawings accessible with py-maidr: walk a directed or undirected graph node by node from the keyboard, hearing what each node is connected to, how it branches and merges, and which nodes are the hubs."
 jupyter: python3
 html-table-processing: none
 filters:
   - line-highlight
 ---
 
-A directed graph -- a pipeline, a dependency graph, a workflow -- is drawn in
-Python with networkx: `nx.draw()`, `nx.draw_networkx()` and the layout
-variants (`nx.draw_circular()`, `nx.draw_spring()`, ...). Each draws every
-node as a point and every edge as an arrow, and the arrows are the whole
-content of the graph: what depends on what.
+A graph -- a pipeline, a dependency graph, a social network -- is drawn in
+Python with networkx. Each drawing shows every node as a point and every edge
+as a line or an arrow, and the edges are the whole content of the graph: what
+depends on what, or who knows whom.
 
 Read as points, a graph says only where the layout algorithm happened to put
 each node, which is not data at all, and none of its edges. maidr reads the
-graph instead: Left and Right walk the nodes, and each one announces what
-feeds it, what it feeds, and whether it is an input or output of the whole
-graph, a branch point or a merge point, with the node outlined.
+graph instead:
 
-`DIRECTED_GRAPH` is **experimental** and may change without a deprecation
-period: see [Plot Type Stability](../stability.qmd). Only directed graphs
-are read this way -- an undirected graph (`nx.Graph`) keeps the point
-reading it had, since an undirected edge has no direction to follow.
+- **A directed graph** (`nx.DiGraph`, `nx.MultiDiGraph`) is walked along its
+  edges with Left and Right. Each node announces what feeds it, what it feeds,
+  and whether it is an input or output of the whole graph, a branch point or a
+  merge point, with the node outlined.
+- **An undirected graph** (`nx.Graph`, `nx.MultiGraph`) is walked from its most
+  connected node to its least with Left and Right, and from one separate group
+  of nodes to the next with Up and Down. Each node announces how many links it
+  has and to whom, with its lines outlined.
+
+Every networkx function that draws on matplotlib is read: `nx.draw()`,
+`nx.draw_networkx()`, the layout variants (`nx.draw_circular()`,
+`nx.draw_spring()`, `nx.draw_bipartite()`, ...), `nx.display()`, and the parts
+`nx.draw_networkx_nodes()`, `nx.draw_networkx_edges()`,
+`nx.draw_networkx_labels()` and `nx.draw_networkx_edge_labels()`.
+
+The types behind them, `DIRECTED_GRAPH` and `NETWORK`, are **experimental**
+and may change without a deprecation period: see
+[Plot Type Stability](../stability.qmd).
 
 ::: {.callout-warning title="Prototype"}
 This is one of the experimental plot types. It has not been through a user
@@ -115,6 +126,147 @@ A node is announced by the label it is drawn with (`labels=`), and the
 node's own data -- strings, numbers and flags, such as `retries` and
 `backend` here -- is announced with it. Only the nodes and edges drawn are
 read: pass `nodelist=` or `edgelist=` and the reading follows them.
+
+## Labels on the edges
+
+```{python}
+#| warning: false
+#| fig-alt: A state machine of three states, each arrow labelled with the event that takes it
+
+import matplotlib.pyplot as plt
+import networkx as nx
+
+import maidr  #<<
+
+states = nx.DiGraph()
+states.add_edge("idle", "running", event="start")
+states.add_edge("running", "idle", event="stop")
+states.add_edge("running", "running", event="tick")
+states.add_edge("running", "failed", event="error")
+
+pos = nx.circular_layout(states)
+fig, ax = plt.subplots()
+nx.draw_networkx(  #<<
+    states, pos, ax=ax, node_size=2000, node_color="wheat",
+    connectionstyle="arc3,rad=0.2",
+)  #<<
+nx.draw_networkx_edge_labels(  #<<
+    states, pos, nx.get_edge_attributes(states, "event"), ax=ax,
+    connectionstyle="arc3,rad=0.2",
+)  #<<
+ax.set_title("A job's states")
+
+plt.show()  #<<
+```
+
+The label of an edge is announced beside the node it leads to or comes from:
+`running` leads to `idle (stop), failed (error)`. An edge from a node to
+itself is announced with the node, as its self-loop. A directed graph whose
+edges have a `weight` and no labels announces the weight in the same place.
+
+## An undirected graph
+
+```{python}
+#| warning: false
+#| fig-alt: A network of eight people, with one pair and one person apart from the others
+
+import matplotlib.pyplot as plt
+import networkx as nx
+
+import maidr  #<<
+
+friends = nx.Graph(
+    [
+        ("Ada", "Ben"), ("Ada", "Cleo"), ("Ada", "Dev"),
+        ("Cleo", "Dev"), ("Dev", "Eve"), ("Fay", "Gus"),
+    ]
+)
+friends.add_node("Hal")
+
+fig, ax = plt.subplots()
+nx.draw_networkx(  #<<
+    friends, pos=nx.spring_layout(friends, seed=3), ax=ax,
+    node_size=900, node_color="lightblue",
+)  #<<
+ax.set_title("Who knows whom")
+
+plt.show()  #<<
+```
+
+The walk starts at `Ada`, who has the most links, and Up reaches the pair
+`Fay` and `Gus`, and `Hal`, who is linked to nobody. The layer names its nodes
+by their links, so a node without one is passed on as linked to itself: it is
+announced with no links, and the description counts it among the self links
+as well as naming it as unconnected.
+
+A network says who is linked to whom and how strongly. A node's own data and
+words written on the edges have no place in it: they are read from a directed
+graph only, and maidr warns when edge labels are left out.
+
+## A graph drawn in parts
+
+```{python}
+#| warning: false
+#| fig-alt: A weighted network of six nodes, its strong edges thick and its weak ones thin and dashed
+
+import matplotlib.pyplot as plt
+import networkx as nx
+
+import maidr  #<<
+
+ties = nx.Graph()
+ties.add_weighted_edges_from(
+    [
+        ("a", "b", 0.6), ("a", "c", 0.2), ("c", "d", 0.1),
+        ("c", "e", 0.7), ("c", "f", 0.9), ("a", "d", 0.3),
+    ]
+)
+strong = [(u, v) for u, v, w in ties.edges(data="weight") if w > 0.5]
+weak = [(u, v) for u, v, w in ties.edges(data="weight") if w <= 0.5]
+
+pos = nx.spring_layout(ties, seed=7)
+fig, ax = plt.subplots()
+nx.draw_networkx_nodes(ties, pos, ax=ax, nodelist=["a", "c"], node_color="orange")  #<<
+nx.draw_networkx_nodes(ties, pos, ax=ax, nodelist=["b", "d", "e", "f"])  #<<
+nx.draw_networkx_edges(ties, pos, ax=ax, edgelist=strong, width=6)  #<<
+nx.draw_networkx_edges(ties, pos, ax=ax, edgelist=weak, style="dashed")  #<<
+nx.draw_networkx_labels(ties, pos, ax=ax)  #<<
+nx.draw_networkx_edge_labels(  #<<
+    ties, pos, nx.get_edge_attributes(ties, "weight"), ax=ax
+)  #<<
+ax.set_title("Strong and weak ties")
+
+plt.show()  #<<
+```
+
+The calls on one axes that place the nodes alike draw one graph, and are read
+as one. The weights are the numbers drawn on the edges, or the graph's own
+`weight` when none are. maidr.js 5.3 and later announces them and walks the
+nodes by the total weight of their links; an earlier one reads the network by
+the number of links.
+
+## `networkx.display`
+
+```python
+import matplotlib.pyplot as plt
+import networkx as nx
+
+import maidr  #<<
+
+team = nx.DiGraph([("lead", "design"), ("lead", "build"), ("build", "test")])
+team.nodes["lead"].update(color="orange", shape="s", label="Team lead", people=1)
+team.nodes["build"]["people"] = 4
+
+fig, ax = plt.subplots()
+nx.display(team, canvas=ax, node_pos=nx.circular_layout)  #<<
+ax.set_title("A team")
+
+plt.show()  #<<
+```
+
+`nx.display()`, new in networkx 3.5, styles each node and edge
+from its attributes. Those that only say how a node looks, such as `color`
+and `shape`, are not announced; `people` here is.
 
 Keras model graphs drawn by [`maidr.keras.plot_model()`](../examples-keras.qmd)
 and [`maidr.read_tensorboard_graph()`](../examples-tensorboard.qmd) are read

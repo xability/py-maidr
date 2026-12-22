@@ -771,9 +771,33 @@ maidr.show(p)  #<<
 A graph `from_networkx` made from a directed graph (`nx.DiGraph`) is walked
 node by node in topological order: each node announces what feeds it, what it
 feeds, and whether it is a branch or merge point, and is ringed in the
-plot. An undirected graph is left unread, as before, since an undirected
-edge has no direction to announce. Needs networkx (`pip install
-maidr[networkx]`).
+plot. Needs networkx (`pip install maidr[networkx]`).
+
+### Network [experimental]
+
+```{python}
+#| warning: false
+#| fig-alt: A network of five friends drawn with Bokeh from networkx
+
+import networkx as nx
+from bokeh.plotting import figure, from_networkx
+
+import maidr  #<<
+
+friends = nx.Graph(
+    [("Ada", "Ben"), ("Ada", "Cleo"), ("Ada", "Dev"), ("Cleo", "Dev"), ("Dev", "Eve")]
+)
+
+p = figure(title="Who knows whom", height=400)
+p.renderers.append(from_networkx(friends, nx.circular_layout))  #<<
+
+maidr.show(p)  #<<
+```
+
+A graph made from an undirected one (`nx.Graph`) is walked from its most
+connected node to its least: each node announces how many links it has and to
+whom, and its edges are the ones left at full strength in the plot. Needs
+networkx (`pip install maidr[networkx]`).
 
 ## Saving and embedding
 

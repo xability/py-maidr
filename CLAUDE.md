@@ -58,10 +58,10 @@ SMOOTH, STACKED, STEP, VIOLIN_BOX, VIOLIN_KDE
 with a reader, and subject to change without a deprecation period:
 
 ALLUVIAL, AREA, BOXEN, CHOROPLETH, CONTOUR, DIRECTED_GRAPH, ERRORBAR, FUNNEL,
-GANTT, GAUGE, HEXBIN, ICICLE, LOLLIPOP, MANHATTAN, NETWORK, NORMALIZED, NORMALIZED_AREA,
-PARALLEL, PERCENTILE_BAND, POLAR_AREA, PR_CURVE, RADAR, RIDGELINE, ROC, RUG,
-SANKEY, STACKED_AREA, SUNBURST, SURVIVAL, TREE, TREEMAP, VOLCANO, WATERFALL,
-WORD_CLOUD
+GANTT, GAUGE, HEXBIN, ICICLE, LOLLIPOP, MANHATTAN, NETWORK, NORMALIZED,
+NORMALIZED_AREA, PARALLEL, PERCENTILE_BAND, POLAR_AREA, PR_CURVE, RADAR,
+RIDGELINE, ROC, RUG, SANKEY, STACKED_AREA, SUNBURST, SURVIVAL,
+TREE, TREEMAP, VOLCANO, WATERFALL, WORD_CLOUD
 
 Docs convention: wherever user docs name a plot type as a heading, nav/sidebar
 label, list item or table row (outside the `docs/stability.qmd` tables), an
@@ -88,6 +88,13 @@ types, `layout.py` places plots on the subplot grid). Bokeh draws to a canvas, s
 its highlight is an `onNavigate` callback handed to `maidr.js` through
 `window.maidrLive.setData` rather than CSS selectors; see `bokeh_maidr.py`. The
 `maidr.js` loader both it and Plotly use lives in `maidr/util/bundle_loader.py`.
+`maidr/patch/network_graph.py` reads networkx drawings: it wraps the four
+`draw_networkx_*` primitives every networkx drawing comes down to, and
+`networkx.display`, and gathers what they draw on one axes in a `NetworkxPlot`
+(`maidr/core/plot/networkx_graph.py`), a `directed_graph` when an edge has a
+direction and a `network` when none does. The nodes and edges become the layer's
+data in `maidr/util/node_link.py`, which `maidr/bokeh/graph.py` shares for
+Bokeh's `from_networkx`.
 `maidr/plotnine/` (experimental, `docs/stability.qmd#plotnine-support`) reads a
 `ggplot` handed to `maidr.show`/`render`/`save_html` from plotnine's own layer
 data rather than from the artists: `layers.py` draws a copy with each geom's

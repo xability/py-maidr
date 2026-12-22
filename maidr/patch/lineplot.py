@@ -16,6 +16,7 @@ from matplotlib.lines import Line2D
 from maidr.core.enum import PlotType
 from maidr.patch._seaborn_version import when_seaborn_imported
 from maidr.patch.common import _draw_quietly, common, wrap_seaborn
+from maidr.patch.network_graph import DRAWINGS
 from maidr.core.context_manager import ContextManager
 from maidr.core.figure_manager import FigureManager
 from maidr.core.plot.prebuilt import PrebuiltPlot
@@ -48,16 +49,19 @@ def forget_axes_state(ax: Axes) -> None:
     remove. It also leaves the series list holding ``Line2D`` objects that
     were detached by the clear.
 
+    ``network_graph`` keeps the networkx graphs drawn on an axes the same
+    way, and one left behind would take in the nodes of the next.
+
     ``ax.containers``, which ``barplot`` gates on, needs none of this: it
-    belongs to matplotlib, which empties it on clear. This module is the
-    only one that keeps its own state on an axes.
+    belongs to matplotlib, which empties it on clear. These two modules are
+    the only ones that keep their own state on an axes.
 
     Parameters
     ----------
     ax : Axes
         The axes being cleared.
     """
-    for attribute in (DRAWN_SERIES, PLOT_CREATED):
+    for attribute in (DRAWN_SERIES, PLOT_CREATED, DRAWINGS):
         if hasattr(ax, attribute):
             delattr(ax, attribute)
 

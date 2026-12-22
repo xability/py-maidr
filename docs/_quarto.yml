@@ -92,7 +92,7 @@ website:
             href: examples/pr-curve.qmd
           - text: "Kaplan-Meier Survival Curves [experimental]"
             href: examples/survival.qmd
-          - text: "Directed Graphs [experimental]"
+          - text: "Network Graphs [experimental]"
             href: examples/network-graph.qmd
           - text: "---"
           - text: "Other libraries"
@@ -167,7 +167,7 @@ website:
               href: examples/pr-curve.qmd
             - text: "Kaplan-Meier Survival Curves [experimental]"
               href: examples/survival.qmd
-            - text: "Directed Graphs [experimental]"
+            - text: "Network Graphs [experimental]"
               href: examples/network-graph.qmd
         - examples/dashboards.qmd
         - section: "Other libraries"
