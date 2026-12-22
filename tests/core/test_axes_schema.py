@@ -28,7 +28,7 @@ from maidr.core.figure_manager import FigureManager  # noqa: E402
 
 
 FORBIDDEN_TOP_LEVEL_KEYS = ("format", "min", "max", "tickStep", "fill", "level")
-ALLOWED_AXIS_CONFIG_KEYS = {"label", "min", "max", "tickStep", "format"}
+ALLOWED_AXIS_CONFIG_KEYS = {"label", "min", "max", "tickStep", "format", "scale"}
 
 
 def _stringify_keys(d: dict) -> dict:

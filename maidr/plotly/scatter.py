@@ -292,9 +292,9 @@ class PlotlyScatterPlot(PlotlyPlot):
         available). When the grid navigation preconditions hold (linear
         scales, uniform ticks, valid bounds), ``min``, ``max``, and
         ``tickStep`` are additionally included on both axes. If any
-        precondition fails, those numeric fields are omitted (silently
-        disabling grid navigation) while still complying with the canonical
-        axes shape.
+        precondition fails, those numeric fields are omitted, and maidr.js
+        cuts the grid from the points instead; a logarithmic axis carries
+        ``scale: "log"`` for that.
         """
         xaxis = self._layout.get(self._xaxis_name, {})
         yaxis = self._layout.get(self._yaxis_name, {})
@@ -343,8 +343,16 @@ class PlotlyScatterPlot(PlotlyPlot):
             xaxis, yaxis, x_min, x_max, x_tick_step, y_min, y_max, y_tick_step
         ):
             return {
-                MaidrKey.X: self._axis_config(label=x_label, format=x_fmt),
-                MaidrKey.Y: self._axis_config(label=y_label, format=y_fmt),
+                MaidrKey.X: self._axis_config(
+                    label=x_label,
+                    format=x_fmt,
+                    scale="log" if xaxis.get("type") == "log" else None,
+                ),
+                MaidrKey.Y: self._axis_config(
+                    label=y_label,
+                    format=y_fmt,
+                    scale="log" if yaxis.get("type") == "log" else None,
+                ),
                 **depth,
             }
 

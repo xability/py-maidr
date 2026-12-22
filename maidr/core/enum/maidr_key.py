@@ -74,6 +74,9 @@ class MaidrKey(str, Enum):
 
     # Scatter plot grid navigation keys.
     TICK_STEP = "tickStep"
+    #: ``"log"`` on an axis drawn on a logarithmic scale of any base: the grid
+    #: is then cut evenly along the axis as drawn.
+    SCALE = "scale"
 
     # Hexbin keys. A bin carries its center and how many points fell in it.
     COUNT = "count"

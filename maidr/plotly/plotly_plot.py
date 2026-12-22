@@ -766,6 +766,7 @@ class PlotlyPlot(ABC):
         max: float | None = None,
         tick_step: float | None = None,
         format: dict | None = None,
+        scale: str | None = None,
     ) -> dict:
         """Build a canonical per-axis ``AxisConfig`` dict (only non-None keys)."""
         cfg: dict = {}
@@ -779,6 +780,8 @@ class PlotlyPlot(ABC):
             cfg[MaidrKey.TICK_STEP] = tick_step
         if format is not None:
             cfg[MaidrKey.FORMAT] = format
+        if scale is not None:
+            cfg[MaidrKey.SCALE] = scale
         return cfg
 
     def _extract_axes_data(self) -> dict:

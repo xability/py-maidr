@@ -196,6 +196,19 @@ class Position:
             return False
         return bool(np.allclose(back, probe))
 
+    @property
+    def log(self) -> bool:
+        """Whether a position is the logarithm of its value, to any base."""
+        if self.discrete:
+            return False
+        try:
+            one, base, square = np.asarray(
+                self._scale.inverse(np.array([0.0, 1.0, 2.0])), dtype=float
+            )
+        except (TypeError, ValueError):
+            return False
+        return bool(one == 1 and base > 1 and np.isclose(square, base**2))
+
 
 @dataclass
 class Panel:
@@ -663,6 +676,10 @@ def _points(
     selector = ", ".join(
         f"g[id='{gid}'] > path, g[id='{gid}'] > g > use" for gid in gids
     )
+    axes = context.axes(_legend_title(context, *depth) if depth else None)
+    for key, scale in ((MaidrKey.X, panel.x), (MaidrKey.Y, panel.y)):
+        if scale.log:
+            axes[key][MaidrKey.SCALE] = "log"
     extra: dict = {}
     if legend:
         # The whole scale's levels, in the legend's order, on every panel: a
@@ -676,7 +693,7 @@ def _points(
         PlotType.SCATTER,
         panel=panel,
         title=context.title(panel),
-        axes=context.axes(_legend_title(context, *depth) if depth else None),
+        axes=axes,
         data=points,
         selectors=selector,
         extra=extra,

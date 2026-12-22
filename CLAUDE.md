@@ -210,15 +210,15 @@ Every emitted schema's `axes` object follows the canonical per-axis form:
 
 ```python
 {
-    "x": {"label": "...", "min": ..., "max": ..., "tickStep": ..., "format": {...}},
+    "x": {"label": "...", "min": ..., "max": ..., "tickStep": ..., "format": {...}, "scale": "log"},
     "y": {"label": "...", ...},
     "z": {"label": "..."},  # only when applicable (heatmap colorbar, hue/legend)
 }
 ```
 
 - Keys of `axes` are a subset of `{x, y, z}`. No other keys are allowed.
-- Each value is an `AxisConfig` dict. `label` is a string; `min`/`max`/`tickStep` are numbers; `format` is a dict.
-- `format`, `min`, `max`, `tickStep`, `fill`, and `level` must **never** appear as siblings of `x`/`y`/`z`.
+- Each value is an `AxisConfig` dict. `label` is a string; `min`/`max`/`tickStep` are numbers; `format` is a dict; `scale` is `"log"` on a scatter's logarithmic axis and left out elsewhere.
+- `format`, `scale`, `min`, `max`, `tickStep`, `fill`, and `level` must **never** appear as siblings of `x`/`y`/`z`.
 - Use `MaidrPlot._axis_config(...)` / `PlotlyPlot._axis_config(...)` helpers to build an `AxisConfig` so only non-`None` fields are emitted.
 - `tests/core/test_axes_schema.py` enforces this contract across real emitters.
 
