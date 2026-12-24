@@ -92,19 +92,19 @@ def test_an_undirected_graph_is_a_network_whose_edges_are_selected():
     graph = nx.Graph()
     graph.add_edge("a", "b", weight=2)
     graph.add_edge("b", "c", weight=5)
-    graph.add_node("lone")
+    graph.add_node("lone", age=7)
     renderer, (layer,) = read(graph)
 
     assert layer.schema["type"] == "network"
     assert layer.schema["data"] == [
         {"source": "a", "target": "b", "weight": 2},
         {"source": "b", "target": "c", "weight": 5},
-        {"source": "lone", "target": "lone"},
     ]
-    edges, nodes = renderer.edge_renderer.id, renderer.node_renderer.id
+    assert layer.schema["nodes"] == [{"name": "lone", "attributes": {"age": 7}}]
+    edges = renderer.edge_renderer.id
     assert layer.highlight == {
         "kind": "points",
-        "points": [[edges, 0], [edges, 1], [nodes, 3]],
+        "points": [[edges, 0], [edges, 1]],
     }
 
 

@@ -17,14 +17,13 @@ from matplotlib.axes import Axes
 
 from maidr.core.enum import MaidrKey, PlotType
 from maidr.core.plot.maidr_plot import MaidrPlot
-from maidr.util.caller_warning import warn_at_caller
 from maidr.util.node_link import (
     NODE_LABEL,
     WEIGHT,
     GraphEdge,
     GraphNode,
     directed_nodes,
-    label_numbers,
+    has_link,
     network_links,
     number,
     plain_attributes,
@@ -41,7 +40,7 @@ class NetworkxPlot(MaidrPlot):
     A graph, as the networkx calls on one axes have drawn it so far.
 
     It is a ``directed_graph`` when an edge drawn has a direction, and a
-    ``network`` when none does. A drawing with no edges at all is a
+    ``network`` when none does. A drawing with no edge between its nodes is a
     ``directed_graph`` of lone nodes, as maidr.js reads one, since a network
     is a list of links.
 
@@ -63,6 +62,7 @@ class NetworkxPlot(MaidrPlot):
         self._edge_selectors: dict[EdgeId, str] = {}
         self._labels: dict[Hashable, list[str]] = {}
         self._edge_labels: dict[EdgeId, str] = {}
+        self._declared: list[dict] = []
 
     @property
     def drawn(self) -> bool:
@@ -124,6 +124,7 @@ class NetworkxPlot(MaidrPlot):
             self._nodes[node] = GraphNode(node, attributes=attributes)
             if selector is not None:
                 self._node_selectors[node] = selector
+        self._set_type()
 
     def add_edges(
         self,
@@ -156,11 +157,7 @@ class NetworkxPlot(MaidrPlot):
             )
             if selector is not None:
                 self._edge_selectors[edge] = selector
-        directed = any(edge.directed for edge in self._edges.values())
-        if self._edges and not directed:
-            self.type = PlotType.NETWORK
-        else:
-            self.type = PlotType.DIRECTED_GRAPH
+        self._set_type()
 
     def add_labels(self, labels: Mapping[Hashable, Any]) -> None:
         """
@@ -182,6 +179,14 @@ class NetworkxPlot(MaidrPlot):
         self._edge_labels.update(
             {edge: text.strip() for edge, text in labels.items() if text.strip()}
         )
+
+    def _set_type(self) -> None:
+        """Which of the two traces reads what is drawn so far."""
+        nodes, edges = self._read()
+        if has_link(nodes, edges) and not any(edge.directed for edge in edges):
+            self.type = PlotType.NETWORK
+        else:
+            self.type = PlotType.DIRECTED_GRAPH
 
     def _changed(self, pos: Mapping[Hashable, tuple]) -> None:
         """Take in where a call drew the nodes, and drop the schema read so far."""
@@ -211,6 +216,14 @@ class NetworkxPlot(MaidrPlot):
     def _data_of(self, node: Hashable) -> Mapping:
         return self._graph.nodes[node] if node in self._graph else {}
 
+    def render(self) -> dict:
+        """The layer, with what a network's links do not say of its nodes."""
+        self._declared = []
+        schema = super().render()
+        if self._declared:
+            schema[MaidrKey.NODES] = self._declared
+        return schema
+
     def _extract_axes_data(self) -> dict:
         """What a node is called; maidr.js names a degree and a weight itself."""
         return {MaidrKey.X: self._axis_config(label=NODE_LABEL)}
@@ -222,22 +235,9 @@ class NetworkxPlot(MaidrPlot):
             selectors = [self._node_selectors.get(node.key) for node in nodes]
             data = directed_nodes(nodes, edges)
         else:
-            if (
-                any(edge.label is not None for edge in edges)
-                and label_numbers(edges) is None
-            ):
-                warn_at_caller(
-                    "maidr does not read the text drawn on the edges of an "
-                    "undirected graph; the edges are read without it."
-                )
-            data, drawn_by = network_links(nodes, edges)
+            data, self._declared, drawn_by = network_links(nodes, edges)
             edge_ids = list(self._edges)
-            selectors = [
-                self._edge_selectors.get(edge_ids[at])
-                if kind == "edge"
-                else self._node_selectors.get(nodes[at].key)
-                for kind, at in drawn_by
-            ]
+            selectors = [self._edge_selectors.get(edge_ids[at]) for at in drawn_by]
         # One element per entry or none at all: maidr.js pairs them by place.
         self._support_highlighting = None not in selectors
         self._selectors = selectors
