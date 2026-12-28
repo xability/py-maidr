@@ -17,6 +17,7 @@ class MaidrKey(str, Enum):
     DATA = "data"
     FORMAT = "format"
     POINTS = "points"
+    NODES = "nodes"
     LEVEL = "level"
     X = "x"
     Y = "y"

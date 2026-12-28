@@ -23,6 +23,9 @@ NODE_LABEL = "Node"
 #: The edge attribute networkx's own algorithms and layouts read as a weight.
 WEIGHT = "weight"
 
+#: The attribute that says what is written on a node's edge to itself.
+SELF_LOOP = "Self-loop"
+
 
 @dataclass
 class GraphNode:
@@ -206,22 +209,29 @@ def directed_nodes(
         attributes = dict(node.attributes)
         if node.key in loops:
             said = "; ".join(dict.fromkeys(filter(None, loops[node.key])))
-            attributes["Self-loop"] = said or True
+            attributes[SELF_LOOP] = said or True
         if attributes:
             entry["attributes"] = attributes
         declared.append(entry)
     return declared
 
 
+def has_link(nodes: Sequence[GraphNode], edges: Sequence[GraphEdge]) -> bool:
+    """
+    Whether any edge has both its ends among ``nodes``.
+
+    A ``network`` is a list of links, so a drawing without one is read as a
+    ``directed_graph`` of lone nodes.
+    """
+    keys = {node.key for node in nodes}
+    return any(edge.source in keys and edge.target in keys for edge in edges)
+
+
 def network_links(
     nodes: Sequence[GraphNode], edges: Sequence[GraphEdge]
-) -> tuple[list[dict], list[tuple[str, int]]]:
+) -> tuple[list[dict], list[dict], list[int]]:
     """
-    The ``network`` layer's data: one entry per link, and what draws each.
-
-    A network knows its nodes only by the links that name them. A node with no
-    link is therefore declared as linked to itself, which maidr.js reads as
-    linked to nobody, so that it is reached rather than missing.
+    The ``network`` layer's data, its nodes, and which edge draws each link.
 
     Parameters
     ----------
@@ -236,35 +246,51 @@ def network_links(
     links : list of dict
         ``{"source", "target"}`` per link, by the names of the nodes, with
         ``"weight"`` where the edges are weighed: by the numbers drawn on
-        them when every label is one, or else by the graph's own weights.
-    drawn_by : list of tuple of (str, int)
-        Per link, ``("edge", i)`` or ``("node", i)``: which of ``edges`` or
-        ``nodes`` it is.
+        them when every label is one, or else by the graph's own weights. A
+        label that is not a number is the link's ``"label"``.
+    declared : list of dict
+        What the links do not say: ``{"name"}`` per node with no link, and
+        per node with data of its own, its ``"attributes"``. The label of a
+        node's edge to itself, which the trace does not read, is one of them.
+    drawn_by : list of int
+        Per link, its place in ``edges``.
     """
     keys = [node.key for node in nodes]
     names = dict(zip(keys, unique_names(keys, [n.label or str(n.key) for n in nodes])))
     weights = label_numbers(edges)
+    labelled = weights is None
     if weights is None:
         weighted = varying_weights(edges)
         weights = [edge.weight if weighted else None for edge in edges]
 
     links: list[dict] = []
-    drawn_by: list[tuple[str, int]] = []
+    drawn_by: list[int] = []
     linked = set()
+    loops: dict[Hashable, list[str]] = {}
     for at, (edge, weight) in enumerate(zip(edges, weights)):
         if edge.source not in names or edge.target not in names:
             continue
         link: dict = {"source": names[edge.source], "target": names[edge.target]}
         if weight is not None:
             link["weight"] = weight
+        if edge.label is not None and edge.source == edge.target:
+            loops.setdefault(edge.source, []).append(edge.label)
+        elif edge.label is not None and labelled:
+            link["label"] = edge.label
         links.append(link)
-        drawn_by.append(("edge", at))
+        drawn_by.append(at)
         linked.update((edge.source, edge.target))
-    for at, node in enumerate(nodes):
-        if node.key not in linked:
-            links.append({"source": names[node.key], "target": names[node.key]})
-            drawn_by.append(("node", at))
-    return links, drawn_by
+
+    declared = []
+    for node in nodes:
+        attributes = dict(node.attributes)
+        if node.key in loops:
+            attributes[SELF_LOOP] = "; ".join(dict.fromkeys(loops[node.key]))
+        if attributes:
+            declared.append({"name": names[node.key], "attributes": attributes})
+        elif node.key not in linked:
+            declared.append({"name": names[node.key]})
+    return links, declared, drawn_by
 
 
 def label_numbers(edges: Sequence[GraphEdge]) -> list[float | None] | None:

@@ -33,6 +33,7 @@ from maidr.util.node_link import (
     GraphEdge,
     GraphNode,
     directed_nodes,
+    has_link,
     network_links,
     number,
     plain_attributes,
@@ -55,7 +56,7 @@ def is_directed(renderer: Any) -> bool | None:
         return None
 
 
-def read_graph(renderer: Any) -> tuple[list[dict], list[list]] | None:
+def read_graph(renderer: Any) -> tuple[list[dict], list[dict], list[list]] | None:
     """
     The data of a graph renderer's layer and what draws each entry of it.
 
@@ -66,10 +67,11 @@ def read_graph(renderer: Any) -> tuple[list[dict], list[list]] | None:
 
     Returns
     -------
-    tuple of (list of dict, list of list) or None
+    tuple of (list of dict, list of dict, list of list) or None
         The nodes of a directed graph in source order, or the links of an
-        undirected one, as :mod:`maidr.util.node_link` states them, and per
-        entry the ``[renderer id, source row]`` to select; None when the
+        undirected one, as :mod:`maidr.util.node_link` states them; what the
+        links of an undirected one do not say of its nodes; and per entry of
+        the data the ``[renderer id, source row]`` to select. None when the
         sources cannot be read as a graph.
     """
     nodes_source = getattr(renderer.node_renderer, "data_source", None)
@@ -93,12 +95,11 @@ def read_graph(renderer: Any) -> tuple[list[dict], list[list]] | None:
         )
     ]
     # As on matplotlib, a graph with no edge is lone nodes, not a list of links.
-    if directed or not edges:
+    if directed or not has_link(nodes, edges):
         rows = [[renderer.node_renderer.id, row] for row in range(len(nodes))]
-        return directed_nodes(nodes, edges), rows
-    links, drawn_by = network_links(nodes, edges)
-    owners = {"edge": renderer.edge_renderer.id, "node": renderer.node_renderer.id}
-    return links, [[owners[kind], row] for kind, row in drawn_by]
+        return directed_nodes(nodes, edges), [], rows
+    links, declared, drawn_by = network_links(nodes, edges)
+    return links, declared, [[renderer.edge_renderer.id, row] for row in drawn_by]
 
 
 def _rows(columns: Any, count: int, structure: set[str]) -> list[dict]:
