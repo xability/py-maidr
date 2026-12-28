@@ -1,6 +1,60 @@
 # CHANGELOG
 
 
+## v2.2.0 (2026-12-28)
+
+### Bug Fixes
+
+- **shiny**: Hold an output at its height while Shiny computes it again
+  ([#1075](https://github.com/xability/py-maidr/pull/1075),
+  [`c1af1ac`](https://github.com/xability/py-maidr/commit/c1af1acb5f1167815d311b8ea1e196e4360e6c24))
+
+### Continuous Integration
+
+- **qeviz**: Test against the newest qe-viz each week
+  ([#1076](https://github.com/xability/py-maidr/pull/1076),
+  [`e334cb6`](https://github.com/xability/py-maidr/commit/e334cb69e6d3e1264e7e91093ed3052bf9eeb2d8))
+
+### Documentation
+
+- Add plotly gallery examples for the experimental trace types
+  ([#693](https://github.com/xability/py-maidr/pull/693),
+  [`1e30df9`](https://github.com/xability/py-maidr/commit/1e30df97b6acdede78aa82ed812bc4d4e0f7a9f5))
+
+- **altair**: Describe the grouped scatter the Vega-Lite adapter reads
+  ([#1067](https://github.com/xability/py-maidr/pull/1067),
+  [`13a4569`](https://github.com/xability/py-maidr/commit/13a4569963a5b33b69fffe891a6490579f637c72))
+
+### Features
+
+- Require Python 3.10 or later ([#1068](https://github.com/xability/py-maidr/pull/1068),
+  [`9efdb8a`](https://github.com/xability/py-maidr/commit/9efdb8aed648f7904a55ede91768060210bf9db4))
+
+- **heatmap**: Say which cluster a cell is in
+  ([#1070](https://github.com/xability/py-maidr/pull/1070),
+  [`048de33`](https://github.com/xability/py-maidr/commit/048de3356a7992460283de00c944ab28f130dd57))
+
+- **networkx**: Read every networkx drawing as the graph it draws
+  ([#1073](https://github.com/xability/py-maidr/pull/1073),
+  [`1f5235d`](https://github.com/xability/py-maidr/commit/1f5235d5e7dc5e29620981bab39f62e7d9a427a2))
+
+- **qeviz**: Make epistemic network analysis plots accessible
+  ([#1074](https://github.com/xability/py-maidr/pull/1074),
+  [`1e513e0`](https://github.com/xability/py-maidr/commit/1e513e0a236a5ce4ebe4d0fc0a486414c1534ec4))
+
+- **scatter**: Emit depth and groups for maidr.js 5.2 scatter views
+  ([#1066](https://github.com/xability/py-maidr/pull/1066),
+  [`a6c9eed`](https://github.com/xability/py-maidr/commit/a6c9eedea3465b182f0fbc919627e70cb346a213))
+
+- **scatter**: Name a color scale by its legend's title
+  ([#1072](https://github.com/xability/py-maidr/pull/1072),
+  [`a246b90`](https://github.com/xability/py-maidr/commit/a246b90a668ca08bf0c0ae3a546055b3843dbaa0))
+
+- **scatter**: Say which of a scatter's axes is logarithmic
+  ([#1071](https://github.com/xability/py-maidr/pull/1071),
+  [`5172d23`](https://github.com/xability/py-maidr/commit/5172d231d6ecb75e42d4e67d47e0428e9738571e))
+
+
 ## v2.1.0 (2026-12-21)
 
 ### Build System
